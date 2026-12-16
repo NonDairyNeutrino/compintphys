@@ -13,6 +13,11 @@ text. It does not teach computation for its own sake. It brings computation
 into the physics course from the first week, as one more way of *doing*
 physics alongside pen and paper.
 
+The chapter order follows Randall Knight's *Physics for Scientists and
+Engineers: A Strategic Approach* [@knight], and the pointers to "Knight" in
+each chapter refer to that text. This book is independent of it and is neither
+affiliated with nor endorsed by its author or publisher.
+
 The model is Giordano and Nakanishi's *Computational Physics*
 [@giordano2006]: the physics leads, and the algorithm serves it.
 

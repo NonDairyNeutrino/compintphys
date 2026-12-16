@@ -86,7 +86,8 @@ Why this works pedagogically:
 - **B** also has a closed form (`v = vmax (1 - e^(-a0 t / vmax))`), so the code
   can be checked even when the acceleration varies. Paper can do it, but only
   with an integral the reader may not yet have mastered.
-- **C** has no simple closed form (the piecewise `min`), which is the moment the
+- **C** is piecewise (constant acceleration, then constant power, via the
+  `min`), so no single formula covers the whole run. This is the moment the
   computer does something pen and paper does not do easily.
 - **B and C finish 0.04 s apart.** With a coarse step they are indistinguishable;
   the race is only resolved once the step is small. Measured with the
@@ -115,8 +116,8 @@ Why this works pedagogically:
 4. **Checking the result.**
    - Car A and Car B against their exact finish times, with printed relative
      error and an `@assert` on a stated tolerance.
-   - The time-step convergence experiment: finish-time error vs `dt` for
-     Car B on a log-log plot; slope near 1.
+   - The time-step convergence experiment: error in Car B's position at
+     t = 5 s vs `dt` on a log-log plot; slope near 1.
    - The detection error: the finish is only known to within one step; state
      it plainly and leave the interpolation fix to chapter 2.
 5. **Exploration.**
@@ -144,7 +145,9 @@ Why this works pedagogically:
 1. Motion diagrams / x(t) and v(t) for the three cars (one two-panel figure).
 2. The Euler construction: a few steps drawn on a curve, showing tangent-line
    steps and the gap to the true curve (one figure, hand-built from the code).
-3. Convergence: finish-time error vs `dt`, log-log, with a slope-1 reference.
+3. Convergence: error in Car B's position at t = 5 s vs `dt`, log-log, with a
+   slope-1 reference (this isolates the Euler drift from finish-line
+   quantization, which finish-time error would mix in).
 4. Photo finish: gap vs time near the line for several `dt`.
 
 ## B4. What chapter 1 deliberately does not do
