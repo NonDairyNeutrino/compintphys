@@ -24,7 +24,8 @@ radius (0.10 m). We release them together, and they roll down.
 This is the race of Chapter 1 again, with three new racers. Nobody here has an
 engine, and gravity is the same for all of them. The only difference is how each
 object's mass is spread out. Who wins? Does it matter if the sphere is heavier
-or bigger? And what happens if the ramp is slippery?
+or bigger? And what happens if the ramp is slippery? (The algebra answers the
+second question, because $m$ and $R$ cancel; Predict 1 tests it numerically.)
 
 The margins will be small: the sphere and the disk finish about 0.06 s apart, so
 as in Chapter 1 we must be careful about how we measure a finish. Along the way
@@ -169,11 +170,12 @@ k_hoop = I_hoop / (mass_hoop * R^2)
 k_disk = I_disk / (mass_disk * R^2)
 k_sphere = I_sphere / (mass_sphere * R^2)
 println("k for the hoop, disk and sphere: ", round.([k_hoop, k_disk, k_sphere]; digits = 6))
+println("closed-form finish time of our hoop: ", round(t_roll(k_hoop); digits = 3), " s (ideal hoop ", round(t_roll(1.0); digits = 3), " s)")
 ```
 
 The disk and the sphere come out at $\tfrac12$ and $\tfrac25$, and the hoop at
-0.9802. The ideal hoop of the paper section finishes in 2.174 s and ours will
-finish in 2.163 s, which is not a mistake.
+0.9802. The ideal hoop of the paper section finishes in 2.174 s, and ours in
+2.163 s (the last line printed above), which is not a mistake.
 
 ### Where does the inertia live?
 
@@ -264,8 +266,10 @@ checks.
 
 The state of a rolling object has four numbers, $u = (x, v, \theta, \omega)$. As in
 Chapter 2 we store them as the columns of a matrix with four rows. The rolling
-condition $v = \omega R$ is a **constraint**: it ties two of the numbers together,
-so only two are independent. The first model imposes it. We take the acceleration
+condition $v = \omega R$ is a **constraint**: it ties $\omega$ to $v$. Integrated
+from a start with $x = \theta = 0$, it also ties $\theta$ to $x$, as $x = R\theta$.
+Two relations among four numbers leave two independent ones, $(x, v)$. The first
+model imposes the constraint. We take the acceleration
 $a = g\sin\varphi/(1+k)$ from the paper, and give the same acceleration to $v$
 and, divided by $R$, to $\omega$. The update is Chapter 1's Euler step, with the
 old values on the right.
@@ -316,7 +320,7 @@ only so that they do not overlap).
 ```{julia}
 #| label: fig-race
 #| fig-cap: "Top: distance down the slope against time for the three objects (constrained model, dt = 1 ms); the dashed line is the end of the 3 m ramp. Bottom: the same three objects at t = 1.5 s, each with one spoke showing how far it has turned."
-#| fig-alt: "Two stacked plots. The top plot shows distance down the slope in meters against time from 0 to 2.4 s, with a horizontal dashed gray line at 3 m. Three smooth curves start at the origin and curve upward. The sphere (green) is highest throughout, the disk (orange) lies just below it, and the hoop (blue) is clearly lowest. They cross the dashed line at about 1.82 s (sphere), 1.88 s (disk) and 2.16 s (hoop). The legend is in the upper left. The bottom plot has equal scales, no vertical axis, and a dashed vertical line at 3 m on the right. It shows three circles in separate rows labelled hoop (top), disk and sphere (bottom), each with one short spoke from its centre. The hoop's center is at about 1.44 m, the disk's at about 1.90 m and the sphere's at about 2.04 m."
+#| fig-alt: "Two stacked plots. The top plot shows distance down the slope in meters against time from 0 to 2.4 s, with a horizontal dashed gray line at 3 m. Three smooth curves start at the origin and curve upward. The sphere (green) is highest throughout, the disk (orange) lies just below it, and the hoop (blue) is clearly lowest. They cross the dashed line at about 1.82 s (sphere), 1.88 s (disk) and 2.16 s (hoop). The legend is in the lower right. The bottom plot has equal scales, no vertical axis, and a dashed vertical line at 3 m on the right. It shows three circles in separate rows labelled hoop (top), disk and sphere (bottom), each with one spoke, drawn at the full radius, from its centre to the rim. The hoop's center is at about 1.44 m, the disk's at about 1.90 m and the sphere's at about 2.04 m."
 cols = [:royalblue, :darkorange, :seagreen]
 fig = Figure(size = (700, 520))
 ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "distance down the slope (m)")
@@ -327,7 +331,7 @@ end
 hlines!(ax1, [L]; color = :gray, linestyle = :dash)
 xlims!(ax1, 0, 2.4)
 ylims!(ax1, 0, 3.4)
-axislegend(ax1; position = :lt)
+axislegend(ax1; position = :rb)
 
 t_snap = 1.5
 i_snap = round(Int, t_snap / dt) + 1
@@ -349,8 +353,8 @@ fig
 ```
 
 This model contains the rolling condition and the closed form for $a$, so its
-agreement with the paper is built in. It cannot tell us whether rolling is the
-right description, only whether our Euler loop does what we think. We need a
+agreement with the paper is built in. It tests only the Euler loop, and not
+whether rolling is the right description. We need a
 second model, in which rolling is not assumed.
 
 ### Rolling as an outcome of friction
@@ -541,15 +545,20 @@ for (j, (name, k)) in enumerate(objects)
     @assert abs(err - dt / 2) < 0.1 * dt
 end
 t, u = runs[2]
-println("largest |v - ωR| over the run (disk): ", maximum(abs.(u[2, :] .- R .* u[4, :])))
+res_v = maximum(abs.(u[2, :] .- R .* u[4, :]))
+res_x = maximum(abs.(u[1, :] .- R .* u[3, :]))
+println("largest |v - ωR| over the run (disk): ", res_v, "; largest |x - Rθ|: ", res_x)
+@assert res_v < 1e-12 && res_x < 1e-12
 ```
 
 All three are late by 0.5 ms, as predicted. This tests the Euler loop and the
-interpolation, and nothing about rolling: the closed form is in the model. The
-last line is no test of rolling either. The two updates add the same $a$ and
-$a/R$, so $v - \omega R$ is zero by construction, and the $5\times10^{-15}$
-printed is rounding. A check that cannot fail is not evidence. The check
-does bite on the loop: updating `x` with the new velocity, `x + (v + a * dt) * dt`,
+interpolation, not rolling. The residuals are no test of rolling either: the
+two updates add the same $a$ and $a/R$, so $v - \omega R$ and $x - R\theta$ are zero
+by construction, and the printed $10^{-14}$ is rounding (we assert $10^{-12}$,
+far above rounding and far below any real error). That is useful in one way only:
+it guards against a mistyped update. Updating $\omega$ with `a * dt` and no
+division by $R$ gives a residual of order 1 and fails the assertion. The finish
+check bites on the loop too: updating `x` with the new velocity, `x + (v + a * dt) * dt`,
 puts the object ahead of the exact position, so the finish comes `dt/2` early
 and not late, and the assertion fails.
 
@@ -577,16 +586,18 @@ for (name, k) in objects
     println(rpad(name, 7), "finish ", round(tf; digits = 4), " s, minus closed form ", round(err * 1000; digits = 3),
             " ms; late-run slip ", round(slip[end] * 1000; digits = 4), " mm/s (predicted ", round(s_pred * 1000; digits = 4), ")")
     @assert abs(err) < 1e-3
-    @assert abs(slip[end] - s_pred) < 0.01 * s_pred
+    @assert abs(slip[end] - s_pred) < 1e-6 * s_pred
 end
 ```
 
 The times agree with the paper to a fraction of a millisecond: 0.19 ms for the
-hoop, 0.03 ms for the disk and 0.007 ms for the sphere, all early and not late.
-We do not derive these small numbers, and the tolerance is 1 ms. That is less
+hoop, 0.03 ms for the disk and 0.007 ms for the sphere, all early and not late. The contact slips a little, with
+$v$ slightly above $\omega R$ (the slip printed is positive), which puts the centre
+slightly ahead. We do not derive these small numbers, and the tolerance is 1 ms. That is less
 than 2 percent of the 64 ms gap between the sphere and the disk, so the race
 order and its margin are settled. The late-run slip agrees with $f/c$ to the
-digits printed (the tolerance is 1 percent).
+digits printed. The tolerance is $10^{-6}$ of the prediction: after 3 s the start-up
+transient is gone, and the Euler update has the same steady slip as the exact one.
 
 This is the real test, because nothing in `roll` knows that the object should
 roll, and nothing in it knows $a = g\sin\varphi/(1+k)$. The agreement
@@ -602,9 +613,10 @@ reaching the end of the ramp.
 The friction model has one more test, with a prediction that does not come from
 the incline. Set an object down on a flat floor ($\varphi = 0$), at rest and
 spinning at $\omega_0 = 30$ rad/s. Friction slows the spin and speeds up the
-centre until the slip is gone. Angular momentum about the contact point,
+centre until the slip is gone. Angular momentum about the floor point under the centre,
 $L_O = I\omega + mRv$, is not changed by friction, which acts at that very
-point. So $L_O = I\omega_0$ at the start, and $L_O = (k + 1)\,mRv$ at the end, when
+point. (That point moves along with the centre at speed $v$, which is fine
+because its velocity is parallel to the momentum $mv$, so no extra term appears.) So $L_O = I\omega_0$ at the start, and $L_O = (k + 1)\,mRv$ at the end, when
 $v = \omega R$. That gives
 
 $$
@@ -629,30 +641,34 @@ for (name, k) in objects
         i_roll === nothing && error("the object was still slipping at the end of the run")
         t_pred = ω0 * R / (μ_floor * g * (1 + 1 / k))
         L_O = k * m * R^2 .* u[4, :] .+ m * R .* u[2, :]
+        drift = maximum(abs.(L_O .- L_O[1])) / L_O[1]
         println(rpad(name, 7), "mu = ", μ_floor, ": rolls from t = ", round(t[i_roll]; digits = 3), " s (predicted ", round(t_pred; digits = 3),
                 "), final v = ", round(u[2, end]; digits = 4), " m/s (predicted ", round(v_final_pred; digits = 4),
-                "), drift of L_O ", round(maximum(abs.(L_O .- L_O[1])) / L_O[1]; sigdigits = 2))
+                "), drift of L_O ", round(drift; sigdigits = 2))
+        @assert drift < 1e-9
         @assert abs(u[2, end] - v_final_pred) < 1e-3 * v_final_pred
-        @assert abs(t[i_roll] - t_pred) < 0.01 * t_pred
+        @assert abs(t[i_roll] - t_pred) < 1e-3 * t_pred
     end
 end
 ```
 
 The final speeds are 1.485, 1.0 and 0.8571 m/s for the hoop, disk and sphere,
 identical for all three values of $\mu$, and the roll-on times match to within
-1 percent. (The threshold for "rolling" is 1 mm/s of slip, about 1 ms of time for
-the smallest $\mu$, and the largest gap is 0.9 ms on the hoop's 3.03 s.) Not by
+0.1 percent. (The threshold for "rolling" is 1 mm/s of slip, about 1 ms of time for
+the smallest $\mu$, and the largest gap is 0.9 ms on the hoop's 3.03 s, so
+the tolerance of 0.1 percent is about three times the largest observed gap.) Not by
 construction: that the object reaches rolling at all, that the roll-on time
 depends on $\mu$ as predicted, and that the final speed does not. By
 construction: the drift of $L_O$, around $10^{-12}$ and below. The friction
 terms cancel exactly in the update of $L_O$ whatever $f$ is, so the drift checks
-our arithmetic (a wrong sign or factor would show up in it) but not the physics.
+our arithmetic but not the physics. We assert it is below $10^{-9}$, far above
+rounding, and a wrong sign or factor in the update gives a drift of order 1.
 Figure @fig-spin shows the prediction at work: $v$ rises and $\omega R$ falls in
 straight lines until they meet, at a time that depends on $\mu$, and then both
 stay at the same speed.
 
 On the incline the corresponding statement is false. Gravity's component along
-the slope has a torque $mgR\sin\varphi$ about a point on the ramp, so $L_O$
+the slope has a torque $mgR\sin\varphi$ about the point on the ramp under the centre, so $L_O$
 grows steadily and is not conserved. There it is a balance of torques, and only
 on the flat is it a conservation law.
 
@@ -704,6 +720,15 @@ for (j, (name, k)) in enumerate(objects)
     println(rpad(name, 7), "largest |simulated - predicted| over the scan: ", round(maximum(abs.(t_scan[j, :] .- pred)) * 1000; digits = 3), " ms")
     @assert maximum(abs.(t_scan[j, :] .- pred)) < 2e-3
 end
+for μ_try in (0.1, 0.5)                  # the hoop sliding, then rolling
+    t, u = roll(k_hoop; μ = μ_try, c = c_stiff, dt = dt_f, tmax = 3.0)
+    i = findfirst(u[1, :] .>= L)
+    E_spin = 0.5 * k_hoop * m * R^2 * u[4, i]^2
+    E_move = 0.5 * m * u[2, i]^2
+    heat = m * g * sind(φ) * u[1, i] - E_move - E_spin
+    println("hoop, mu = ", μ_try, ": spin energy ", round(E_spin; digits = 2), " J, centre energy ", round(E_move; digits = 2),
+            " J, lost to heat ", round(heat; digits = 2), " J")
+end
 for μ_try in (0.0, 0.05, 0.1)
     i = findfirst(μ_values .== μ_try)
     println("mu = ", μ_try, ": hoop ", round(t_scan[1, i]; digits = 3), " s, disk ", round(t_scan[2, i]; digits = 3), " s, sphere ", round(t_scan[3, i]; digits = 3), " s")
@@ -718,7 +743,8 @@ the sphere and the disk roll and the hoop still slips, and they finish in the or
 sphere, disk, hoop, at 1.819, 1.883 and 1.942 s. The hoop's time at
 $\mu = 0.1$ (1.942 s) is below its rolling time (2.163 s): sliding is *faster*
 than rolling, because with less friction less of the released energy goes into
-spin. Figure @fig-scan shows the whole scan.
+spin (about 0.86 J of spin energy at the bottom, against 1.88 J when rolling, with
+about 0.56 J lost to heat in the sliding, as the printout below the loop shows). Figure @fig-scan shows the whole scan.
 
 ```{julia}
 #| label: fig-scan
@@ -764,14 +790,14 @@ The Gaussian disk beats the hub disk by 0.16 s, and the hub disk beats the
 sphere by 1.18 ms, which matches what $k$ alone predicts. A disk with a heavy
 hub and a uniform solid sphere nearly tie, because the race sees only the
 number $k$. The margin is so small that only an interpolated finish time at a
-small step can resolve it, as in Chapter 1. The tolerance of 0.1 ms is a tenth of
-it.
+small step can resolve it, as in Chapter 1. The tolerance of 0.1 ms is about a
+twelfth of it.
 
 ::: {#nte-constraints .callout-note title="Computational idea: vector state and constraints"}
 A state vector collects every number needed to start the future. Here it is
 $u = (x, v, \theta, \omega)$. A constraint such as $v = \omega R$ relates those
-numbers, and each constraint removes one degree of freedom: four numbers, two
-independent. There are two ways to honor it. We can solve for the constraint force
+numbers. Here $v = \omega R$ and its integral $x = R\theta$ are two relations among
+four numbers, so two are independent. There are two ways to honor it. We can solve for the constraint force
 the relation requires, friction here, and impose the result exactly. That is
 clean but specific to the problem. Or we can write a stiff physical law that
 enforces it approximately, friction proportional to slip. That is general, but
@@ -923,6 +949,6 @@ zero by construction.
 **Reflection.** The shape enters only through $k$, so different objects can tie.
 Rolling is an outcome of friction and it can fail, which a model with rolling
 built in could never show. And the check that looked best, $v = \omega R$ to
-$10^{-15}$, was the one that could not fail.
+$10^{-15}$, was the one that could not fail, except by a typo.
 
 :::
