@@ -29,3 +29,6 @@ _book/
 _freeze/
 *_files/
 notebooks/
+
+/.quarto/
+**/*.quarto_ipynb

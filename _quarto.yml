@@ -1,0 +1,31 @@
+project:
+  type: book
+  output-dir: _book
+  resources:
+    - notebooks/
+
+book:
+  title: "Computational Introductory Physics"
+  subtitle: "Physics first, computation from day one"
+  author: "Nat Chapman"
+  date: today
+  chapters:
+    - index.qmd
+  appendices:
+    - appendices/julia-primer.qmd
+
+bibliography: references.bib
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    code-fold: false
+    code-copy: true
+
+engine: julia
+
+execute:
+  freeze: auto
+  echo: true
+  warning: false
