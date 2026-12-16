@@ -1,10 +1,11 @@
 import copy
 import os
+import re
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from selfcontained import make_self_contained
+from selfcontained import make_self_contained, detect_packages
 
 PLUMBING = "module Plumbing\nexport set_physics_theme!\nend\n"
 
@@ -27,7 +28,7 @@ class TestSelfContained(unittest.TestCase):
         nb = make_self_contained(nb_with(setup, other), PLUMBING)
         src = "".join(nb["cells"][0]["source"])
         self.assertIn("Pkg.activate(; temp = true)", src)
-        self.assertIn('Pkg.add("CairoMakie")', src)
+        self.assertIn('Pkg.add(["CairoMakie"])', src)
         self.assertIn("module Plumbing", src)
         self.assertIn("using .Plumbing", src)
         self.assertIn("set_physics_theme!()", src)
@@ -77,6 +78,61 @@ class TestSelfContained(unittest.TestCase):
         setup["outputs"] = [{"output_type": "stream", "name": "stdout", "text": ["hi"]}]
         nb = make_self_contained(nb_with(setup), PLUMBING)
         self.assertEqual(nb["cells"][0]["outputs"], [])
+
+    def add_line(self, *cells):
+        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        nb = make_self_contained(nb_with(setup, *cells), PLUMBING)
+        src = "".join(nb["cells"][0]["source"])
+        return next(l for l in src.split("\n") if l.startswith("Pkg.add("))
+
+    def test_stdlib_only_adds_cairomakie_only(self):
+        line = self.add_line(code_cell("using LinearAlgebra, Statistics", "import Random", "using Printf: @printf"))
+        self.assertEqual(line, 'Pkg.add(["CairoMakie"])')
+
+    def test_fftw_and_statistics(self):
+        line = self.add_line(code_cell("using FFTW", "using Statistics"))
+        self.assertEqual(line, 'Pkg.add(["CairoMakie", "FFTW"])')
+
+    def test_import_with_names(self):
+        self.assertEqual(detect_packages(nb_with(code_cell("import FFTW: fft"))), ["FFTW"])
+        self.assertEqual(detect_packages(nb_with(code_cell("using Zed: x, y"))), ["Zed"])
+
+    def test_dotted_root(self):
+        self.assertEqual(detect_packages(nb_with(code_cell("using Foo.Bar"))), ["Foo"])
+
+    def test_comment_ignored(self):
+        nb = nb_with(code_cell("# using Bar", "x = 1  # import Baz", "using Qux  # note"))
+        self.assertEqual(detect_packages(nb), ["Qux"])
+
+    def test_relative_and_builtin_ignored(self):
+        nb = nb_with(code_cell("using .Plumbing", "using .Local", "using Base.Threads", "using Core, Main"))
+        self.assertEqual(detect_packages(nb), [])
+
+    def test_setup_cell_lines_scanned_but_plumbing_excluded(self):
+        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        self.assertEqual(detect_packages(nb_with(setup)), ["CairoMakie"])
+
+    def test_sorted_cairomakie_first(self):
+        nb = nb_with(code_cell("using Zeta, Alpha", "using FFTW"))
+        self.assertEqual(detect_packages(nb), ["Alpha", "FFTW", "Zeta"])
+        self.assertEqual(self.add_line(code_cell("using Zeta, Alpha")), 'Pkg.add(["CairoMakie", "Alpha", "Zeta"])')
+
+    def test_import_and_colon_plumbing_rewritten(self):
+        a = code_cell("import Plumbing", "using Plumbing: set_physics_theme!", "using Foo, Plumbing: x")
+        nb = make_self_contained(nb_with(code_cell("#| label: setup", "using Plumbing"), a), PLUMBING)
+        self.assertEqual(nb["cells"][1]["source"],
+                         ["import .Plumbing\n", "using .Plumbing: set_physics_theme!\n", "using Foo, .Plumbing: x"])
+
+    def test_plumbing_only_dotted_in_nonsetup_cells(self):
+        bare = re.compile(r"(?<![.\w])Plumbing\b")
+        cells = [code_cell("using Plumbing"), code_cell("import Plumbing", "x = 1"),
+                 code_cell("using CairoMakie, Plumbing"), code_cell("using Plumbing: a, b"),
+                 code_cell("using .Plumbing", "# Plumbing note")]
+        for c in cells:
+            nb = make_self_contained(nb_with(code_cell("#| label: setup", "using Plumbing"), copy.deepcopy(c)), PLUMBING)
+            for l in nb["cells"][1]["source"]:
+                if l.lstrip().startswith(("using", "import")):
+                    self.assertIsNone(bare.search(l), l)
 
 
 if __name__ == "__main__":

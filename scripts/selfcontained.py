@@ -16,13 +16,44 @@ def _is_setup(cell):
     return any(_SETUP_LABEL.match(line.rstrip("\n")) for line in cell["source"])
 
 
-def _setup_source(plumbing_src):
+_STDLIB = frozenset("""
+LinearAlgebra Statistics Random Printf Dates Test Base64 Markdown SparseArrays
+Distributed Serialization DelimitedFiles FileWatching InteractiveUtils Logging
+REPL Sockets UUIDs Unicode Mmap SHA TOML LibGit2 Pkg Downloads Profile Future
+Artifacts LazyArtifacts SuiteSparse NetworkOptions LibCURL MbedTLS_jll CRC32c
+""".split())
+_NOT_THIRD_PARTY = _STDLIB | {"Plumbing", "Base", "Core", "Main"}
+_IMPORT_LINE = re.compile(r"^\s*(?:using|import)\s+([^#\n]*)")
+_ROOT = re.compile(r"^[A-Za-z_][\w!]*")
+
+
+def detect_packages(nb):
+    """Third-party packages used by `using`/`import` lines in code cells (sorted)."""
+    found = set()
+    for cell in nb["cells"]:
+        if cell.get("cell_type") != "code":
+            continue
+        for line in cell["source"]:
+            m = _IMPORT_LINE.match(line)
+            if not m:
+                continue
+            modules = m.group(1).split(":", 1)[0]
+            for item in modules.split(","):
+                root = (item.strip().split(".")[0].split() or [""])[0]
+                if _ROOT.match(root) and root not in _NOT_THIRD_PARTY:
+                    found.add(root)
+    return sorted(found)
+
+
+def _setup_source(plumbing_src, packages=()):
+    names = ["CairoMakie"] + [p for p in packages if p != "CairoMakie"]
+    pkg_list = ", ".join(f'"{n}"' for n in names)
     body = plumbing_src.rstrip("\n")
     text = (
         "#| label: setup\n"
         "import Pkg\n"
         "Pkg.activate(; temp = true)\n"
-        'Pkg.add("CairoMakie")\n'
+        f"Pkg.add([{pkg_list}])\n"
         "\n"
         f"{body}\n"
         "\n"
@@ -34,11 +65,11 @@ def _setup_source(plumbing_src):
     return [l + "\n" for l in lines[:-1]] + [lines[-1]]
 
 
-_USING_LINE = re.compile(r"^(\s*using\s+(?:[^#\n]*?,\s*)?)Plumbing\b")
+_USING_LINE = re.compile(r"^(\s*(?:using|import)\s+(?:[^#:\n]*?,\s*)?)Plumbing\b")
 
 
 def _localize_using(cell):
-    """Rewrite `using Plumbing` lines to `using .Plumbing` (module lives in Main)."""
+    """Rewrite `using/import Plumbing` lines to `.Plumbing` (module lives in Main)."""
     cell["source"] = [_USING_LINE.sub(r"\1.Plumbing", l) for l in cell["source"]]
 
 
@@ -46,9 +77,10 @@ def make_self_contained(nb, plumbing_src):
     setup = next((c for c in nb["cells"] if _is_setup(c)), None)
     if setup is None:
         raise ValueError("no setup cell (a code cell with '#| label: setup')")
+    packages = detect_packages(nb)
     for cell in nb["cells"]:
         if cell is setup:
-            cell["source"] = _setup_source(plumbing_src)
+            cell["source"] = _setup_source(plumbing_src, packages)
             cell["outputs"] = []
             cell["execution_count"] = None
         elif cell.get("cell_type") == "code":
