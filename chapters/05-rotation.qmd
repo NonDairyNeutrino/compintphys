@@ -1,0 +1,928 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/05-rotation.ipynb
+---
+
+# Rotation, Torque, and Rolling Races {#sec-rotation}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Three objects sit side by side at the top of a ramp 3 m long, tilted at 15
+degrees. One is a hoop, a thin ring of material at the rim. One is a solid disk,
+and one is a solid sphere. All three have the same mass (0.50 kg) and the same
+radius (0.10 m). We release them together, and they roll down.
+
+This is the race of Chapter 1 again, with three new racers. Nobody here has an
+engine, and gravity is the same for all of them. The only difference is how each
+object's mass is spread out. Who wins? Does it matter if the sphere is heavier
+or bigger? And what happens if the ramp is slippery?
+
+The margins will be small: the sphere and the disk finish about 0.06 s apart, so
+as in Chapter 1 we must be careful about how we measure a finish. Along the way
+we meet a state with four numbers instead of two, tied together by a relation
+called a constraint.
+
+## The pen-and-paper model
+
+Here is a quick recap of the physics. Knight Chapter 12 gives the full
+treatment of rotation.
+
+A force $F$ applied at a distance $r$ from an axis has a **torque**
+$\tau = r F_\perp$, where $F_\perp$ is the part of the force at right angles to
+the line from the axis. Torque does for rotation what force does for
+translation: $\tau_\text{net} = I\alpha$, where $\alpha$ is the angular
+acceleration and $I$ is the **moment of inertia**,
+
+$$
+I = \int r^2\,dm .
+$$
+
+Mass far from the axis counts more, because it enters squared. We write
+$I = k\,m R^2$ and call $k$ the **shape factor**. It depends only on how the
+mass is distributed, and Knight gives $k = 1$ for a hoop, $\tfrac12$ for a solid
+disk and $\tfrac25$ for a solid sphere. We will compute those numbers ourselves.
+The angular momentum is $L = I\omega$, and it stays constant when the net torque
+is zero.
+
+Now put an object on the ramp, of angle $\varphi$. Let $x$ be the distance down
+the slope, $\theta$ the angle the object has turned, and $\omega = d\theta/dt$,
+with $\omega > 0$ for rolling downhill. Friction at the contact point pushes up
+the slope with a force $f$. Newton's second law along the slope, and the torque
+about the centre, give
+
+$$
+m a = m g \sin\varphi - f, \qquad f R = I\alpha .
+$$
+
+Gravity itself has no torque about the centre, so friction is the only torque.
+If the object rolls without slipping, the contact point is momentarily at rest,
+which means $v = \omega R$ and $a = \alpha R$. Then $f = I a/R^2 = k m a$, and
+
+$$
+a = \frac{g\sin\varphi}{1 + k}, \qquad f = m g\sin\varphi\,\frac{k}{1+k} .
+$$
+
+Two things stand out. First, $m$ and $R$ have cancelled, so the answer cannot
+depend on them. Only the shape factor $k$ matters, and a smaller $k$ means a
+larger acceleration. Second, friction must supply $f$ without the surface
+giving way. Static friction can supply at most $\mu N = \mu m g\cos\varphi$, so
+rolling needs $\mu \ge \tan\varphi\,k/(1+k)$.
+
+Here are the numbers, and the frictionless block as a reference. Knight's
+shape factors are exact for an ideal hoop, with all its mass at radius $R$.
+
+```{julia}
+#| label: params-paper
+g = 9.81          # m/s^2
+φ = 15.0          # degrees, incline angle
+L = 3.0           # m, length of the ramp along the slope
+m = 0.5           # kg, mass of every rolling object
+R = 0.10          # m, radius of every rolling object
+
+a_roll(k) = g * sind(φ) / (1 + k)       # m/s^2, rolling without slipping
+t_roll(k) = sqrt(2L / a_roll(k))        # s, time to cover L
+μ_min(k) = tand(φ) * k / (1 + k)        # friction needed to avoid slipping
+
+println("frictionless block: a = ", round(g * sind(φ); digits = 3), " m/s^2, t = ", round(sqrt(2L / (g * sind(φ))); digits = 3), " s")
+for (name, k) in (("hoop", 1.0), ("disk", 0.5), ("sphere", 0.4))
+    println(rpad(name, 7), "k = ", k, "   a = ", round(a_roll(k); digits = 3), " m/s^2   t = ",
+            round(t_roll(k); digits = 3), " s   v at the bottom = ", round(a_roll(k) * t_roll(k); digits = 3),
+            " m/s   friction needs mu >= ", round(μ_min(k); digits = 3))
+end
+```
+
+On paper, then, the sphere wins, the disk is second and the hoop is last, and
+all three are slower than the block that slides without friction. (`rpad(name, 7)`
+pads a string with spaces to 7 characters, so the columns line up.)
+
+## The computational model
+
+We build the race in three steps: compute $k$ from its definition, simulate the
+race with rolling imposed, and then simulate it with no rolling assumed, so that
+rolling must emerge from friction.
+
+### Moments of inertia by quadrature
+
+We use the quadrature of Chapter 4, so we define the trapezoid rule and
+Simpson's rule again, unchanged. A round object is a set of thin rings (a disk)
+or thin shells (a sphere), and each ring or shell at radius $r$ has its own
+mass. Let `lam(r)` be the mass per unit radius at $r$: $2\pi r\sigma(r)$ for a
+disk of surface density $\sigma$, and $4\pi r^2\rho(r)$ for a sphere of density
+$\rho$. Then
+
+$$
+m = \int \lambda\,dr, \qquad I = \int r^2 \lambda\,dr .
+$$
+
+The disk's integral for $I$ is exactly that. For the sphere we use a fact that we
+simply give: a thin shell has $I = \tfrac23 r^2\,dm$ about any axis through its
+centre, so the sphere's $I$ gets an extra factor $\tfrac23$. Only the ratio
+$k = I/(mR^2)$ matters, so the density scale cancels, and we use unit density.
+The returned `mass` is therefore not the 0.50 kg of our racers.
+
+Three bits of Julia are new. `range(a, b; length = n)` builds `n` evenly spaced
+points including both ends, and `step(r)` gives the spacing between them. An
+**anonymous function** is a small function with no name: `r -> 2π * r` reads "the
+function that takes `r` and returns `2π * r`". We use it to pass `lam` into
+`mass_and_inertia`. And since a function is a value, as in Chapter 3, the
+keyword `rule = simpson` lets us choose the integration rule when we call it.
+
+The hoop needs a thickness, because an integral over zero thickness is zero.
+It is a thin annulus from $0.98R$ to $R$, so its $k = \tfrac12\left(1 + (1 - w/R)^2\right)$,
+with $w$ the thickness, is slightly below 1. That is what falls out of the
+integral, so we keep it.
+
+```{julia}
+#| label: quadrature
+trapezoid(f, h) = h * (sum(f) - (f[1] + f[end]) / 2)
+
+function simpson(f, h)
+    n = length(f) - 1
+    iseven(n) || error("Simpson's rule needs an even number of intervals")
+    return h / 3 * (f[1] + f[end] + 4 * sum(f[2:2:end-1]) + 2 * sum(f[3:2:end-2]))
+end
+
+function mass_and_inertia(lam, r_in, r_out; n = 100, axis_factor = 1.0, rule = simpson)
+    r = range(r_in, r_out; length = n + 1)
+    h = step(r)
+    dm = lam.(r)                          # mass per unit radius at each radius
+    mass = rule(dm, h)
+    I = axis_factor * rule(r .^ 2 .* dm, h)
+    return mass, I
+end
+
+w = 0.02 * R             # m, radial thickness of the hoop's rim
+mass_hoop, I_hoop = mass_and_inertia(r -> 2π * r, R - w, R)
+mass_disk, I_disk = mass_and_inertia(r -> 2π * r, 0.0, R)
+mass_sphere, I_sphere = mass_and_inertia(r -> 4π * r^2, 0.0, R; axis_factor = 2 / 3)
+
+k_hoop = I_hoop / (mass_hoop * R^2)
+k_disk = I_disk / (mass_disk * R^2)
+k_sphere = I_sphere / (mass_sphere * R^2)
+println("k for the hoop, disk and sphere: ", round.([k_hoop, k_disk, k_sphere]; digits = 6))
+```
+
+The disk and the sphere come out at $\tfrac12$ and $\tfrac25$, and the hoop at
+0.9802. The ideal hoop of the paper section finishes in 2.174 s and ours will
+finish in 2.163 s, which is not a mistake.
+
+### Where does the inertia live?
+
+Why does the hoop lose? Let us see where the mass and the moment of inertia sit
+inside each object. `cumsum` is the running total of a list, as in Chapter 4.
+The area of each strip is `(f[1:end-1] .+ f[2:end]) ./ 2` times `h`, so the
+running total of those is a cumulative trapezoid rule, and `vcat(0.0, ...)` glues
+a zero in front so that there is one entry per radius. Figure @fig-inertia shows
+the fraction of the mass and of $I$ inside each radius.
+
+```{julia}
+#| label: fig-inertia
+#| fig-cap: "Where the mass and the moment of inertia sit. Each curve shows the fraction of the total inside radius r, for a hoop (a thin ring at the rim), a uniform disk and a uniform solid sphere, accumulated with a running sum (cumsum)."
+#| fig-alt: "Two side-by-side plots sharing the horizontal axis r/R from 0 to 1. The left plot shows the fraction of the mass inside radius r. The hoop curve (blue) stays at zero until r/R is about 0.98 and then jumps almost vertically to 1. The disk curve (orange) and the sphere curve (green) both rise smoothly, curving upward, with the disk above the sphere everywhere; the disk is at about 0.25 at r/R = 0.5 and the sphere at about 0.125. The right plot shows the fraction of the moment of inertia inside r. The hoop is again a vertical jump at the rim. The disk and sphere curves are much flatter near the origin and steeper near r/R = 1, with the disk still above the sphere; at r/R = 0.5 they are at about 0.06 and 0.03. The legend is in the upper left of the left plot, clear of the curves."
+r_grid = range(0, R; length = 401)
+h_grid = step(r_grid)
+cumulative(f, h) = vcat(0.0, h .* cumsum((f[1:end-1] .+ f[2:end]) ./ 2))
+lam_shapes = (("hoop", r -> r >= R - w ? 2π * r : 0.0, 1.0),
+              ("disk", r -> 2π * r, 1.0),
+              ("sphere", r -> 4π * r^2, 2 / 3))
+fig = Figure(size = (700, 320))
+ax1 = Axis(fig[1, 1]; xlabel = "r / R", ylabel = "mass inside r (fraction)")
+ax2 = Axis(fig[1, 2]; xlabel = "r / R", ylabel = "moment of inertia inside r (fraction)")
+for (name, lam, factor) in lam_shapes
+    dm = lam.(r_grid)
+    M_in = cumulative(dm, h_grid)
+    I_in = factor .* cumulative(r_grid .^ 2 .* dm, h_grid)
+    lines!(ax1, r_grid ./ R, M_in ./ M_in[end]; label = name)
+    lines!(ax2, r_grid ./ R, I_in ./ I_in[end])
+    j = findfirst(r_grid .>= R / 2)
+    println(rpad(name, 7), "inside r = R/2: ", round(M_in[j] / M_in[end]; digits = 3), " of the mass, ",
+            round(I_in[j] / I_in[end]; digits = 3), " of the moment of inertia")
+end
+axislegend(ax1; position = :lt)
+fig
+```
+
+Here the inner half of a disk's radius holds a quarter of its mass but only 6
+percent of its moment of inertia, and a sphere's holds even less. The hoop has
+nothing there at all. Inertia lives near the rim, and the more of an object's
+mass sits there, the more of the released energy has to go into spinning it, and
+the less is left for moving it down the slope. That is the one-paragraph reason
+the hoop loses.
+
+### A grid and a mask
+
+Not every shape has a formula for `lam(r)`. For those we tile the square around
+the object with small cells, keep the cells that lie inside the shape, and add
+up $r^2\,dm$ over them. We test the method on a disk with a heavy hub: the
+density is three times higher inside $0.4R$. It has an exact answer,
+$k = (1 + 2a^4)/(2(1 + 2a^2))$ with $a = 0.4$, so we can see how well the
+grid does before we trust it.
+
+Here is the new Julia. The cell centres are `x = range(-R + h/2, R - h/2; length = n)`.
+The quantity `x'` is the same list laid on its side, as a row, and `x .^ 2 .+ x' .^ 2`
+(written `@. x^2 + x'^2`, where `@.` puts a dot on every operation) combines a
+column with a row into an $n \times n$ matrix, the squared distance of every
+cell from the centre. A comparison such as `r2 .<= R^2` gives a matrix of
+`true` and `false`, called a **mask**. The operator `.&` combines two masks
+cell by cell, and `true` counts as 1 and `false` as 0 when we add them, so
+`in_disk .+ 2 .* (in_disk .& in_hub)` is 1 in the rim and 3 in the hub. Finally
+`sum` of a matrix adds all its entries.
+
+```{julia}
+#| label: grid-mask
+a_core = 0.4             # hub radius as a fraction of R; the hub is three times as dense as the rest
+k_hub_exact = (1 + 2a_core^4) / (2 * (1 + 2a_core^2))
+
+function k_by_grid(n)
+    h = 2R / n
+    x = range(-R + h / 2, R - h / 2; length = n)
+    r2 = @. x^2 + x'^2                    # squared distance of each cell centre from the axis
+    in_disk = r2 .<= R^2
+    in_hub = r2 .< (a_core * R)^2
+    density = in_disk .+ 2 .* (in_disk .& in_hub)
+    dm = density .* h^2
+    return sum(dm .* r2) / (sum(dm) * R^2)
+end
+for n in (50, 100, 200, 400, 800)
+    println("grid ", n, " x ", n, ": k = ", round(k_by_grid(n); digits = 6), "  error ", round(abs(k_by_grid(n) - k_hub_exact); sigdigits = 2))
+end
+```
+
+The errors are small but they do not shrink steadily. We come back to why in the
+checks.
+
+### The race with the constraint imposed
+
+The state of a rolling object has four numbers, $u = (x, v, \theta, \omega)$. As in
+Chapter 2 we store them as the columns of a matrix with four rows. The rolling
+condition $v = \omega R$ is a **constraint**: it ties two of the numbers together,
+so only two are independent. The first model imposes it. We take the acceleration
+$a = g\sin\varphi/(1+k)$ from the paper, and give the same acceleration to $v$
+and, divided by $R$, to $\omega$. The update is Chapter 1's Euler step, with the
+old values on the right.
+
+We also need the finish time. Chapter 1 reported the first step at or past the
+line, and promised interpolation, which Chapter 2 delivered for the landing of a
+ball. Here `finish_time` draws a straight line between the two steps on either
+side of the line.
+
+```{julia}
+#| label: roll-constrained
+function roll_constrained(k; dt, tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(4, N + 1)                       # rows: x, v, θ, ω
+    a = g * sind(φ) / (1 + k)                 # from the rolling constraint
+    for i in 1:N
+        x, v, θ, ω = u[:, i]
+        t[i+1] = t[i] + dt
+        u[:, i+1] = [x + v * dt, v + a * dt, θ + ω * dt, ω + a / R * dt]
+    end
+    return t, u
+end
+
+function finish_time(t, x, L)
+    i = findfirst(x .>= L)
+    i === nothing && error("the object did not reach the end of the ramp")
+    return t[i-1] + (L - x[i-1]) / (x[i] - x[i-1]) * (t[i] - t[i-1])
+end
+
+dt = 1e-3         # s, the time step
+objects = (("hoop", k_hoop), ("disk", k_disk), ("sphere", k_sphere))
+runs = [roll_constrained(k; dt = dt, tmax = 3.0) for (name, k) in objects]
+for (j, (name, k)) in enumerate(objects)
+    t, u = runs[j]
+    println(rpad(name, 7), "finishes at ", round(finish_time(t, u[1, :], L); digits = 4), " s")
+end
+```
+
+The hoop is last, as on paper. Figure @fig-race shows the race. In the lower
+panel the objects are drawn at $t = 1.5$ s, each with one spoke to show how far
+it has turned. A circle is the points $(x + R\cos s,\ y + R\sin s)$ for $s$
+from 0 to $2\pi$. The new plotting functions are `vlines!`, the vertical twin
+of `hlines!`, `text!` for a label at a point, and `hideydecorations!` to remove
+a vertical axis with no meaning here (the objects are drawn at different heights
+only so that they do not overlap).
+
+```{julia}
+#| label: fig-race
+#| fig-cap: "Top: distance down the slope against time for the three objects (constrained model, dt = 1 ms); the dashed line is the end of the 3 m ramp. Bottom: the same three objects at t = 1.5 s, each with one spoke showing how far it has turned."
+#| fig-alt: "Two stacked plots. The top plot shows distance down the slope in meters against time from 0 to 2.4 s, with a horizontal dashed gray line at 3 m. Three smooth curves start at the origin and curve upward. The sphere (green) is highest throughout, the disk (orange) lies just below it, and the hoop (blue) is clearly lowest. They cross the dashed line at about 1.82 s (sphere), 1.88 s (disk) and 2.16 s (hoop). The legend is in the upper left. The bottom plot has equal scales, no vertical axis, and a dashed vertical line at 3 m on the right. It shows three circles in separate rows labelled hoop (top), disk and sphere (bottom), each with one short spoke from its centre. The hoop's center is at about 1.44 m, the disk's at about 1.90 m and the sphere's at about 2.04 m."
+cols = [:royalblue, :darkorange, :seagreen]
+fig = Figure(size = (700, 520))
+ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "distance down the slope (m)")
+for (j, (name, k)) in enumerate(objects)
+    t, u = runs[j]
+    lines!(ax1, t, u[1, :]; label = name)
+end
+hlines!(ax1, [L]; color = :gray, linestyle = :dash)
+xlims!(ax1, 0, 2.4)
+ylims!(ax1, 0, 3.4)
+axislegend(ax1; position = :lt)
+
+t_snap = 1.5
+i_snap = round(Int, t_snap / dt) + 1
+ax2 = Axis(fig[2, 1]; xlabel = "distance down the slope (m)", aspect = DataAspect())
+hideydecorations!(ax2)
+circle = range(0, 2π; length = 100)
+for (j, (name, k)) in enumerate(objects)
+    t, u = runs[j]
+    x, v, θ, ω = u[:, i_snap]
+    yc = 0.3 * (3 - j) + 0.15
+    lines!(ax2, x .+ R .* cos.(circle), yc .+ R .* sin.(circle); color = cols[j])
+    lines!(ax2, [x, x + R * cos(-θ)], [yc, yc + R * sin(-θ)]; color = cols[j])
+    text!(ax2, 0.02, yc; text = name, align = (:left, :center))
+    println(rpad(name, 7), "at t = ", t_snap, " s: x = ", round(x; digits = 3), " m, θ = ", round(θ; digits = 2), " rad")
+end
+vlines!(ax2, [L]; color = :gray, linestyle = :dash)
+xlims!(ax2, 0, 3.2)
+fig
+```
+
+This model contains the rolling condition and the closed form for $a$, so its
+agreement with the paper is built in. It cannot tell us whether rolling is the
+right description, only whether our Euler loop does what we think. We need a
+second model, in which rolling is not assumed.
+
+### Rolling as an outcome of friction
+
+Without the constraint, the object has a **slip**, the velocity of the contact
+point along the slope: `v - ω * R`. When the slip is zero the contact point is at
+rest and the object rolls. Friction opposes slip. A law with no `if slipping`
+branch is a stiff, linear one: the friction force is proportional to the slip
+with a large constant $c$, up to the largest force the surface can give, $\mu N$.
+In Julia, `clamp(x, lo, hi)` limits `x` to the interval from `lo` to `hi`, so
+
+```julia
+f = clamp(c * slip, -f_max, f_max)
+```
+
+is "$c\times$slip, but never beyond $\pm\mu N$". Below the limit the contact
+sticks, with a small slip just enough to produce the force needed. At the limit
+it slides. One law covers both. It is a numerical device, a very stiff spring
+at the contact point, and not a derivation of real friction, and it uses one
+$\mu$ for static and sliding friction.
+
+The rest is the same update. The force on the centre of mass is $-f$ along the
+slope, so $a = g\sin\varphi - f/m$. The torque about the centre is $+fR$ with
+our sign convention ($\omega > 0$ is rolling downhill), so $\alpha = fR/I$. Nowhere
+do we use $v = \omega R$. The function takes the incline angle as a keyword whose
+default is the global `φ`, and can start with an initial speed and spin, which we
+need shortly.
+
+```{julia}
+#| label: friction-model
+function roll(k; μ, c, dt, tmax, incline = φ, v0 = 0.0, ω0 = 0.0)
+    I = k * m * R^2
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(4, N + 1)                       # rows: x, v, θ, ω
+    u[:, 1] = [0.0, v0, 0.0, ω0]
+    f_max = μ * m * g * cosd(incline)         # N, the most friction the surface can give
+    for i in 1:N
+        x, v, θ, ω = u[:, i]
+        slip = v - ω * R                      # speed of the contact point along the slope
+        f = clamp(c * slip, -f_max, f_max)    # friction force on the object, acting up the slope
+        a = g * sind(incline) - f / m
+        α = f * R / I
+        t[i+1] = t[i] + dt
+        u[:, i+1] = [x + v * dt, v + a * dt, θ + ω * dt, ω + α * dt]
+    end
+    return t, u
+end
+```
+
+This model needs a much smaller time step than the first one. Differentiating
+the slip gives $\mathrm{slip}' = a - \alpha R = g\sin\varphi - \lambda\,\mathrm{slip}$
+while the contact sticks, with $\lambda = (c/m)(1 + 1/k)$. The slip settles at
+$g\sin\varphi/\lambda$, and each Euler step multiplies its distance from that
+value by $1 - \lambda\,\mathrm{dt}$. That is a decay, and not a growing
+oscillation, only when $\mathrm{dt} < 2/\lambda$. For $c = 1000$ N s/m and the
+sphere the limit is 286 $\mu$s: a stiff law forces a small step. We use
+$\mathrm{dt} = 10^{-4}$ s here, and a problem tests the limit.
+
+## Checking the result
+
+For each check we give the tolerance with a reason, and say whether it can fail.
+
+### The moments of inertia
+
+The first check compares $k$ with the closed forms, including the hoop's.
+
+```{julia}
+#| label: check-inertia
+k_hoop_exact = (1 + (1 - w / R)^2) / 2
+println("hoop:   k = ", round(k_hoop; digits = 6), "  (exact ", round(k_hoop_exact; digits = 6), ")")
+println("disk:   k = ", round(k_disk; digits = 6), "  (exact 0.5)")
+println("sphere: k = ", round(k_sphere; digits = 6), "  (exact 0.4)")
+println("relative errors: ", abs(k_hoop - k_hoop_exact) / k_hoop_exact, "  ", abs(k_disk - 0.5) / 0.5, "  ", abs(k_sphere - 0.4) / 0.4)
+@assert abs(k_hoop - k_hoop_exact) / k_hoop_exact < 1e-7
+@assert abs(k_disk - 0.5) / 0.5 < 1e-7
+@assert abs(k_sphere - 0.4) / 0.4 < 1e-7
+```
+
+The disk's and hoop's integrands are low-degree polynomials, for which
+Simpson's rule is exact up to rounding, so errors of $10^{-16}$ say nothing
+about its order. The sphere's has degree 4, and its error of $7\times10^{-9}$ is
+real. The tolerance $10^{-7}$ is above that. What the check tests is our code:
+forgetting the shell factor $\tfrac23$ gives a sphere with $k = 0.6$.
+
+### Quadrature order, and a step in the density
+
+That check says nothing about the rule's order, so we test it on two densities
+with known $k$: a smooth Gaussian profile of width $0.4R$, and the hub disk,
+whose density has a step at $0.4R$. We compute the error for
+$n = 4, 8, \dots, 256$ intervals and the observed order from the first and last
+points, as in Chapter 4. For the hub disk we integrate twice: in one piece from
+0 to $R$, and split at the step.
+
+```{julia}
+#| label: check-quadrature
+gauss_w = 0.4 * R
+u_g = R^2 / gauss_w^2
+k_gauss_exact = (gauss_w^2 / R^2) * (1 - (1 + u_g) * exp(-u_g)) / (1 - exp(-u_g))
+
+lam_gauss(r) = 2π * r * exp(-(r / gauss_w)^2)
+lam_hub(r) = r < a_core * R ? 3 * 2π * r : 2π * r
+
+function k_by_rule(lam, n, rule)
+    mass, I = mass_and_inertia(lam, 0.0, R; n = n, rule = rule)
+    return I / (mass * R^2)
+end
+
+function k_hub_split(n, rule)
+    mass1, I1 = mass_and_inertia(r -> 3 * 2π * r, 0.0, a_core * R; n = n, rule = rule)
+    mass2, I2 = mass_and_inertia(r -> 2π * r, a_core * R, R; n = n, rule = rule)
+    return (I1 + I2) / ((mass1 + mass2) * R^2)
+end
+
+ns = [4, 8, 16, 32, 64, 128, 256]
+err_gauss = zeros(2, length(ns))          # rows: Simpson, trapezoid
+err_hub = zeros(2, length(ns))
+err_split = zeros(2, length(ns))
+for (j, n) in enumerate(ns)
+    err_gauss[1, j] = abs(k_by_rule(lam_gauss, n, simpson) - k_gauss_exact)
+    err_gauss[2, j] = abs(k_by_rule(lam_gauss, n, trapezoid) - k_gauss_exact)
+    err_hub[1, j] = abs(k_by_rule(lam_hub, n, simpson) - k_hub_exact)
+    err_hub[2, j] = abs(k_by_rule(lam_hub, n, trapezoid) - k_hub_exact)
+    err_split[1, j] = abs(k_hub_split(n, simpson) - k_hub_exact)
+    err_split[2, j] = abs(k_hub_split(n, trapezoid) - k_hub_exact)
+end
+slope(e) = (log(e[end]) - log(e[1])) / (log(ns[end]) - log(ns[1]))
+println("smooth Gaussian disk: observed slopes: Simpson ", round(slope(err_gauss[1, :]); digits = 2),
+        ", trapezoid ", round(slope(err_gauss[2, :]); digits = 2))
+println("hub disk, one integral over 0 to R: errors for n = ", ns)
+println("  Simpson:   ", round.(err_hub[1, :]; sigdigits = 2))
+println("  trapezoid: ", round.(err_hub[2, :]; sigdigits = 2))
+println("hub disk, split at the step: Simpson errors up to ", maximum(err_split[1, :]),
+        ", trapezoid slope ", round(slope(err_split[2, :]); digits = 2))
+@assert -4.6 < slope(err_gauss[1, :]) < -3.6
+@assert -2.2 < slope(err_gauss[2, :]) < -1.8
+@assert maximum(err_split[1, :]) < 1e-12
+
+k_hub = k_hub_split(100, simpson)
+k_gauss = k_by_rule(lam_gauss, 100, simpson)
+println("hub disk: k = ", round(k_hub; digits = 6), " (exact ", round(k_hub_exact; digits = 6), ")")
+println("Gaussian disk: k = ", round(k_gauss; digits = 6), " (exact ", round(k_gauss_exact; digits = 6), ")")
+@assert abs(k_hub - k_hub_exact) < 1e-12
+@assert abs(k_gauss - k_gauss_exact) < 1e-7
+```
+
+On the smooth density the slopes are $-4.2$ for Simpson and $-2.04$ for the
+trapezoid rule, as expected, and the assertion windows ($-4.6$ to $-3.6$, and
+$-2.2$ to $-1.8$) are wide because two points give a rough slope. In the hub
+disk a single integral does not converge steadily. The errors wander up and
+down (Simpson's go 0.0076, 0.016, 0.0012, and so on), so we fit no slope. This is
+Chapter 4's kink again: what a step costs depends on where it falls in a panel,
+which changes with $n$. Splitting at the step cures it. Both pieces are smooth,
+Simpson is exact to rounding on them, and the trapezoid rule returns to slope
+$-2$.
+
+This was a real test, in the sense that the closed forms never enter the
+integrals. The same split-at-the-discontinuity advice applies to the hoop, which is
+why we integrated it from $R - w$ to $R$ and not from 0.
+
+### The grid
+
+The grid's error is erratic, because cells straddling the boundary are counted
+whole or dropped whole, and those mistakes partly cancel by luck. We quote no
+order, and ask only for a loose tolerance, $10^{-3}$, about 25 times the error
+at $n = 400$.
+
+```{julia}
+#| label: check-grid
+@assert abs(k_by_grid(400) - k_hub_exact) < 1e-3
+println("grid 400 x 400 error: ", round(abs(k_by_grid(400) - k_hub_exact); sigdigits = 2), " (tolerance 1e-3)")
+```
+
+### The constrained race
+
+For constant acceleration the Euler position is $x_n = a\,t_n(t_n - \mathrm{dt})/2$:
+it lags the exact $at^2/2$ by $a\,t\,\mathrm{dt}/2$, which at the finish line, where $v = at$, means
+$x$ is behind by $v\,\mathrm{dt}/2$, and the finish is late by $\mathrm{dt}/2$. So the
+constrained model should finish exactly $\mathrm{dt}/2$ late, 0.5 ms, for every
+object. We assert it with a tolerance of a tenth of `dt`, 0.1 ms.
+
+```{julia}
+#| label: check-constrained
+for (j, (name, k)) in enumerate(objects)
+    t, u = runs[j]
+    err = finish_time(t, u[1, :], L) - t_roll(k)
+    println(rpad(name, 7), "numerical minus closed form: ", round(err * 1000; digits = 3), " ms  (dt/2 = ", dt / 2 * 1000, " ms)")
+    @assert abs(err - dt / 2) < 0.1 * dt
+end
+t, u = runs[2]
+println("largest |v - ωR| over the run (disk): ", maximum(abs.(u[2, :] .- R .* u[4, :])))
+```
+
+All three are late by 0.5 ms, as predicted. This tests the Euler loop and the
+interpolation, and nothing about rolling: the closed form is in the model. The
+last line is no test of rolling either. The two updates add the same $a$ and
+$a/R$, so $v - \omega R$ is zero by construction, and the $5\times10^{-15}$
+printed is rounding. A check that cannot fail is not evidence. The check
+does bite on the loop: updating `x` with the new velocity, `x + (v + a * dt) * dt`,
+puts the object ahead of the exact position, so the finish comes `dt/2` early
+and not late, and the assertion fails.
+
+### The friction model: the real test
+
+Now the model with no rolling in it. We run all three objects on a ramp with
+$\mu = 0.5$ and $c = 1000$ N s/m. The prediction is that after a brief start-up
+the object rolls, with a steady slip just large enough to supply the
+friction $f = mg\sin\varphi\,k/(1+k)$ that the paper says is needed, so
+$\text{slip} = f/c$. The closed form of the rolling race should come back, with
+only a small error. Two quantities can be compared: the finish time with the
+paper, and the late-run slip with $f/c$.
+
+```{julia}
+#| label: check-friction
+μ_rubber = 0.5            # friction coefficient for the main race
+c_stiff = 1000.0          # N s/m, stiffness of the friction law
+dt_f = 1e-4               # s, time step for the friction model
+for (name, k) in objects
+    t, u = roll(k; μ = μ_rubber, c = c_stiff, dt = dt_f, tmax = 3.0)
+    tf = finish_time(t, u[1, :], L)
+    slip = u[2, :] .- R .* u[4, :]
+    s_pred = m * g * sind(φ) * k / (1 + k) / c_stiff
+    err = tf - t_roll(k)
+    println(rpad(name, 7), "finish ", round(tf; digits = 4), " s, minus closed form ", round(err * 1000; digits = 3),
+            " ms; late-run slip ", round(slip[end] * 1000; digits = 4), " mm/s (predicted ", round(s_pred * 1000; digits = 4), ")")
+    @assert abs(err) < 1e-3
+    @assert abs(slip[end] - s_pred) < 0.01 * s_pred
+end
+```
+
+The times agree with the paper to a fraction of a millisecond: 0.19 ms for the
+hoop, 0.03 ms for the disk and 0.007 ms for the sphere, all early and not late.
+We do not derive these small numbers, and the tolerance is 1 ms. That is less
+than 2 percent of the 64 ms gap between the sphere and the disk, so the race
+order and its margin are settled. The late-run slip agrees with $f/c$ to the
+digits printed (the tolerance is 1 percent).
+
+This is the real test, because nothing in `roll` knows that the object should
+roll, and nothing in it knows $a = g\sin\varphi/(1+k)$. The agreement
+confirms the whole chain: the torque sign, the factor $k$ in the moment of
+inertia, and friction that does exactly the job the paper asks of it.
+Rolling emerged. The check can fail: a stiffness of $c = 50$ N s/m leaves the
+objects slipping at 7 to 13 mm/s, and the hoop's finish is 4.8 ms off, so the
+assertion fails. Flipping the sign of the torque stops the objects from ever
+reaching the end of the ramp.
+
+### Spin-up on a flat floor
+
+The friction model has one more test, with a prediction that does not come from
+the incline. Set an object down on a flat floor ($\varphi = 0$), at rest and
+spinning at $\omega_0 = 30$ rad/s. Friction slows the spin and speeds up the
+centre until the slip is gone. Angular momentum about the contact point,
+$L_O = I\omega + mRv$, is not changed by friction, which acts at that very
+point. So $L_O = I\omega_0$ at the start, and $L_O = (k + 1)\,mRv$ at the end, when
+$v = \omega R$. That gives
+
+$$
+v_\text{final} = R\omega_0\,\frac{k}{1+k},
+$$
+
+whatever the friction coefficient. Friction is constant while the object slips,
+and it takes $\omega_0 R/(\mu g(1 + 1/k))$ to remove the slip $\omega_0 R$. The
+code finds the first step where the slip is above $-1$ mm/s, with the
+`nothing` guard of Chapter 1, and prints both predictions and the drift of
+$L_O$.
+
+```{julia}
+#| label: check-spin
+ω0 = 30.0                # rad/s, spin given to the object before it touches the floor
+for (name, k) in objects
+    v_final_pred = R * ω0 * k / (1 + k)
+    for μ_floor in (0.05, 0.2, 0.5)
+        t, u = roll(k; μ = μ_floor, c = c_stiff, dt = dt_f, tmax = 4.0, incline = 0.0, ω0 = ω0)
+        slip = u[2, :] .- R .* u[4, :]
+        i_roll = findfirst(slip .>= -1e-3)
+        i_roll === nothing && error("the object was still slipping at the end of the run")
+        t_pred = ω0 * R / (μ_floor * g * (1 + 1 / k))
+        L_O = k * m * R^2 .* u[4, :] .+ m * R .* u[2, :]
+        println(rpad(name, 7), "mu = ", μ_floor, ": rolls from t = ", round(t[i_roll]; digits = 3), " s (predicted ", round(t_pred; digits = 3),
+                "), final v = ", round(u[2, end]; digits = 4), " m/s (predicted ", round(v_final_pred; digits = 4),
+                "), drift of L_O ", round(maximum(abs.(L_O .- L_O[1])) / L_O[1]; sigdigits = 2))
+        @assert abs(u[2, end] - v_final_pred) < 1e-3 * v_final_pred
+        @assert abs(t[i_roll] - t_pred) < 0.01 * t_pred
+    end
+end
+```
+
+The final speeds are 1.485, 1.0 and 0.8571 m/s for the hoop, disk and sphere,
+identical for all three values of $\mu$, and the roll-on times match to within
+1 percent. (The threshold for "rolling" is 1 mm/s of slip, about 1 ms of time for
+the smallest $\mu$, and the largest gap is 0.9 ms on the hoop's 3.03 s.) Not by
+construction: that the object reaches rolling at all, that the roll-on time
+depends on $\mu$ as predicted, and that the final speed does not. By
+construction: the drift of $L_O$, around $10^{-12}$ and below. The friction
+terms cancel exactly in the update of $L_O$ whatever $f$ is, so the drift checks
+our arithmetic (a wrong sign or factor would show up in it) but not the physics.
+Figure @fig-spin shows the prediction at work: $v$ rises and $\omega R$ falls in
+straight lines until they meet, at a time that depends on $\mu$, and then both
+stay at the same speed.
+
+On the incline the corresponding statement is false. Gravity's component along
+the slope has a torque $mgR\sin\varphi$ about a point on the ramp, so $L_O$
+grows steadily and is not conserved. There it is a balance of torques, and only
+on the flat is it a conservation law.
+
+```{julia}
+#| label: fig-spin
+#| fig-cap: "A solid disk set down with a spin of 30 rad/s on a flat floor. Solid lines are the speed v of the centre; dashed lines are the rim speed ωR. They meet and then stay together (rolling) at the same final speed, 1.0 m/s (dotted line), whether the friction coefficient is 0.1 or 0.4; only the time to get there changes."
+#| fig-alt: "A line plot of speed in meters per second against time from 0 to 2 s. Solid lines show the speed v of the centre, dashed lines show the rim speed ωR, blue for μ = 0.1 and orange for μ = 0.4. Each v line rises in a straight line from 0 and each ωR line falls in a straight line from 3 m/s, until they meet at 1 m/s. The orange pair meets at about 0.25 s and the blue pair at about 1.0 s. After that all four lines lie together on a flat dotted gray line at 1 m/s up to 2 s. The legend is in the upper right."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "speed (m/s)")
+cols_mu = [:royalblue, :darkorange]
+for (i, μ_floor) in enumerate((0.1, 0.4))
+    t, u = roll(k_disk; μ = μ_floor, c = c_stiff, dt = dt_f, tmax = 2.0, incline = 0.0, ω0 = ω0)
+    lines!(ax, t, u[2, :]; color = cols_mu[i], label = "v, μ = $μ_floor")
+    lines!(ax, t, R .* u[4, :]; color = cols_mu[i], linestyle = :dash, label = "ωR, μ = $μ_floor")
+end
+hlines!(ax, [R * ω0 * k_disk / (1 + k_disk)]; color = :gray, linestyle = :dot)
+axislegend(ax; position = :rt)
+fig
+```
+
+## Exploration
+
+### A slippery ramp
+
+What if the surface gives less friction than rolling needs? On paper, for
+$\mu$ below $\mu_\text{min}(k)$ the object slips all the way down at
+$a = g(\sin\varphi - \mu\cos\varphi)$, whatever its shape, mass or radius, and
+above it the object rolls. We scan $\mu$ from 0 to 0.2 in 41 steps (123 runs)
+and compare each finish time with that piecewise prediction. Nothing in `roll`
+contains it, so this is a real test of the friction model in both regimes.
+
+```{julia}
+#| label: scan-friction
+μ_values = 0:0.005:0.2
+t_scan = zeros(length(objects), length(μ_values))
+for (j, (name, k)) in enumerate(objects)
+    for (i, μ_try) in enumerate(μ_values)
+        t, u = roll(k; μ = μ_try, c = c_stiff, dt = dt_f, tmax = 3.0)
+        t_scan[j, i] = finish_time(t, u[1, :], L)
+    end
+end
+t_slide(μ_try) = sqrt(2L / (g * (sind(φ) - μ_try * cosd(φ))))
+function t_predicted(k, μ_try)
+    μ_try < μ_min(k) && return t_slide(μ_try)
+    return t_roll(k)
+end
+for (j, (name, k)) in enumerate(objects)
+    pred = [t_predicted(k, μ_try) for μ_try in μ_values]
+    println(rpad(name, 7), "largest |simulated - predicted| over the scan: ", round(maximum(abs.(t_scan[j, :] .- pred)) * 1000; digits = 3), " ms")
+    @assert maximum(abs.(t_scan[j, :] .- pred)) < 2e-3
+end
+for μ_try in (0.0, 0.05, 0.1)
+    i = findfirst(μ_values .== μ_try)
+    println("mu = ", μ_try, ": hoop ", round(t_scan[1, i]; digits = 3), " s, disk ", round(t_scan[2, i]; digits = 3), " s, sphere ", round(t_scan[3, i]; digits = 3), " s")
+end
+```
+
+The simulation follows the prediction to 0.2 ms at worst, so the tolerance of
+2 ms is about ten times that. The race depends on the surface. At $\mu = 0$ all
+three tie at 1.537 s, the frictionless block of the paper section. At
+$\mu = 0.05$ they still tie, at 1.705 s, because all three slip. At $\mu = 0.1$
+the sphere and the disk roll and the hoop still slips, and they finish in the order
+sphere, disk, hoop, at 1.819, 1.883 and 1.942 s. The hoop's time at
+$\mu = 0.1$ (1.942 s) is below its rolling time (2.163 s): sliding is *faster*
+than rolling, because with less friction less of the released energy goes into
+spin. Figure @fig-scan shows the whole scan.
+
+```{julia}
+#| label: fig-scan
+#| fig-cap: "Time to cover the ramp against the friction coefficient. Curves are the closed-form prediction (sliding below the critical μ, rolling above); dots are the simulation."
+#| fig-alt: "A plot of time to finish in seconds against friction coefficient μ from 0 to 0.2, with three curves (hoop blue, disk orange, sphere green) and dots on them from the simulation. At μ = 0 all three curves start together at about 1.54 s and rise along one curve, so that only the green one is visible. The sphere curve turns flat at about 1.82 s near μ = 0.077. The disk curve continues rising a little further and turns flat at about 1.88 s near μ = 0.089. The hoop curve continues rising to about 2.16 s near μ = 0.133 and then stays flat. The dots lie on the curves. The legend is in the lower right, where nothing is plotted."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "friction coefficient μ", ylabel = "time to finish (s)")
+μ_fine = 0:0.001:0.2
+for (j, (name, k)) in enumerate(objects)
+    lines!(ax, μ_fine, [t_predicted(k, μ_try) for μ_try in μ_fine]; label = name, color = cols[j])
+    scatter!(ax, μ_values[1:4:end], t_scan[j, 1:4:end]; color = cols[j], markersize = 7)
+end
+axislegend(ax; position = :rb)
+fig
+```
+
+### Different shapes, same race
+
+The race is decided by $k$ alone. We test that by adding the two non-uniform
+disks we built, with `dt = 10^-4` in the constrained model (so the Euler lag is
+0.05 ms, and the same for every racer, so it cancels in differences).
+`issorted` tests that a list is in increasing order. The Gaussian disk has most
+of its mass near the centre, and $k = 0.158$, so it should win by a lot. The hub
+disk has $k = 0.3982$, just below the sphere's 0.4, so it should win by a hair,
+by an amount we can predict from the paper's $t(k)$.
+
+```{julia}
+#| label: non-uniform
+racers = (("Gaussian disk", k_gauss), ("hub disk", k_hub), ("sphere", k_sphere), ("uniform disk", k_disk), ("hoop", k_hoop))
+times = zeros(length(racers))
+for (j, (name, k)) in enumerate(racers)
+    t, u = roll_constrained(k; dt = 1e-4, tmax = 3.0)
+    times[j] = finish_time(t, u[1, :], L)
+    println(rpad(name, 14), "k = ", round(k; digits = 4), "  finishes at ", round(times[j]; digits = 4), " s")
+end
+margin = times[3] - times[2]
+println("sphere minus hub disk: ", round(margin * 1000; digits = 2), " ms; predicted from k alone ", round((t_roll(k_sphere) - t_roll(k_hub)) * 1000; digits = 2), " ms")
+@assert issorted(times)
+@assert abs(margin - (t_roll(k_sphere) - t_roll(k_hub))) < 1e-4
+```
+
+The Gaussian disk beats the hub disk by 0.16 s, and the hub disk beats the
+sphere by 1.18 ms, which matches what $k$ alone predicts. A disk with a heavy
+hub and a uniform solid sphere nearly tie, because the race sees only the
+number $k$. The margin is so small that only an interpolated finish time at a
+small step can resolve it, as in Chapter 1. The tolerance of 0.1 ms is a tenth of
+it.
+
+::: {#nte-constraints .callout-note title="Computational idea: vector state and constraints"}
+A state vector collects every number needed to start the future. Here it is
+$u = (x, v, \theta, \omega)$. A constraint such as $v = \omega R$ relates those
+numbers, and each constraint removes one degree of freedom: four numbers, two
+independent. There are two ways to honor it. We can solve for the constraint force
+the relation requires, friction here, and impose the result exactly. That is
+clean but specific to the problem. Or we can write a stiff physical law that
+enforces it approximately, friction proportional to slip. That is general, but
+it leaves a small error and limits `dt`. Either way, a check must ask whether
+the constraint held, not whether we wrote it in.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. A disk with 4 times the mass and 2.5 times the radius races our disk.
+   Predict who wins, then run it. (Change `m` and `R` at the top, and keep
+   `c` in proportion to `m`.)
+2. The ramp is raised to 25 degrees, and the sphere's $\mu$ is 0.1. Predict
+   whether it rolls, and its finish time. Then try $\mu = 0.2$.
+3. What is the order of the race at $\mu = 0$?
+4. A hoop is set down with the same spin on a floor with $\mu = 0.2$. Predict
+   when it begins to roll, and how fast it then goes.
+
+### Modify the code
+
+1. Find the largest `dt` the friction model tolerates for the sphere. Predict it
+   from $\mathrm{dt} < 2/\lambda$, run at four time steps around it, and print the
+   largest slip after 1 s as well as the finish time.
+2. Add a spoked wheel: a rim from $0.9R$ to $R$ plus four spokes $0.08R$ wide, of
+   the same density. Get $k$ from a grid mask, and place the wheel in the race.
+
+### Build from scratch
+
+A yo-yo is a disk of radius 0.03 m and mass 0.10 kg that unwinds from an axle of
+radius 0.005 m. The string constraint is $v = \omega r_\text{axle}$. Predict its
+acceleration $a = g/(1 + k(R/r_\text{axle})^2)$ and the tension $m(g - a)$, then
+simulate it with the constrained model and find how long it takes to fall 1 m.
+
+### Reflection
+
+What did the numbers show that the paper did not? Think about which check could
+have failed and which could not.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** They tie, because $m$ and $R$ have cancelled from
+$a = g\sin\varphi/(1+k)$. The friction model, run with $(m, R)$ = (0.5 kg, 0.10 m),
+(2.0 kg, 0.25 m) and (0.05 kg, 0.02 m) and $c = 2000\,m$, gives 1.8827 s each
+time. (`global` is needed to reassign `m` and `R` inside a loop in a plain script.)
+
+```julia
+m_save, R_save = m, R
+for (m_try, R_try) in ((0.5, 0.10), (2.0, 0.25), (0.05, 0.02))
+    global m = m_try
+    global R = R_try
+    t, u = roll(k_disk; μ = 0.5, c = 2000.0 * m_try, dt = 1e-4, tmax = 3.0)
+    println("m = ", m_try, " kg, R = ", R_try, " m: disk finishes at ", round(finish_time(t, u[1, :], L); digits = 5), " s")
+end
+global m = m_save
+global R = R_save
+```
+
+**Predict 2.** The friction needed is $\tan 25^\circ\times0.4/1.4 = 0.1332$, above
+0.1, so at $\mu = 0.1$ the sphere slips and takes
+$\sqrt{2L/(g(\sin\varphi - \mu\cos\varphi))} = 1.357$ s. At $\mu = 0.2$ it rolls,
+in $\sqrt{2L(1+k)/(g\sin\varphi)} = 1.423$ s. The slipping sphere beats its own
+rolling time.
+
+```julia
+for μ_try in (0.1, 0.2)
+    t, u = roll(k_sphere; μ = μ_try, c = c_stiff, dt = 1e-4, tmax = 3.0, incline = 25.0)
+    println("mu = ", μ_try, ": simulated ", round(finish_time(t, u[1, :], L); digits = 4), " s")
+end
+```
+
+The output is 1.3573 s and 1.4234 s.
+
+**Predict 3.** A three-way tie at 1.537 s, the frictionless block (the scan prints it).
+
+**Predict 4.** About 0.757 s, with a final speed of 1.485 m/s, both in the
+spin-up output.
+
+**Modify 1.** For the sphere, $\lambda = (c/m)(1 + 1/k) = 7000$ per second, so the
+limit is 285.7 microseconds.
+
+```julia
+dt_crit = 2 / (c_stiff / m * (1 + 1 / k_sphere))
+println("predicted limit: dt < ", round(dt_crit * 1e6; digits = 1), " microseconds")
+for dt_try in (1e-4, 2.5e-4, 3.2e-4, 1e-3)
+    t, u = roll(k_sphere; μ = 0.5, c = c_stiff, dt = dt_try, tmax = 3.0)
+    slip = u[2, :] .- R .* u[4, :]
+    println("dt = ", dt_try, ": largest |slip| after t = 1 s: ", round(maximum(abs.(slip[t .> 1.0])) * 1000; digits = 3),
+            " mm/s, finish ", round(finish_time(t, u[1, :], L); digits = 4), " s")
+end
+```
+
+The slip is 0.363 mm/s at $10^{-4}$ and $2.5\times10^{-4}$ s, then 3.447 mm/s at
+$3.2\times10^{-4}$ and 16.733 mm/s at $10^{-3}$: it chatters beyond the limit.
+The finish times are 1.8189 to 1.8190 s in all four runs, so a finish-time check alone would not
+have noticed. The clamp keeps the chatter bounded, so nothing blows up. (We only
+saw that $2.5\times10^{-4}$ is stable and $3.2\times10^{-4}$ is not.)
+
+**Modify 2.** The wheel is a grid mask in the style of `k_by_grid`, with a rim
+mask and a spoke mask.
+
+```julia
+function k_wheel_grid(n; rim = 0.1R, spoke = 0.08R)
+    h = 2R / n
+    x = range(-R + h / 2, R - h / 2; length = n)
+    r2 = @. x^2 + x'^2
+    on_rim = (r2 .<= R^2) .& (r2 .>= (R - rim)^2)
+    on_spoke = ((abs.(x) .<= spoke / 2) .| (abs.(x') .<= spoke / 2)) .& (r2 .< (R - rim)^2)
+    dm = (on_rim .+ on_spoke) .* h^2
+    return sum(dm .* r2) / (sum(dm) * R^2)
+end
+k_wheel = k_wheel_grid(800)
+println("spoked wheel: k = ", round(k_wheel; digits = 4), " (grid 800), ", round(k_wheel_grid(3200); digits = 4), " (grid 3200)")
+t, u = roll_constrained(k_wheel; dt = 1e-4, tmax = 3.0)
+println("spoked wheel finishes at ", round(finish_time(t, u[1, :], L); digits = 4), " s")
+```
+
+The two grids agree to four digits, $k = 0.7036$, and the wheel finishes at 2.0065 s,
+between the uniform disk (1.8828 s) and the hoop (2.1633 s) of the shapes race.
+
+**Build 1.**
+
+```julia
+function yoyo(; m_y = 0.1, R_y = 0.03, r_ax = 0.005, dt = 1e-3, tmax = 3.0)
+    k_eff = k_disk * (R_y / r_ax)^2           # I / (m r_ax^2)
+    a = g / (1 + k_eff)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(4, N + 1)                       # rows: y (distance fallen), v, θ, ω
+    for i in 1:N
+        y, v, θ, ω = u[:, i]
+        t[i+1] = t[i] + dt
+        u[:, i+1] = [y + v * dt, v + a * dt, θ + ω * dt, ω + a / r_ax * dt]
+    end
+    return t, u, m_y * (g - a), a
+end
+t, u, T_string, a_yo = yoyo()
+println("a = ", round(a_yo; digits = 4), " m/s^2, string tension = ", round(T_string; digits = 4), " N (weight ", 0.1 * g, " N)")
+println("falls 1 m in ", round(finish_time(t, u[1, :], 1.0); digits = 4), " s; closed form ", round(sqrt(2 * 1.0 / a_yo); digits = 4), " s")
+println("largest |v - ω r_ax| = ", maximum(abs.(u[2, :] .- 0.005 .* u[4, :])))
+```
+
+The output is $a = 0.5163$ m/s$^2$, a string tension of 0.9294 N (the weight is
+0.981 N), and a fall of 1 m in 1.9686 s against the closed form's 1.9681 s. The
+0.5 ms is $\mathrm{dt}/2$ again, and the constraint residual of $2\times10^{-14}$ is
+zero by construction.
+
+**Reflection.** The shape enters only through $k$, so different objects can tie.
+Rolling is an outcome of friction and it can fail, which a model with rolling
+built in could never show. And the check that looked best, $v = \omega R$ to
+$10^{-15}$, was the one that could not fail.
+
+:::

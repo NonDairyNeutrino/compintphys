@@ -18,6 +18,7 @@ book:
     - chapters/02-projectiles.qmd
     - chapters/03-energy.qmd
     - chapters/04-momentum.qmd
+    - chapters/05-rotation.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd
