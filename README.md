@@ -11,25 +11,26 @@ in Julia as a Quarto book.
 2. Force, Projectile Motion, and Numerical Error
 3. Conservation of Energy, Gravity, and More Error
 4. Conservation of Momentum, Collisions, and Numerical Integration
-5. Rotation, Torque, and Rigid Bodies
-6. Oscillations, Resonance, and Chaos
-7. Orbits and Central Forces
-8. Waves and Superposition
-9. Random Walks and Thermal Physics
-10. Electric Fields and Potentials
-11. Laplace's Equation and Relaxation
-12. Circuits as Differential Equations
+5. Rotation, Torque, and Rolling Races
+6. Orbits, Kepler's Laws, and Long-Time Stability
+7. Oscillations, Resonance, and Chaos
+8. Waves, Superposition, and Space Grids
+9. Random Walks, Gases, and Heat Engines
+10. Electric Fields, Charges, and Superposition
+11. Electric Potential and Relaxation
+12. Circuits, Linear Systems, and Stiffness
 13. Magnetic Forces and Charged-Particle Motion
-14. Induction and Electromagnetic Waves
-15. Geometric Optics and Ray Tracing
-16. Interference and Diffraction
-17. Special Relativity
-18. Quantum States and the Schrödinger Equation
+14. Induction, Electromagnetic Waves, and FDTD
+15. Interference, Diffraction, and the FFT
+16. Ray Optics, Lenses, and Aberrations
+17. Special Relativity and Fast Particles
+18. Quantization and Bound States
 19. Wave Packets and Tunneling
 20. Atoms and Nuclei
 
-Appendix: Julia Primer. Chapters 5 onward are provisional; see
-`docs/superpowers/specs/` for the design.
+Appendix: Julia Primer. Chapter order follows Knight's *Physics for Scientists and Engineers*. Chapters
+5 onward are provisional; see `docs/superpowers/specs/` for the design and the
+per-chapter outlines.
 
 ## Building the book
 

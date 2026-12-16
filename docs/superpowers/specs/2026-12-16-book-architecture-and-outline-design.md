@@ -76,6 +76,9 @@ step size always a named parameter.
 
 ## 5. Outline (provisional)
 
+> Superseded for chapter order, titles and content by
+> `2026-12-16-chapter-outlines.md`. The table below is the earlier draft.
+
 Chapters 1-4 are taken from the existing README. Chapters 5-20 are proposed.
 Each chapter carries its governing computational idea.
 
