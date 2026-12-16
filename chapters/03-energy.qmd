@@ -1,0 +1,1196 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/03-energy.ipynb
+---
+
+# Conservation of Energy, Gravity, and More Error {#sec-energy}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+On paper, a mass on a spring swings back and forth forever, and its energy
+never changes. Suppose we write a simulation of that mass and run it for a few
+seconds, and the energy creeps upward. Is the physics wrong, or is the code?
+
+The physics is not wrong, because energy conservation is one of the few things
+we are sure of. So the code is, or more precisely the method, and the energy
+has just told us so. That is a gift: we do not need the exact $x(t)$ to know
+that something is off. We only need to compute the energy at every step and
+watch it. This is a check that works even for problems that have no exact
+solution at all.
+
+The second question is about a rocket. It leaves the surface of the Earth
+straight up at 8000 m/s. How high does it get? And how fast must it leave so
+that it never comes back? A simulation cannot run forever, so how can it ever
+say "never"?
+
+That is the real subject of this chapter: using the energy as a diagnostic of
+the method. Chapters 1 and 2 judged a method by where it ended up, a finish
+time or a range. Here we judge it along the whole run.
+
+## The pen-and-paper model
+
+Here is a quick recap of the physics. Knight Chapters 9 and 10 give the full
+treatment of work and energy, and the gravitational force and potential energy
+are in Knight Chapter 13.
+
+The work-energy theorem says that the work done on a body changes its kinetic
+energy,
+
+$$
+\Delta K = W, \qquad K = \tfrac12 m v^2 .
+$$
+
+Some forces can be written as the slope of a potential energy, $F = -dU/dx$.
+For such a force, the total energy $E = K + U$ stays constant while the body
+moves. A spring is the first example, with $U = \tfrac12 k x^2$, and a mass $m$
+on it oscillates with angular frequency $\omega = \sqrt{k/m}$. Released from
+rest at $x_0$, it moves as $x = x_0\cos\omega t$. (Chapter 7 returns to
+oscillations. For now the spring is a clean test bed with an exact answer.)
+
+Gravity is the second example. Newton's law of gravitation says that the Earth,
+of mass $M$, pulls a body of mass $m$ at distance $r$ from its center with a
+force $-GMm/r^2$ (negative: toward the center). The potential energy for that
+force, chosen to be zero infinitely far away, is
+
+$$
+U = -\frac{GMm}{r} .
+$$
+
+Near the ground we use $U = m g h$ instead. How good is that? We compare the
+change in $U$ per unit mass from the surface to height $h$, which is
+$GM/R - GM/(R+h)$ for the exact law, with $g h$. The constant $g$ is not typed
+in. It is computed from $GM/R^2$, which is the exact law at the surface. The
+value, 9.82 m/s², is about 0.1 percent above the 9.81 used in earlier
+chapters. We use it in this chapter so that the flat and exact laws agree at
+the ground.
+
+One new detail in the code: `round(x; sigdigits = 5)` keeps five significant
+figures, where `digits` counts places after the decimal point. Significant
+figures are the better choice when the numbers differ in size by a factor of a
+million, as they do here.
+
+```{julia}
+G = 6.674e-11            # N m^2/kg^2, gravitational constant
+M = 5.972e24             # kg, mass of Earth
+R = 6.371e6              # m, radius of Earth
+GM = G * M               # m^3/s^2, the combination that always appears
+g = GM / R^2             # m/s^2, gravitational acceleration at the surface
+
+heights = [1.0, 1e3, 1e5, 1e6]                  # m, heights above the surface
+dU_exact = @. GM / R - GM / (R + heights)       # J/kg, from U = -GM/r
+dU_flat = @. g * heights                        # J/kg, from U = g h
+
+println("g = ", round(g; digits = 3), " m/s^2")
+for (i, h) in enumerate(heights)
+    excess = (dU_flat[i] - dU_exact[i]) / dU_exact[i]
+    println("h = ", round(Int, h), " m:  g h = ", round(dU_flat[i]; sigdigits = 5),
+            " J/kg,  exact = ", round(dU_exact[i]; sigdigits = 5),
+            " J/kg,  g h too big by ", round(100 * excess; sigdigits = 3), " %")
+end
+```
+
+The flat formula is too big by 1.57e-5 percent at 1 m, 0.0157 percent at 1 km,
+1.57 percent at 100 km and 15.7 percent at 1000 km. Those percentages are
+exactly $h/R$ times 100, and a line of algebra says why:
+$g h / \Delta U = (R + h)/R$. So $mgh$ is excellent at a kilometer and wrong
+by sixteen percent at a thousand. A rocket will not stay near the ground, and
+we will need the full $-GMm/r$.
+
+Two consequences of $E = K + U$ will matter. A body launched straight up from
+the surface at speed $v$ rises until it stops, at a distance $r_\text{far}$
+where the energy $\tfrac12 m v^2 - GMm/R$ equals the potential energy there,
+$-GMm/r_\text{far}$. Solving for the launch speed that just reaches
+$r_\text{far}$ gives
+
+$$
+v = \sqrt{2GM\left(\frac1R - \frac1{r_\text{far}}\right)} .
+$$
+
+As $r_\text{far}$ grows without limit the second term vanishes, and the speed
+approaches the escape speed, $v_\text{esc} = \sqrt{2GM/R}$, the speed at which
+the total energy is exactly zero.
+
+The last piece of paper is a prediction about the numerical method, and it
+needs only algebra. Take the spring, with $\omega^2 = k/m$. The Euler method
+from Chapter 1 advances position and velocity by
+
+$$
+x' = x + v\,\mathrm{dt}, \qquad v' = v - \omega^2 x\,\mathrm{dt} .
+$$
+
+Square both and add them, in the combination that is proportional to the
+energy. The cross terms cancel, leaving
+
+$$
+\omega^2 x'^2 + v'^2 = \left(1 + \omega^2\,\mathrm{dt}^2\right)\left(\omega^2 x^2 + v^2\right).
+$$
+
+So every Euler step multiplies the energy by exactly $1 + (\omega\,\mathrm{dt})^2$.
+That is more than 1 for any $\mathrm{dt}$, so Euler on a spring gains energy at
+every single step. We will check that prediction against the code.
+
+## The computational model
+
+### Energy as a quantity we compute
+
+Here are the spring parameters. The mass is released from rest, stretched by
+0.10 m. The function `energy_spring` turns the physics into code: the kinetic
+energy $\tfrac12 m v^2$ becomes `0.5 * m * v^2`, and the potential energy
+$\tfrac12 k x^2$ becomes `0.5 * k * x^2`.
+
+```{julia}
+m = 0.5                  # kg, mass on the spring
+k = 20.0                 # N/m, spring constant
+x0 = 0.10                # m, initial stretch
+v0 = 0.0                 # m/s, initial velocity (released from rest)
+
+ω = sqrt(k / m)          # rad/s, angular frequency
+T_period = 2π / ω        # s, period
+
+accel_spring(x) = -k * x / m
+energy_spring(x, v) = @. 0.5 * m * v^2 + 0.5 * k * x^2
+
+E0 = energy_spring(x0, v0)
+println("ω = ", round(ω; digits = 3), " rad/s, period = ", round(T_period; digits = 3),
+        " s, total energy E0 = ", round(E0; digits = 4), " J")
+```
+
+Notice that `energy_spring` has the `@.` in front. That makes every operation in
+the line work element by element, so the same function takes two numbers, as it
+just did for `E0`, and also takes two whole arrays, a history of positions and
+a history of velocities, and returns the energy at every step. We use both
+below. The names `m` and `k` are the spring's here, not the ball's mass and
+the drag constant of Chapter 2.
+
+### Three recipes, one signature
+
+Chapter 2 wrote the Euler update inside the loop of `launch`. Now we have
+several methods to compare, so we lift the update out of the loop and make
+each method a function of its own. Each function takes the acceleration
+function, the current state `u` and the time step, and returns the next state.
+Here the state is the two numbers `u = [x, v]`. In Chapter 2 it was four, and
+the line `x, v = u` unpacks it just as `x, y, vx, vy = u[:, i]` did there.
+
+This is also where something is new. The accelerations of Chapter 2 depended
+on the velocity, through drag, and took `accel(vx, vy)`. In this chapter the
+only forces are springs and gravity, which depend on position alone, so the
+acceleration function takes just `accel(x)`. That is a real limit: the
+functions below do not work for drag, because the midpoint method would also
+have to guess the velocity in the middle of the step. We leave that for later.
+
+The three recipes, in the words of the physics:
+
+- **Euler.** The new position uses the *old* velocity, and the new velocity
+  uses the acceleration at the *old* position. This is exactly Chapter 1's
+  loop.
+- **Euler-Cromer.** Update the velocity first, then move the position with
+  the *new* velocity. The two lines have swapped roles. The cost is the same
+  as Euler's.
+- **Midpoint.** Take a half step to estimate the position and velocity in the
+  middle of the interval, evaluate the acceleration there, and use it for the
+  full step. This costs two evaluations of the acceleration per step.
+
+```{julia}
+function euler_step(accel, u, dt)
+    x, v = u
+    return [x + v * dt, v + accel(x) * dt]
+end
+
+function cromer_step(accel, u, dt)
+    x, v = u
+    v_new = v + accel(x) * dt
+    return [x + v_new * dt, v_new]
+end
+
+function midpoint_step(accel, u, dt)
+    x, v = u
+    x_mid = x + v * dt / 2
+    v_mid = v + accel(x) * dt / 2
+    return [x + v_mid * dt, v + accel(x_mid) * dt]
+end
+
+function simulate(step, accel, u0; dt, tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    v = zeros(N + 1)
+    x[1], v[1] = u0
+    u = u0
+    for i in 1:N
+        u = step(accel, u, dt)
+        t[i+1] = t[i] + dt
+        x[i+1], v[i+1] = u
+    end
+    return t, x, v
+end
+```
+
+The function `simulate` is Chapter 1's `race` loop with one change: the scheme
+is itself an argument. A function can be passed around like a number, as we
+already did with `accel`, so `simulate(euler_step, ...)` and
+`simulate(midpoint_step, ...)` differ in one word. Here it returns the
+histories of position and velocity as two separate arrays, because the energy
+needs them separately.
+
+### Running all three
+
+We run the three schemes on the spring for 3 s, about three periods, with
+`dt = 0.01` s. Then we compute the energy at every step, divide by the
+starting energy, and print where it ended. The function `minimum` is the
+partner of `maximum` from Chapter 2.
+
+```{julia}
+dt = 0.01                # s
+tmax = 3.0               # s, about three periods
+tE, xE, vE = simulate(euler_step, accel_spring, [x0, v0]; dt = dt, tmax = tmax)
+tC, xC, vC = simulate(cromer_step, accel_spring, [x0, v0]; dt = dt, tmax = tmax)
+tM, xM, vM = simulate(midpoint_step, accel_spring, [x0, v0]; dt = dt, tmax = tmax)
+
+ratioE = energy_spring(xE, vE) ./ E0
+ratioC = energy_spring(xC, vC) ./ E0
+ratioM = energy_spring(xM, vM) ./ E0
+
+println("E / E0 at t = ", tmax, " s:")
+println("  Euler:        ", round(ratioE[end]; digits = 4))
+println("  Euler-Cromer: ", round(ratioC[end]; digits = 4),
+        "  (ranged from ", round(minimum(ratioC); digits = 4), " to ", round(maximum(ratioC); digits = 4), ")")
+println("  midpoint:     ", round(ratioM[end]; digits = 4))
+```
+
+The three methods give three different stories, and Figure @fig-spring-energy
+shows them. Euler's energy ends at 3.3122 times its starting value. The energy
+we compute should be constant, so this is not physics, it is the method adding
+energy.
+
+```{julia}
+#| label: fig-spring-energy
+#| fig-cap: "Total energy of the mass on a spring divided by its starting value, for the three schemes at dt = 0.01 s over three periods. Top: all three on one scale. Bottom: a close-up of the Euler-Cromer and midpoint results, which stay close to 1."
+#| fig-alt: "Two stacked line plots of energy ratio against time from 0 to 3 seconds. In the top plot the Euler curve rises smoothly from 1 to about 3.3, bending upward, while the Euler-Cromer and midpoint curves stay close to 1. The bottom plot shows E over E0 minus 1 for those two. Euler-Cromer starts at 0, dips to about minus 0.03, and then oscillates between about minus 0.03 and plus 0.03 with six peaks in the three seconds. Midpoint is a nearly straight line creeping upward to about 0.001. The legends sit in empty corners."
+fig = Figure(size = (640, 560))
+ax1 = Axis(fig[1, 1]; ylabel = "E / E0")
+lines!(ax1, tE, ratioE; label = "Euler")
+lines!(ax1, tC, ratioC; label = "Euler-Cromer")
+lines!(ax1, tM, ratioM; label = "midpoint")
+axislegend(ax1; position = :lt)
+
+ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "E / E0 - 1")
+lines!(ax2, tC, ratioC .- 1; color = :darkorange, label = "Euler-Cromer")
+lines!(ax2, tM, ratioM .- 1; color = :seagreen, label = "midpoint")
+ylims!(ax2, -0.05, 0.075)
+axislegend(ax2; position = :rt)
+fig
+```
+
+In the top panel Euler's curve rises smoothly, bending upward, to about 3.3.
+The other two sit close to 1 on that scale, so the bottom panel zooms in on
+$E/E_0 - 1$. Euler-Cromer does not drift. It oscillates, between about
+$-0.03$ and $+0.03$, with six peaks in the three seconds. That is twice
+per swing of the spring, which is plausible: the energy depends on $x^2$ and
+$v^2$, and each of those repeats twice per period. The midpoint scheme is a
+nearly straight line that creeps up to 0.0012 at 3 s. Over three seconds, the
+midpoint scheme looks like the best of the three. We are about to find out
+how long that lasts.
+
+### A rocket in $1/r^2$ gravity
+
+Now the rocket. It moves straight up, so one number, the distance $r$ from the
+center of the Earth, is enough, and the state is again two numbers, `[r, v]`.
+The acceleration is $-GM/r^2$, and the energy of the rocket is the kinetic
+energy plus $-GMm/r$. We launch it at 8000 m/s from the surface and run the
+midpoint scheme with `dt = 10` s. That is a long step. We will check that
+choice in the next section, and not assume it.
+
+The table at the end lists the kinetic energy $K$, the potential energy $U$
+and the total $E$ at the start and at the highest point. The function
+`argmax(rr)` gives the index of the largest distance, and `lpad` pads the
+number on the left to a column width so that the table lines up.
+
+```{julia}
+m_rocket = 1000.0        # kg
+v_launch = 8000.0        # m/s, straight up from the surface (below escape speed)
+
+accel_grav(r) = -GM / r^2
+energy_grav(r, v) = @. 0.5 * m_rocket * v^2 - GM * m_rocket / r
+
+dt_rocket = 10.0         # s, a long step; the checks below must justify it
+tr, rr, vr = simulate(midpoint_step, accel_grav, [R, v_launch]; dt = dt_rocket, tmax = 2200.0)
+Kr = @. 0.5 * m_rocket * vr^2
+Ur = @. -GM * m_rocket / rr
+Er = Kr .+ Ur
+
+i_top = argmax(rr)       # index of the highest point
+println("            t (s)   height (km)    K (GJ)     U (GJ)     E (GJ)")
+for i in [1, i_top]
+    println("  ", lpad(round(Int, tr[i]), 10), lpad(round(Int, (rr[i] - R) / 1e3), 14),
+            lpad(round(Kr[i] / 1e9; digits = 2), 12), lpad(round(Ur[i] / 1e9; digits = 2), 11),
+            lpad(round(Er[i] / 1e9; digits = 2), 11))
+end
+```
+
+The 32.0 GJ of kinetic energy at the start has turned entirely into potential
+energy at the top, where the rocket is momentarily at rest, and the total,
+-30.56 GJ, is the same in both rows. That total is negative, and that is what
+"bound" means: the rocket does not have enough energy to reach zero, so it must
+stop and come back. The highest point is 6671 km above the surface, reached
+at $t = 2160$ s.
+
+## Checking the result
+
+Each check below prints a number and asserts a tolerance. For each we also ask
+a question: is the agreement a real test, or is it true by construction? A
+check that cannot fail teaches nothing.
+
+### Euler's energy factor
+
+On paper we predicted that Euler multiplies the energy by $1 + (\omega\,\mathrm{dt})^2$
+at every step. The code can test that to rounding error: divide each energy in
+the Euler run by the one before it, and compare. The notation `ratioE[2:end]`
+picks the entries from the second to the last, and `ratioE[1:end-1]` the entries
+from the first to the one before the last, as in Chapter 2, so dividing one by
+the other with `./` gives the ratio of each entry to the one before it.
+
+We also test the same thing for the midpoint scheme. It is not obvious on
+paper, and we state it without derivation: the midpoint scheme multiplies the
+energy by $1 + (\omega\,\mathrm{dt})^4/4$ at every step. Whether that statement
+is right is a thing the code can test.
+
+```{julia}
+h = ω * dt
+step_ratio = ratioE[2:end] ./ ratioE[1:end-1]
+err_ratio = maximum(abs.(step_ratio .- (1 + h^2)))
+N = round(Int, tmax / dt)
+println("1 + (ω dt)^2 = ", round(1 + h^2; digits = 6))
+println("largest deviation of Euler's per-step ratio from that: ", err_ratio)
+println("E/E0 after ", N, " steps: ", round(ratioE[end]; digits = 5),
+        ", and (1 + (ω dt)^2)^", N, " = ", round((1 + h^2)^N; digits = 5))
+@assert err_ratio < 1e-12
+
+step_ratio_M = ratioM[2:end] ./ ratioM[1:end-1]
+err_ratio_M = maximum(abs.(step_ratio_M .- (1 + h^4 / 4)))
+println("1 + (ω dt)^4 / 4 = ", round(1 + h^4 / 4; digits = 6),
+        ";  largest deviation of the midpoint's per-step ratio from that: ", err_ratio_M)
+@assert err_ratio_M < 1e-12
+```
+
+This is a real test. The factor came from algebra on paper, and the code that
+produced the energies is a separate piece of work that never uses the
+factor. Both agree to $4 \times 10^{-16}$, which is rounding error, so the
+tolerance of $10^{-12}$ has plenty of room. To see that the check bites, change
+the `1 + h^2` in the assert to `1 + h^2 / 2`, and the build stops.
+
+The numbers also say how Euler's energy grows: it is a factor of 1.004 per
+step, and it compounds. After 300 steps $1.004^{300} = 3.31218$, which is
+the 3.3122 we saw. The midpoint factor is smaller by a lot, 1.000004 per step.
+That is why the midpoint scheme seemed to hold energy so well in
+Figure @fig-spring-energy. It is also a warning, because 4 millionths per step
+is not zero.
+
+One more remark about Chapters 1 and 2, which said that a smaller `dt` means a
+smaller error. That is true at a fixed time. Euler's energy error compounds
+with the number of steps, so over a long run a small `dt` alone is not
+enough, and we must judge the step against the length of the run.
+
+### What "bounded" means: a long run
+
+Euler-Cromer and midpoint both look good over three periods. How do they look
+over a thousand? We run each at `dt = 0.01` s for 1000 periods, which is about a hundred
+thousand steps, and track the largest distance of $E/E_0$ from 1. We also
+print what the midpoint factor above predicts for its energy after all those
+steps, $(1 + (\omega\,\mathrm{dt})^4/4)^n - 1$ with $n$ the number of steps.
+
+```{julia}
+tmax_long = 1000 * T_period          # s, one thousand periods
+tC2, xC2, vC2 = simulate(cromer_step, accel_spring, [x0, v0]; dt = dt, tmax = tmax_long)
+tM2, xM2, vM2 = simulate(midpoint_step, accel_spring, [x0, v0]; dt = dt, tmax = tmax_long)
+devC = abs.(energy_spring(xC2, vC2) ./ E0 .- 1)
+devM = abs.(energy_spring(xM2, vM2) ./ E0 .- 1)
+
+n100 = round(Int, 100 * T_period / dt)        # steps in the first hundred periods
+println("largest |E/E0 - 1| in the first 100 periods:  Euler-Cromer ",
+        round(maximum(devC[1:n100]); digits = 4), ",  midpoint ", round(maximum(devM[1:n100]); digits = 4))
+println("largest |E/E0 - 1| in all 1000 periods:       Euler-Cromer ",
+        round(maximum(devC); digits = 4), ",  midpoint ", round(maximum(devM); digits = 4))
+n_total = round(Int, tmax_long / dt)
+println("midpoint, from the per-step factor: (1 + (ω dt)^4 / 4)^", n_total, " - 1 = ",
+        round((1 + h^4 / 4)^n_total - 1; digits = 4))
+@assert maximum(devC) < ω * dt
+```
+
+The result is not what a method ranking by order would suggest. Euler-Cromer
+never strays by more than 0.0327 from its starting energy, in all 1000 periods,
+and the same number holds in the first 100. The midpoint scheme is worse
+already after 100 periods, at 0.0405, and after 1000 periods its energy is off
+by 0.4879. That matches the 0.4879 predicted from the per-step factor, so the
+compounding is explained. At this step and over this much time,
+Euler-Cromer is the better choice.
+
+Be careful about what Euler-Cromer does. It does not conserve energy. It
+wobbles around the right value inside a band, here about 0.03 on each side,
+which is close to $\omega\,\mathrm{dt}/2 = 0.0316$. We have not derived that
+width, so we treat it as an observation. What matters is that the error does not
+accumulate, and the assertion tests that: the tolerance $\omega\,\mathrm{dt}$ is twice the observed band, and
+`maximum(devC)` is 0.0327 against 0.0632. This is a real test and it can fail.
+A scheme that drifts, as Euler does, would pass that bound quickly: at 1.004 per
+step it exceeds $1 + \omega\,\mathrm{dt}$ within 16 steps. The midpoint result, by contrast, is printed but not asserted:
+we are reporting what it does, not asking it to meet a target.
+
+### How the error depends on the step
+
+Midpoint's advantage is not at long times but in how fast its error vanishes
+when `dt` shrinks. We measure this as in Chapter 1: five steps, each half the
+one before, from 0.004 s down to 0.00025 s. For each run we take two errors at
+$T = 3$ s. One is the error in position against the exact $x_0\cos\omega t$.
+The other is the largest deviation of $E/E_0$ from 1 during the run. The slope
+on a log-log plot is the exponent, as in Chapter 2. The function
+`loglog_slope` below is the same formula, but with the list of steps as an
+argument instead of a global.
+
+```{julia}
+T_check = 3.0                                    # s, time at which errors are measured
+dts = [0.004, 0.002, 0.001, 0.0005, 0.00025]     # s
+
+function errors_vs_dt(step, dts)
+    err_x = zeros(length(dts))
+    err_E = zeros(length(dts))
+    for (j, dt) in enumerate(dts)
+        t, x, v = simulate(step, accel_spring, [x0, v0]; dt = dt, tmax = T_check)
+        err_x[j] = abs(x[end] - x0 * cos(ω * t[end]))
+        err_E[j] = maximum(abs.(energy_spring(x, v) ./ E0 .- 1))
+    end
+    return err_x, err_E
+end
+
+loglog_slope(errs, dts) = (log(errs[end]) - log(errs[1])) / (log(dts[end]) - log(dts[1]))
+
+errx_E, errE_E = errors_vs_dt(euler_step, dts)
+errx_C, errE_C = errors_vs_dt(cromer_step, dts)
+errx_M, errE_M = errors_vs_dt(midpoint_step, dts)
+
+println("slope of position error:   Euler ", round(loglog_slope(errx_E, dts); digits = 2),
+        ", Euler-Cromer ", round(loglog_slope(errx_C, dts); digits = 2),
+        ", midpoint ", round(loglog_slope(errx_M, dts); digits = 2))
+println("slope of energy deviation: Euler ", round(loglog_slope(errE_E, dts); digits = 2),
+        ", Euler-Cromer ", round(loglog_slope(errE_C, dts); digits = 2),
+        ", midpoint ", round(loglog_slope(errE_M, dts); digits = 2))
+@assert abs(loglog_slope(errx_E, dts) - 1) < 0.1
+@assert abs(loglog_slope(errx_C, dts) - 1) < 0.1
+@assert abs(loglog_slope(errx_M, dts) - 2) < 0.1
+@assert abs(loglog_slope(errE_M, dts) - 3) < 0.1
+```
+
+Figure @fig-spring-convergence has all five points for each method. Two
+plotting details are new. The call `Legend(fig[1, 2], ax1)` puts the legend in
+its own cell of the figure, beside the plot, so that it cannot cover the data.
+And `linestyle = :dot` and `:dashdot` are two more line styles, so that the
+three reference slopes can be told apart.
+
+```{julia}
+#| label: fig-spring-convergence
+#| fig-cap: "Errors against the time step for the three schemes on logarithmic axes; smaller dt is to the left. Top: error in position at t = 3 s. Bottom: largest deviation of E/E0 from 1 during the run. Gray lines are reference slopes (1 and 2 on top, 3 on the bottom), each anchored at the data point with the largest dt."
+#| fig-alt: "Two stacked log-log plots against time step from 0.00025 to 0.004 seconds, each with its legend to the right. Top, position error: the Euler line falls from about 0.03 to 0.0015 meters toward smaller time steps, lying along a dashed slope-one line; the Euler-Cromer line is also straight with the same slope but far lower, from about 1.6e-4 to 1e-5; the midpoint line is steeper, from about 2e-5 to 1e-7, along a dotted slope-two line. Bottom, energy deviation: Euler falls from about 0.6 to 0.03 and Euler-Cromer from about 0.01 to 0.0008, both at slope one, while midpoint falls from about 8e-5 to 2e-8 along a dash-dotted slope-three line."
+fig = Figure(size = (720, 640))
+ax1 = Axis(fig[1, 1]; ylabel = "|x(3 s) error| (m)", xscale = log10, yscale = log10)
+scatterlines!(ax1, dts, errx_E; label = "Euler")
+scatterlines!(ax1, dts, errx_C; label = "Euler-Cromer")
+scatterlines!(ax1, dts, errx_M; label = "midpoint")
+lines!(ax1, dts, errx_E[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
+lines!(ax1, dts, errx_M[1] .* (dts ./ dts[1]) .^ 2; color = :gray, linestyle = :dot, label = "slope 2")
+Legend(fig[1, 2], ax1)
+
+ax2 = Axis(fig[2, 1]; xlabel = "dt (s)", ylabel = "max |E/E0 - 1|",
+           xscale = log10, yscale = log10)
+scatterlines!(ax2, dts, errE_E; label = "Euler")
+scatterlines!(ax2, dts, errE_C; label = "Euler-Cromer")
+scatterlines!(ax2, dts, errE_M; label = "midpoint")
+lines!(ax2, dts, errE_M[1] .* (dts ./ dts[1]) .^ 3; color = :gray, linestyle = :dashdot, label = "slope 3")
+Legend(fig[2, 2], ax2)
+fig
+```
+
+In the figure, the gray dashed line of slope 1 lies on the Euler points in the
+top panel, and the dotted slope-2 line lies along the midpoint points. In the
+bottom panel the dash-dotted slope-3 line lies along the midpoint points. The
+Euler-Cromer line has the same slope as Euler's but sits far below it, in
+position and in energy.
+
+The slopes are taken from the first and last of the five points, so they carry
+some finite-`dt` wobble. We do not round them to whole numbers. The position
+error has slope 1.04 for Euler, 1.01 for Euler-Cromer and 1.95 for midpoint:
+first order, first order and second order. The energy deviation has slope 1.08,
+1.0 and 3.0. Midpoint's energy deviation falls as the *third* power of `dt`:
+halve the step and the deviation drops by a factor of eight. The assertions
+check these exponents against 1, 1, 2 and 3 to within 0.1.
+
+Again this is a real test. The exponents come from theory (first order,
+second order, and the per-step factor of $\mathrm{dt}^4$ over $1/\mathrm{dt}$
+steps), and the data could have shown anything. The tolerance of 0.1 allows
+for the finite-`dt` wobble, since 1.04 and 1.95 are not exactly 1 and 2.
+
+Why does midpoint's energy slope (3) beat its position slope (2)? Energy looks
+only at how big the oscillation is, its amplitude. Position also depends on
+where in its cycle the mass is, its phase, and the phase error is the larger
+of the two. We can look at both. For the exact solution, the point
+$(x, -v/\omega)$ goes around a circle, with radius equal to the amplitude and
+angle $\omega t$, the phase. So the radius of the simulated point against
+$x_0$ is the amplitude ratio, and the angle against $\omega t$ is the phase
+error. The new function `atan(y, x)` returns the angle of the point $(x, y)$,
+and `mod(a, 2π)` reduces an angle to the range from 0 to $2\pi$.
+
+```{julia}
+i100 = n100 + 1                       # index of the state after about 100 periods
+t100 = tC2[i100]                      # s
+for (name, x_sim, v_sim) in [("Euler-Cromer", xC2, vC2), ("midpoint", xM2, vM2)]
+    amplitude = hypot(x_sim[i100], v_sim[i100] / ω) / x0
+    phase_lead = mod(atan(-v_sim[i100] / ω, x_sim[i100]) - ω * t100 + π, 2π) - π
+    println(name, ": amplitude / exact amplitude = ", round(amplitude; digits = 4),
+            ", phase ahead of the exact solution by ", round(phase_lead; digits = 3), " rad")
+end
+```
+
+After about 100 periods at `dt = 0.01` s, Euler-Cromer's amplitude is 0.9959
+of the exact one and its phase is ahead by 0.105 rad. The midpoint amplitude
+is 1.0201 of the exact one and its phase is ahead by 0.418 rad. So at this step
+midpoint, the method with the better energy order, has the *worse* phase, by a
+factor of about four. A phase error of 0.418 rad can displace the mass by about
+0.4 of its amplitude, and that is far more than a 2 percent error in the
+amplitude. This is why the position slope (2) is lower than the energy slope
+(3): the position error is dominated by the phase, and the energy never sees
+the phase.
+
+This leads to a lesson about the whole chapter. Energy conservation is
+necessary for a right answer, and it is not sufficient. A method can keep the
+energy under control and still put the mass in the wrong part of its cycle.
+
+### The rocket
+
+Now we apply the same ideas to the rocket. There are three checks, all using
+the run from the computational-model section.
+
+First the highest point. Where the rocket stops, all its energy is potential,
+so $-GMm/r = E$, and the energy at launch is known without any simulation. The
+simulated highest point should be at the same place. Second, how far the
+energy wandered during the whole flight. Third, the work-energy theorem itself:
+add up force times displacement over each step, with the force taken in the
+middle of the step, and compare that with the change in kinetic energy. The
+function `sum` adds up all the entries of an array.
+
+```{julia}
+r_top_energy = -GM * m_rocket / Er[1]     # where v = 0 if E = E(start): -GMm/r = E
+println("highest point from E = U:      ", round((r_top_energy - R) / 1e3; digits = 1), " km above the surface")
+println("highest point from simulation: ", round((rr[i_top] - R) / 1e3; digits = 1), " km above the surface")
+err_top = abs(rr[i_top] - r_top_energy) / r_top_energy
+println("relative difference of the two distances from the center: ", round(err_top; sigdigits = 3))
+@assert err_top < 1e-4
+
+dE_max = maximum(abs.(Er .- Er[1])) / abs(Er[1])
+println("largest |E - E(0)| / |E(0)| during the flight: ", round(dE_max; sigdigits = 3))
+@assert dE_max < 1e-4
+
+r_mid = (rr[1:end-1] .+ rr[2:end]) ./ 2          # midpoint of each step
+dr = rr[2:end] .- rr[1:end-1]                    # displacement in each step
+work = sum(@. -GM * m_rocket / r_mid^2 * dr)     # sum of F dr along the path
+dK = Kr[end] - Kr[1]
+println("change in kinetic energy: ", round(dK / 1e9; digits = 4), " GJ")
+println("work done by gravity:     ", round(work / 1e9; digits = 4), " GJ")
+println("relative difference:       ", round(abs(dK - work) / abs(work); sigdigits = 2))
+@assert abs(dK - work) / abs(work) < 1e-6
+```
+
+The two highest points, 6671.2 km and 6671.3 km, agree to about 1e-5 of the
+distance from the center, so the `dt = 10` s step is justified for this flight.
+The energy wandered by at most 1.44e-5 of its value. The first two checks
+are close relatives. The first looks at one instant, the second at all of
+them, and both ask whether the computed energy matches the starting energy.
+
+The third looks different but is the same physics seen another way: the
+change in kinetic energy, -31.9963 GJ, equals the work done by gravity,
+-31.9963 GJ, with a relative difference of 1.2e-7. This is not an identity of
+the scheme. The scheme changes the speed using the acceleration at one
+estimated midpoint, while the sum evaluates the force at the average of the two
+positions the scheme produced, so the two numbers could have differed visibly.
+Euler at the same step shows that they can:
+
+```{julia}
+t_e, r_e, v_e = simulate(euler_step, accel_grav, [R, v_launch]; dt = dt_rocket, tmax = 2200.0)
+r_mid_e = (r_e[1:end-1] .+ r_e[2:end]) ./ 2
+dr_e = r_e[2:end] .- r_e[1:end-1]
+work_e = sum(@. -GM * m_rocket / r_mid_e^2 * dr_e)
+dK_e = 0.5 * m_rocket * (v_e[end]^2 - v_e[1]^2)
+println("Euler at the same step: relative difference ", round(abs(dK_e - work_e) / abs(work_e); sigdigits = 2))
+```
+
+The relative difference is 0.001, thousands of times larger than midpoint's
+1.2e-7, and it would fail the assertion above, whose tolerance is 1e-6.
+
+The assertions check one scheme. How do the others behave on the rocket?
+We run all three at two steps, 10 s and 1 s. The lists `labels` and `steps` are
+lists of names and of functions. The function `euler_step` is stored in a
+list just like a number, and `for (j, step) in enumerate(steps)` hands each one
+over in turn. The function `rpad` pads on the right, as `lpad` did on the left,
+and `final_change` records the signed change in energy at the end of the run
+with `dt = 10` s, which the sizes alone do not show.
+
+```{julia}
+labels = ["Euler", "Euler-Cromer", "midpoint"]
+steps = [euler_step, cromer_step, midpoint_step]
+println("largest |E - E(0)| / |E(0)| during the rocket's flight:")
+for (j, step) in enumerate(steps)
+    dev = zeros(2)
+    final_change = 0.0
+    for (n, dt_run) in enumerate([10.0, 1.0])
+        t, r, v = simulate(step, accel_grav, [R, v_launch]; dt = dt_run, tmax = 2200.0)
+        E_run = energy_grav(r, v)
+        dev[n] = maximum(abs.(E_run .- E_run[1])) / abs(E_run[1])
+        if n == 1
+            final_change = (E_run[end] - E_run[1]) / abs(E_run[1])
+        end
+    end
+    println("  ", rpad(labels[j], 13), "dt = 10 s: ", rpad(round(dev[1]; sigdigits = 3), 9),
+            " dt = 1 s: ", rpad(round(dev[2]; sigdigits = 3), 9),
+            " ratio: ", round(Int, dev[1] / dev[2]),
+            "   change in E at the end, dt = 10 s: ", round(final_change; sigdigits = 3))
+end
+```
+
+Each method behaves as its order predicts when `dt` shrinks by a factor of
+10: Euler and Euler-Cromer are down by a factor of 10 and midpoint by a factor
+of 99. The surprise is the comparison between methods. On this one-way flight,
+Euler-Cromer is worse than Euler, by more than a factor of five at `dt = 10` s
+(0.013 against 0.00233). On the spring, Euler-Cromer was the bounded, well
+behaved method. So "Euler-Cromer is better" is a statement about oscillating
+systems, and not about every system.
+
+The last column of the output has the sign. On the spring Euler gained energy,
+by the exact factor $1 + (\omega\,\mathrm{dt})^2$. On the rocket it ends with
+less than it started with: the change is $-0.00105$. Euler-Cromer also ends
+lower, at $-0.013$, and midpoint ends slightly higher, at $+1.44\times10^{-5}$.
+So "Euler gains energy" is a statement about the spring, and not about every
+system.
+
+## Exploration
+
+### How fast must a rocket leave?
+
+We return to the second question. For each distance $r_\text{far}$, we want
+the launch speed that just reaches it. The simulation answers "does a launch
+at speed $v$ reach $r_\text{far}$?" by running the rocket until it either gets
+there while still rising, or stops rising first. We ask that question at many
+speeds, narrowing down by **bisection**.
+
+Bisection starts with a bracket, two speeds known to straddle the answer: the
+lower one falls back, the upper one reaches. Try the middle of the bracket.
+If it reaches, the answer is between the lower speed and the middle, and
+if not, between the middle and the upper. Either way the bracket is half as
+wide, and we repeat. Each pass halves the bracket, so it must stop, and 14
+halvings take our bracket of 15000 m/s under 1 m/s.
+
+The code has some new syntax. The expression `cond && return value` runs
+`return value` only when `cond` is true, which leaves the function as soon as
+the answer is known. This is the same pattern as `i === nothing && error(...)`
+in Chapter 1, with `return` in place of `error`. The loop in `escapes` is a
+`for` with a bounded count, so it cannot run forever; if neither outcome
+happens, the `error` fires. The loop in `find_escape_speed` is a `while`
+loop, which repeats as long as its condition is true, here "the bracket is wider
+than the tolerance". The keyword `step = midpoint_step` gives the argument a
+default value that is a function, and `10_000_000` is just ten million, with the
+underscores for readability.
+
+```{julia}
+function escapes(v_launch, r_far; step = midpoint_step, dt = 10.0, max_steps = 10_000_000)
+    u = [R, v_launch]
+    for n in 1:max_steps
+        u = step(accel_grav, u, dt)
+        u[1] >= r_far && return true       # reached r_far: counts as escaped
+        u[2] <= 0 && return false          # stopped rising: it will fall back
+    end
+    error("neither reached r_far nor turned around")
+end
+
+function find_escape_speed(r_far; step = midpoint_step, dt = 10.0, tol = 1.0)
+    lo = 5000.0                            # m/s, known to fall back
+    hi = 20000.0                           # m/s, known to reach r_far
+    @assert !escapes(lo, r_far; step = step, dt = dt)
+    @assert escapes(hi, r_far; step = step, dt = dt)
+    while hi - lo > tol
+        v_try = (lo + hi) / 2
+        if escapes(v_try, r_far; step = step, dt = dt)
+            hi = v_try
+        else
+            lo = v_try
+        end
+    end
+    return (lo + hi) / 2
+end
+
+v_esc = sqrt(2 * GM / R)
+println("escape speed from the formula: ", round(v_esc; digits = 1), " m/s")
+fars = [2, 5, 10, 20, 50, 100]             # r_far in units of R
+v_found = zeros(length(fars))
+for (j, far) in enumerate(fars)
+    v_found[j] = find_escape_speed(far * R)
+    v_pred = sqrt(2 * GM * (1 / R - 1 / (far * R)))
+    println("r_far = ", lpad(far, 3), " R:  bisection ", round(v_found[j]; digits = 1),
+            " m/s,  energy prediction ", round(v_pred; digits = 1),
+            " m/s,  difference ", round(v_found[j] - v_pred; digits = 2), " m/s")
+    @assert abs(v_found[j] - v_pred) < 2.0
+end
+```
+
+The two `@assert` lines in `find_escape_speed` check that the bracket is valid
+before we bisect. The one in the loop compares the bisection result with the
+energy prediction from the paper section. This is a real test: the formula
+uses no simulation, and the simulation never uses the formula. The largest
+difference printed is 0.55 m/s. The tolerance is 2 m/s, which allows for
+the half-width of the final bracket, 0.5 m/s, and for the integration error.
+
+Figure @fig-escape shows the speeds against $r_\text{far}$. The line
+`10 .^ (0.2:0.05:3)` in its code raises 10 to each value in a range of
+exponents, which gives numbers spaced evenly on a logarithmic axis.
+
+```{julia}
+#| label: fig-escape
+#| fig-cap: "Launch speed needed to reach a distance r_far from the center of the Earth, for several r_far given in units of the Earth radius R on a logarithmic axis. Orange dots: bisection with the midpoint scheme at dt = 10 s. Blue curve: the energy prediction. Dashed line: the escape speed, 11186 m/s."
+#| fig-alt: "A plot of launch speed in meters per second against r_far over R on a logarithmic horizontal axis from about 1.6 to 1000. A blue curve rises steeply from about 6800 at the left, passes 10000 at about 5 and about 11000 near 50, then flattens just below a gray dashed horizontal line at the escape speed, about 11186. Six orange dots, at 2, 5, 10, 20, 50 and 100, lie on the curve. The legend is in the empty lower right corner."
+far_curve = 10 .^ (0.2:0.05:3)
+v_curve = @. sqrt(2 * GM * (1 / R - 1 / (far_curve * R)))
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "r_far / R", ylabel = "launch speed (m/s)", xscale = log10)
+lines!(ax, far_curve, v_curve; label = "energy prediction")
+scatter!(ax, fars, v_found; color = :darkorange, markersize = 12, label = "bisection")
+hlines!(ax, [v_esc]; color = :gray, linestyle = :dash, label = "escape speed")
+axislegend(ax; position = :rb)
+fig
+```
+
+What did we find? Not the escape speed. The bisection finds the speed that
+reaches a given $r_\text{far}$, and that depends on how far we ask the rocket
+to go. The numbers approach the escape speed from below: at $100\,R$ the
+speed is 11129.9 m/s, still 0.5 percent under 11185.7 m/s. In the figure the
+orange dots sit on the blue curve, which climbs steeply and then flattens just
+below the dashed line, approaching it without reaching it. So "escape speed" is
+the limit as $r_\text{far}$ goes to infinity, which the formula gives
+directly. A simulation can show that a rocket gets far enough, and it can never
+prove "forever".
+
+### A bead in a double well
+
+For the last exploration we turn the question around. We are given the
+potential energy $U(x)$, and we ask what happens to a body that moves in it.
+We take a double well, $U(x) = U_0\big((x/a)^2 - 1\big)^2$, two valleys at
+$x = \pm a$ with a hump of height $U_0$ between them.
+
+The body is a bead of mass 0.2 kg. To be clear about the model: it is a
+particle on a straight line, pushed by the force $-dU/dx$. It is not a bead
+sliding on a curved wire. A track of height $y(x)$ under gravity also has
+$U = mgy(x)$, but the equation of motion has an extra factor $(1 + y'^2)$, and
+that is outside this chapter.
+
+We need the force, and `force_from_potential` gets it from $U$ alone,
+with a centered difference: $-\big(U(x + \mathrm{dx}) - U(x - \mathrm{dx})\big)/(2\,\mathrm{dx})$.
+That is a numerical derivative. The cell also compares it against the
+derivative worked out on paper, $F = -4U_0\,x(x^2 - a^2)/a^4$.
+
+```{julia}
+m_bead = 0.2             # kg
+U0 = 2.0                 # J, height of the central hump
+a_well = 1.0             # m, the two valleys sit at x = -a_well and x = +a_well
+
+U(x) = U0 * ((x / a_well)^2 - 1)^2
+
+function force_from_potential(U, x; dx = 1e-5)
+    return -(U(x + dx) - U(x - dx)) / (2 * dx)
+end
+accel_bead(x) = force_from_potential(U, x) / m_bead
+
+x_test = 0.7             # m
+F_exact = -4 * U0 * x_test * (x_test^2 - a_well^2) / a_well^4
+F_numeric = force_from_potential(U, x_test)
+println("F at x = ", x_test, " m: exact ", round(F_exact; digits = 6), " N, numerical ",
+        round(F_numeric; digits = 6), " N")
+@assert abs(F_numeric - F_exact) < 1e-6
+```
+
+The two forces agree to the six digits printed. The comparison is a real test,
+and the numerical force, built from $U$ alone, uses none of the algebra. The
+next question has a prediction in it. Release the bead from rest at $x_\text{start}$
+on the left slope. Its energy is $U(x_\text{start})$, and it can only cross
+the hump if that energy exceeds the hump height $U_0$. Setting
+$U(x) > U_0$ gives $x^2 > 2a^2$, so we expect a crossing if and only if the
+release point is beyond $-\sqrt2\,a = -1.4142$ m. We try four release points
+with the midpoint scheme. The test `any(x .> 0)` in the code asks whether any
+entry of the array is true, and the last printed number in each line is the
+furthest right the bead gets.
+
+```{julia}
+dt_bead = 0.001          # s
+x_starts = [-1.30, -1.40, -1.43, -1.50]       # m, released from rest at each of these
+for (j, x_start) in enumerate(x_starts)
+    t, x, v = simulate(midpoint_step, accel_bead, [x_start, 0.0]; dt = dt_bead, tmax = 6.0)
+    E_bead = @. 0.5 * m_bead * v^2 + U(x)
+    dev = maximum(abs.(E_bead .- E_bead[1])) / E_bead[1]
+    crossed = any(x .> 0)
+    @assert crossed == (U(x_start) > U0)
+    println("start at x = ", x_start, " m:  E = ", round(E_bead[1]; digits = 3), " J,  hump = ", U0,
+            " J,  crosses the hump: ", crossed, ",  largest |ΔE|/E = ", round(dev; sigdigits = 2),
+            ",  furthest right: ", round(maximum(x); digits = 3), " m")
+end
+println("prediction: crossing needs U(x_start) > U0, i.e. x_start beyond -√2 = ", round(-sqrt(2); digits = 4), " m")
+```
+
+The prediction holds at all four points. Released at $-1.30$ and $-1.40$ m,
+with energies of 0.952 and 1.843 J, below the 2 J hump, the bead stays on the
+left. Released at $-1.43$ and $-1.50$ m, with 2.184 and 3.125 J, it crosses. The
+energy stays within $1.5\times10^{-5}$ of its starting value in all four runs.
+The last column shows how far right each bead gets. The one released at
+$-1.40$ m turns around at $-0.2$ m, as the energy says it should: setting
+$U(x) = 1.843$ J gives $(x^2 - 1)^2 = 0.9216$, so $x^2 = 0.04$ and $x = \pm0.2$ m. The
+ones that cross reach $+1.43$ and $+1.50$ m, the mirror images of their
+starting points.
+
+Here `any(x .> 0)` being true means that the bead was at some time at positive
+$x$. The assertion compares two
+true-or-false values, and the energy criterion on the right uses no simulation.
+So it is a real test, and it can fail. It is a test at four points only, and near
+the threshold the bead lingers at the top of the hump, so what we observe there depends on how
+long we run, which is why `tmax = 6` s is stated.
+
+Figure @fig-double-well shows two neighbouring releases, one on each side of
+the threshold.
+
+```{julia}
+#| label: fig-double-well
+#| fig-cap: "A bead in a double-well potential, released from rest at two nearby points. Top: the potential U(x), with the total energy of each run as a dashed line. Bottom: position against time; the dotted line is x = 0, the top of the hump."
+#| fig-alt: "Two stacked plots. The top plot shows a double-well potential in joules against x in meters: a black curve with minima of zero at x of minus 1 and plus 1, a hump of 2 joules at x of 0, and rising past 4 joules near x of plus and minus 1.6. A blue dashed horizontal line at about 1.84 joules passes just below the top of the hump, and a red dashed line at about 2.18 joules passes above it. The bottom plot shows x against time for 3 seconds. The blue curve, released at minus 1.40 meters, never rises above about minus 0.2 and swings back and forth in the left valley. The red curve, released at minus 1.43, crosses x of 0 at about 0.5 seconds, peaks near plus 1.43 at about 1 second, returns to about minus 1.43 near 2 seconds, and is at about plus 1.25 at 3 seconds. The legends sit in empty corners."
+x_curve = -1.6:0.01:1.6
+tS, xS, vS = simulate(midpoint_step, accel_bead, [-1.40, 0.0]; dt = dt_bead, tmax = 3.0)
+tX, xX, vX = simulate(midpoint_step, accel_bead, [-1.43, 0.0]; dt = dt_bead, tmax = 3.0)
+
+fig = Figure(size = (640, 560))
+ax1 = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "U, E (J)")
+lines!(ax1, x_curve, U.(x_curve); color = :black, label = "U(x)")
+hlines!(ax1, [U(-1.40)]; color = :royalblue, linestyle = :dash, label = "E, start at -1.40 m")
+hlines!(ax1, [U(-1.43)]; color = :crimson, linestyle = :dash, label = "E, start at -1.43 m")
+axislegend(ax1; position = :ct)
+ylims!(ax1, 0, 4.2)
+
+ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "x (m)")
+lines!(ax2, tS, xS; color = :royalblue, label = "start at -1.40 m")
+lines!(ax2, tX, xX; color = :crimson, label = "start at -1.43 m")
+hlines!(ax2, [0]; color = :gray, linestyle = :dot)
+ylims!(ax2, -1.7, 2.6)
+axislegend(ax2; position = :rt)
+fig
+```
+
+In the bottom panel both beads leave together. The blue one, released at
+$-1.40$ m, never gets past about $-0.2$ m, and swings back and forth in the left
+valley. The red one, released only 0.03 m farther left, crosses $x = 0$ at about
+0.5 s, reaches about $+1.43$ m at 1 s, and is back at about $-1.43$ m near 2 s.
+In the top panel the blue dashed line passes just under the top of the hump and
+the red one just over it. A change of 0.03 m in where we let go has changed the
+whole motion.
+
+::: {#nte-energy-diagnostic .callout-note title="Computational idea: energy as a diagnostic"}
+When a system should conserve energy, we compute the energy at every step and
+watch it. A scheme is judged by how its energy behaves along the whole run, and
+not only by its final position. Euler's energy grows without limit: for the
+spring it is multiplied by $1 + (\omega\,\mathrm{dt})^2$ at every step.
+Euler-Cromer keeps the energy inside a band whose width is proportional to
+`dt`, so it does not drift, provided $\omega\,\mathrm{dt} < 2$. The midpoint
+scheme is second order and its energy error shrinks as $\mathrm{dt}^3$, yet it
+still drifts slowly. Choose the scheme and the step so that the drift over the
+whole run is small.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. Euler on the spring at `dt = 0.01` s multiplies the energy by
+   $1 + (\omega\,\mathrm{dt})^2$ per step. Predict how many steps it takes for
+   the energy to double, then check by simulation.
+2. Midpoint's energy deviation is third order in `dt`. Predict the ratio of the
+   largest deviation at `dt = 0.002` s to that at `dt = 0.001` s, then check
+   against the array `errE_M`.
+3. Predict, from the sign of the energy, which of launches at 11000, 11150 and
+   11200 m/s will reach $100\,R$. (There is a trap in this one. Also compute
+   how far the 11150 m/s launch would go.)
+
+### Modify the code
+
+1. Replace the gravity by a constant $g = 9.81$ m/s², with a ball of mass
+   0.145 kg thrown up at 20 m/s (`accel(x) = -g`). Run all three schemes at
+   `dt = 0.01` and 0.001 s. Compare the highest point with $v_0^2/2g$ and
+   look at the energy.
+2. In the escape-speed finder, swap the scheme (pass `step = euler_step` and so
+   on) at $r_\text{far} = 20\,R$, with `dt` equal to 10 s and 100 s. What
+   happens to the answer?
+3. For which `dt` does Euler-Cromer stop being bounded on the spring? Predict
+   from $\omega\,\mathrm{dt}$, then test around your prediction.
+
+### Build from scratch
+
+1. Write `bead_run(U, x_start, v_start; m, dt, tmax)` that returns `t, x, v, E`
+   for any `U(x)`, using the midpoint scheme. Use it to find, by bisection, the
+   slowest speed at which a bead of mass 0.2 kg starting at the bottom of the
+   valley of $U = -\cos x$ gets over the first hill (at $x = \pi$). Predict
+   it from energy first.
+2. Use bisection to find the release point at which the double-well bead just
+   fails to cross, and compare with $-\sqrt2$.
+
+### Reflection
+
+What did watching the energy tell you that the final position of the spring
+mass did not? Answer in a short paragraph.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** The energy doubles when $(1 + (\omega\,\mathrm{dt})^2)^n = 2$,
+so $n = \ln 2 / \ln(1 + (\omega\,\mathrm{dt})^2)$, which is about 173.6 steps, or 1.74 s. The
+simulation agrees.
+
+```julia
+dt = 0.01
+h = ω * dt
+steps_to_double = log(2) / log(1 + h^2)
+tE, xE, vE = simulate(euler_step, accel_spring, [x0, v0]; dt = dt, tmax = 3.0)
+i_double = findfirst(energy_spring(xE, vE) .>= 2 * E0)
+println("predicted steps to double: ", round(steps_to_double; digits = 1),
+        " (t = ", round(dt * steps_to_double; digits = 2), " s)")
+println("simulation: first index with E >= 2 E0 is ", i_double, ", step ", i_double - 1,
+        ", t = ", round(tE[i_double]; digits = 2), " s")
+```
+
+```
+predicted steps to double: 173.6 (t = 1.74 s)
+simulation: first index with E >= 2 E0 is 175, step 174, t = 1.74 s
+```
+
+The energy first reaches $2E_0$ at step 174, the first whole step past 173.6.
+That is under two periods (the period is 0.993 s): at this step size Euler
+doubles the energy before the mass has finished two oscillations.
+
+**Predict 2.** Halving `dt` divides a third-order quantity by $2^3 = 8$, so the
+ratio should be 8, whichever pair of neighbouring steps we use.
+
+```julia
+println("errE_M ratio, dt 0.002 to 0.001: ", round(errE_M[2] / errE_M[3]; digits = 2))
+println("errE_M ratio, dt 0.004 to 0.002: ", round(errE_M[1] / errE_M[2]; digits = 2))
+```
+
+```
+errE_M ratio, dt 0.002 to 0.001: 8.0
+errE_M ratio, dt 0.004 to 0.002: 8.0
+```
+
+**Predict 3.** The energy per unit mass is $\tfrac12 v^2 - GM/R$. At 11200 m/s it
+is positive, so that launch escapes. At 11000 m/s it is negative, so the rocket
+is bound, and it stops well short of $100\,R$. The trap is 11150 m/s. Its
+energy is also negative, so it is bound, but it would stop only at
+$r = 1/(1/R - v^2/2GM)$, which is beyond $100\,R$. With $r_\text{far} = 100\,R$
+the finder counts it as escaped. Negative energy means that the rocket comes
+back eventually, and not that it comes back before $r_\text{far}$. That is why the
+escape speed is a limit as $r_\text{far}$ grows.
+
+```julia
+for v_try in [11000.0, 11150.0, 11200.0]
+    E_per_mass = 0.5 * v_try^2 - GM / R
+    println("v = ", v_try, " m/s:  E/m = ", round(E_per_mass; sigdigits = 3), " J/kg,  reaches 100 R: ",
+            escapes(v_try, 100 * R))
+    if E_per_mass < 0
+        r_apex = 1 / (1 / R - v_try^2 / (2 * GM))
+        println("    E < 0, so it would stop at r = ", round(r_apex / R; digits = 1), " R")
+    end
+end
+```
+
+```
+v = 11000.0 m/s:  E/m = -2.06e6 J/kg,  reaches 100 R: false
+    E < 0, so it would stop at r = 30.4 R
+v = 11150.0 m/s:  E/m = -399000.0 J/kg,  reaches 100 R: true
+    E < 0, so it would stop at r = 156.8 R
+v = 11200.0 m/s:  E/m = 160000.0 J/kg,  reaches 100 R: true
+```
+
+The 11000 m/s launch would stop at $30.4\,R$, short of $100\,R$. The 11150 m/s
+launch would stop at $156.8\,R$ but passes $100\,R$ first, so it counts as
+escaped.
+
+**Modify 1.** In uniform gravity the midpoint scheme is exact apart from
+rounding: its half-step slope is the exact average slope over the step.
+
+```julia
+g_flat = 9.81            # m/s^2
+v_up = 20.0              # m/s
+m_ball = 0.145           # kg
+accel_flat(x) = -g_flat
+println("exact highest point: ", round(v_up^2 / (2 * g_flat); digits = 4), " m")
+for (j, step) in enumerate(steps)
+    for dt_run in [0.01, 0.001]
+        t, x, v = simulate(step, accel_flat, [0.0, v_up]; dt = dt_run, tmax = 3.0)
+        E_ball = @. 0.5 * m_ball * v^2 + m_ball * g_flat * x
+        println(rpad(labels[j], 13), "dt = ", rpad(dt_run, 6), " highest point ", round(maximum(x); digits = 4),
+                " m, largest |ΔE|/E ", round(maximum(abs.(E_ball .- E_ball[1])) / E_ball[1]; sigdigits = 2))
+    end
+end
+```
+
+```
+exact highest point: 20.3874 m
+Euler        dt = 0.01   highest point 20.4874 m, largest |ΔE|/E 0.0072
+Euler        dt = 0.001  highest point 20.3974 m, largest |ΔE|/E 0.00072
+Euler-Cromer dt = 0.01   highest point 20.2874 m, largest |ΔE|/E 0.0072
+Euler-Cromer dt = 0.001  highest point 20.3774 m, largest |ΔE|/E 0.00072
+midpoint     dt = 0.01   highest point 20.3874 m, largest |ΔE|/E 4.5e-15
+midpoint     dt = 0.001  highest point 20.3874 m, largest |ΔE|/E 6.0e-14
+```
+
+Midpoint reproduces the exact highest point at both steps, and its energy
+deviation, 4.5e-15 and 6.0e-14, is rounding error. Euler overshoots (20.4874 and
+20.3974 m) and Euler-Cromer undershoots (20.2874 and 20.3774 m). Both have the
+same energy deviation, 0.0072 and 0.00072, a factor of 10 smaller for a step 10
+times smaller: first order. (The highest point is the maximum over the grid, and
+the top, at about 2.04 s, is inside the 3 s we run.)
+
+**Modify 2.** The energy prediction at $20\,R$ is 10902.5 m/s.
+
+```julia
+for (j, step) in enumerate(steps)
+    for dt_run in [10.0, 100.0]
+        v_swap = find_escape_speed(20 * R; step = step, dt = dt_run)
+        println(rpad(labels[j], 13), "dt = ", rpad(dt_run, 6), " found ", round(v_swap; digits = 1), " m/s")
+    end
+end
+println("energy prediction: ", round(sqrt(2 * GM * (1 / R - 1 / (20 * R))); digits = 1), " m/s")
+```
+
+```
+Euler        dt = 10.0   found 10930.3 m/s
+Euler        dt = 100.0  found 11200.4 m/s
+Euler-Cromer dt = 10.0   found 10952.3 m/s
+Euler-Cromer dt = 100.0  found 11424.7 m/s
+midpoint     dt = 10.0   found 10901.9 m/s
+midpoint     dt = 100.0  found 10892.8 m/s
+energy prediction: 10902.5 m/s
+```
+
+Midpoint stays close to the prediction. Euler is high, and Euler-Cromer is
+higher still: at `dt = 100` s it gives 11424.7 m/s, which is above the escape
+speed of 11185.7 m/s, so it means nothing. A bad integrator does not just add
+noise. It moves the answer, and a coarse step in a long flight is disastrous.
+Even midpoint is off by about 10 m/s at `dt = 100` s, which is why the 10 s step
+needed its check.
+
+**Modify 3.** For Euler-Cromer, the energy factor stays bounded only when
+$\omega\,\mathrm{dt} < 2$, that is `dt` below $2/\omega = 0.316$ s. (We state this
+without derivation; the test below is the evidence.) Test it at and around that value.
+
+```julia
+for dt_run in [0.1, 0.3, 0.31, 0.32]
+    t, x, v = simulate(cromer_step, accel_spring, [x0, v0]; dt = dt_run, tmax = 100.0)
+    ratio = energy_spring(x, v) ./ E0
+    println("dt = ", dt_run, " s (ω dt = ", round(ω * dt_run; digits = 3), "):  largest E/E0 = ",
+            round(maximum(ratio); sigdigits = 3))
+end
+println("2 / ω = ", round(2 / ω; digits = 4), " s")
+```
+
+```
+dt = 0.1 s (ω dt = 0.632):  largest E/E0 = 1.46
+dt = 0.3 s (ω dt = 1.897):  largest E/E0 = 19.5
+dt = 0.31 s (ω dt = 1.961):  largest E/E0 = 50.8
+dt = 0.32 s (ω dt = 2.024):  largest E/E0 = 1.06e85
+2 / ω = 0.3162 s
+```
+
+The energy is still bounded at 0.3 and 0.31 s, though it is off by factors of
+19.5 and 50.8, and it blows up at 0.32 s, just above $2/\omega$. Bounded is not
+the same as accurate: the narrow band of about $\omega\,\mathrm{dt}/2$ is for
+small $\omega\,\mathrm{dt}$ only. (Each run lasts 100 s.)
+
+**Build 1.** Bisect on the launch speed of a bead on $U = -\cos x$ (in joules, with $x$
+in meters). The hill is 2 J above the valley, so energy says the bead needs
+$\tfrac12 m v^2 = 2$ J, that is $v = \sqrt{2 \cdot 2/m}$ with $m = 0.2$ kg.
+Near the threshold the bead creeps over the top slowly, so the run must be long
+(`tmax = 20` s) and the tolerance not too tight.
+
+```julia
+function bead_run(U, x_start, v_start; m, dt, tmax)
+    accel(x) = force_from_potential(U, x) / m
+    t, x, v = simulate(midpoint_step, accel, [x_start, v_start]; dt = dt, tmax = tmax)
+    E = @. 0.5 * m * v^2 + U(x)
+    return t, x, v, E
+end
+
+U_hill(x) = -cos(x)                  # J, with x in meters: valleys at 0, hills at ±π
+m_hill = 0.2                         # kg
+
+function min_speed_over_hill(; dt = 0.001, tmax = 20.0, tol = 0.001)
+    lo = 3.0                         # m/s, too slow
+    hi = 6.0                         # m/s, fast enough
+    while hi - lo > tol
+        v_try = (lo + hi) / 2
+        t, x, v, E = bead_run(U_hill, 0.0, v_try; m = m_hill, dt = dt, tmax = tmax)
+        if any(x .> π)
+            hi = v_try
+        else
+            lo = v_try
+        end
+    end
+    return (lo + hi) / 2
+end
+
+println("slowest start that clears the hill: ", round(min_speed_over_hill(); digits = 3),
+        " m/s (prediction sqrt(2 * 2 / m) = ", round(sqrt(2 * 2 / m_hill); digits = 3), " m/s)")
+```
+
+```
+slowest start that clears the hill: 4.472 m/s (prediction sqrt(2 * 2 / m) = 4.472 m/s)
+```
+
+**Build 2.** The same bisection, now on the release point.
+
+```julia
+function crosses(x_start)
+    t, x, v = simulate(midpoint_step, accel_bead, [x_start, 0.0]; dt = 0.001, tmax = 6.0)
+    return any(x .> 0)
+end
+
+function find_threshold(x_stay, x_cross; tol = 0.0005)
+    @assert !crosses(x_stay)
+    @assert crosses(x_cross)
+    while abs(x_cross - x_stay) > tol
+        x_try = (x_stay + x_cross) / 2
+        if crosses(x_try)
+            x_cross = x_try
+        else
+            x_stay = x_try
+        end
+    end
+    return (x_stay + x_cross) / 2
+end
+
+println("threshold release point: ", round(find_threshold(-1.40, -1.43); digits = 4), " m  (prediction -√2 = ",
+        round(-sqrt(2); digits = 4), " m)")
+```
+
+```
+threshold release point: -1.4143 m  (prediction -√2 = -1.4142 m)
+```
+
+**Reflection.** A sample answer. The final position of the spring mass can look
+fine while a scheme quietly adds energy. The energy is a single clear number
+that needs no exact solution to interpret, and it told us in three seconds that
+Euler was wrong. In the other direction, a bounded energy did not mean that the
+phase was right.
+
+:::
