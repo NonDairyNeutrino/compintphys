@@ -75,7 +75,7 @@ step size always a named parameter.
 
 ## 5. Outline (provisional)
 
-Chapters 1-4 are taken from the existing README. Chapters 5-14 are proposed.
+Chapters 1-4 are taken from the existing README. Chapters 5-20 are proposed.
 Each chapter carries its governing computational idea.
 
 | # | Title | Physics | Computational idea |
@@ -94,15 +94,22 @@ Each chapter carries its governing computational idea.
 | 12 | Circuits as Differential Equations | RC, RL, RLC | Stiffness; implicit vs explicit steps |
 | 13 | Magnetic Forces and Charged-Particle Motion | Lorentz force, cyclotron motion | Conservation-preserving integrators |
 | 14 | Induction and Electromagnetic Waves | Faraday's law, Maxwell's equations | Finite-difference time-domain (1D) |
+| 15 | Geometric Optics and Ray Tracing | Reflection, refraction, lenses, Fermat's principle | Root finding; minimization; tracing rays through a system |
+| 16 | Interference and Diffraction | Double slit, gratings, single-slit and aperture diffraction | Numerical superposition of many sources; the FFT as a diffraction calculator |
+| 17 | Special Relativity | Lorentz transformations, relativistic momentum and energy | Dimensionless variables; relativistic integrators; limiting-case checks (v << c) |
+| 18 | Quantum States and the Schrodinger Equation | Particle in a box, wells, bound states | Eigenvalue problems; shooting method; matrix diagonalization |
+| 19 | Wave Packets and Tunneling | Time-dependent Schrodinger equation, barriers | Unitary / Crank-Nicolson time stepping; norm conservation as error check |
+| 20 | Atoms and Nuclei | Hydrogen-like levels, radioactive decay, spectra | Monte Carlo decay; fitting data to models |
 
-Optics and modern physics are deliberately out of scope for now.
+Chapters 15-20 cover optics and modern physics. Chapter 14 (EM waves) leads
+into optics; chapter 17 (relativity) opens the modern-physics block.
 
 ## 6. Out of scope
 
 - Drafting any chapter's prose or code.
 - A shared numerics package.
 - Autograded exercises or hosting infrastructure.
-- Optics, modern physics, fluids beyond what chapter 9 touches.
+- Fluids beyond what chapter 9 touches.
 
 ## 7. Open questions for later cycles
 
@@ -110,6 +117,8 @@ Optics and modern physics are deliberately out of scope for now.
   interactive web animations under Quarto?
 - Whether to adopt a particular standard text as the reference for
   problem numbering and notation.
+- Whether relativity (17) should move earlier, e.g. after chapter 7, if the
+  companion text introduces it with mechanics.
 - Whether chapters 12 and 13 should swap, depending on how the main text
   orders circuits and magnetism.
 
