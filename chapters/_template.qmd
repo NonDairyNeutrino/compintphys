@@ -15,6 +15,7 @@ set_physics_theme!()
 
 <!-- Copy this file to chapters/NN-slug.qmd, set CHAPTER-FILE in the front
      matter to NN-slug, then add it to _quarto.yml.
+     Only the labeled setup cell imports Plumbing; visible cells must not.
      Keep the seven sections below, in this order. Units at the top of
      every script; SI by default; state in named variables; the step size
      is always a named parameter. -->

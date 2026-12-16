@@ -34,11 +34,23 @@ def _setup_source(plumbing_src):
     return [l + "\n" for l in lines[:-1]] + [lines[-1]]
 
 
+_USING_LINE = re.compile(r"^(\s*using\s+(?:[^#\n]*?,\s*)?)Plumbing\b")
+
+
+def _localize_using(cell):
+    """Rewrite `using Plumbing` lines to `using .Plumbing` (module lives in Main)."""
+    cell["source"] = [_USING_LINE.sub(r"\1.Plumbing", l) for l in cell["source"]]
+
+
 def make_self_contained(nb, plumbing_src):
+    setup = next((c for c in nb["cells"] if _is_setup(c)), None)
+    if setup is None:
+        raise ValueError("no setup cell (a code cell with '#| label: setup')")
     for cell in nb["cells"]:
-        if _is_setup(cell):
+        if cell is setup:
             cell["source"] = _setup_source(plumbing_src)
             cell["outputs"] = []
             cell["execution_count"] = None
-            return nb
-    raise ValueError("no setup cell (a code cell with '#| label: setup')")
+        elif cell.get("cell_type") == "code":
+            _localize_using(cell)
+    return nb

@@ -126,14 +126,12 @@ Julia's error messages (`MethodError: no method matching …`).
 
 ## Plotting
 
-The book uses CairoMakie. Load it, then call `set_physics_theme!()` (from
-the book's `Plumbing` module) once at the top of a chapter for consistent
-styling.
+The book uses CairoMakie. Load it with `using CairoMakie`. The setup cell at
+the top of this page has already applied the book's shared figure theme, so
+every figure below is styled consistently.
 
 ```{julia}
 using CairoMakie
-using Plumbing
-set_physics_theme!()
 
 t = 0:0.05:2
 fig = Figure()

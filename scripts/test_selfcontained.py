@@ -46,6 +46,21 @@ class TestSelfContained(unittest.TestCase):
         self.assertEqual(nb["cells"][1], original["cells"][1])
         self.assertEqual(nb["cells"][2], original["cells"][2])
 
+    def test_using_plumbing_rewritten_in_other_cells(self):
+        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        a = code_cell("using Plumbing", "x = 1")
+        b = code_cell("using CairoMakie, Plumbing", "set_physics_theme!()")
+        c = code_cell("# Plumbing is the book's module", 's = "using Plumbing"', "y = 2")
+        nb = make_self_contained(nb_with(setup, a, b, c), PLUMBING)
+        self.assertEqual(nb["cells"][1]["source"], ["using .Plumbing\n", "x = 1"])
+        self.assertEqual(nb["cells"][2]["source"],
+                         ["using CairoMakie, .Plumbing\n", "set_physics_theme!()"])
+        self.assertEqual(nb["cells"][3]["source"],
+                         ["# Plumbing is the book's module\n", 's = "using Plumbing"\n', "y = 2"])
+        setup_src = "".join(nb["cells"][0]["source"])
+        self.assertEqual(setup_src.count("using .Plumbing"), 1)
+        self.assertNotIn("using ..Plumbing", setup_src)
+
     def test_only_first_setup_cell(self):
         a = code_cell("#| label: setup", "using CairoMakie, Plumbing")
         b = code_cell("#| label: setup", "using CairoMakie, Plumbing")
