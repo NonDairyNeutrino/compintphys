@@ -46,14 +46,7 @@ To run the code yourself:
 1. Install [Julia](https://julialang.org/downloads/).
 2. Clone the repository and, from its root, run
    `julia --project=. -e 'using Pkg; Pkg.instantiate()'`.
-3. Every chapter page has a **Download notebook** link in its sidebar. Open
-   the notebook from the repository root with a project-bound kernel, since
-   `Plumbing` exists only in the repo's Julia project: run
-   `julia -e 'using IJulia; installkernel("Julia (compintphys)", "--project=@.")'`
-   once, launch Jupyter from the repo root (`@.` is the project of the working
-   directory) and select that kernel. In VS Code, use the Julia extension from
-   the repo root. Or copy the code into your editor or REPL with
-   `--project=.`.
+3. Every chapter page has a **Download notebook** link in its sidebar. Downloaded notebooks are self-contained: their first cell creates a temporary Julia environment, so no repo clone is needed.
 
 ## A first look
 

@@ -8,6 +8,7 @@ code-links:
 # Julia Primer {#sec-julia-primer}
 
 ```{julia}
+#| label: setup
 #| echo: false
 using CairoMakie, Plumbing
 set_physics_theme!()

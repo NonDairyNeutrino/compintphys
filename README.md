@@ -67,16 +67,7 @@ appendices, so until the first chapter is added it exports only the appendix.
 
 ## Using downloaded notebooks
 
-The notebooks import `Plumbing`, which lives only in this repository's Julia
-project. Install a project-bound kernel once:
-
-```bash
-julia -e 'using IJulia; installkernel("Julia (compintphys)", "--project=@.")'
-```
-
-Then launch Jupyter from the repository root (`@.` resolves to the project of
-the working directory) and select the "Julia (compintphys)" kernel. Or open
-the notebook in VS Code with the Julia extension, from the repository root.
+Downloaded notebooks are self-contained: their first cell creates a temporary Julia environment, so no repo clone is needed.
 
 ## Website
 
