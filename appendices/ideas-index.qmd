@@ -5,4 +5,5 @@ in the order they appear, with a link to the box where each is explained.
 
 1. **The Euler method and the time step** (Chapter 1): @nte-euler.
 
+<!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->

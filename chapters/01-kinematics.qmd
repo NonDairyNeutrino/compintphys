@@ -84,7 +84,8 @@ $$
 We will state it without deriving it. Notice what we get and what we don't.
 We can compute where Car B is at any time we like, but setting $x(t) = L$ and
 solving for $t$ gives a transcendental equation, with no formula for the
-finish time. Here are the closed forms as code:
+finish time. (That means $t$ appears both inside and outside an exponential,
+so we cannot isolate it using only the usual algebraic operations.) Here are the closed forms as code:
 
 ```{julia}
 a0 = 9.0                 # m/s^2, Car B: initial acceleration
@@ -153,7 +154,8 @@ x3 = x2 + v2 * dt;  v3 = v2 + a_A * dt
 (x1, v1), (x2, v2), (x3, v3)
 ```
 
-(The semicolon lets two statements share a line.)
+(The semicolon lets two statements share a line, and `x0, v0 = 0.0, 0.0`
+assigns two names at once.)
 
 Look at the first row after the start. After 1 s the table says $x = 0$, but
 the exact answer is $\tfrac12 a t^2 = 3$ m. The method lags the true answer,
@@ -179,6 +181,9 @@ for i in 1:N
 end
 t[end], x[end], v[end]
 ```
+
+The index `end` means the last element, so `t[end]` is the final time, and the
+line above shows the final time, position and speed.
 
 Each line in the loop body is a piece of physics:
 
@@ -245,6 +250,10 @@ wrong answer. The line `i === nothing && error(...)` does this: if the condition
 `i === nothing` is true, Julia stops with that error message, and otherwise it
 moves on. The function `finish_speed` finds the same index and returns the
 speed there instead of the time.
+
+Notice that `race` ends with `return t, x, v`. A function can return several
+values at once, and a call such as `a, b, c = f(...)` unpacks them into
+separate names. We use this immediately below.
 
 ### The three cars
 
@@ -319,9 +328,9 @@ fig
 ```
 
 At the finish line Car A is going fastest, at 69.5 m/s against 60.7 m/s for
-Car B and 58.3 m/s for Car C (the printed speeds above), and yet it loses. Winning is decided not
-by how fast a car is going at the end, but by how its speed accumulates over
-time. Cars B and C build up speed early, and that head start in the speed
+Car B and 58.3 m/s for Car C, as the finish speeds printed above show, and
+yet it loses. Winning is decided not by how fast a car is going at the end,
+but by how its speed accumulates over time. Cars B and C build up speed early, and that head start in the speed
 graph is what the position graph rewards.
 
 ### Seeing the Euler step
@@ -487,13 +496,10 @@ next section does that.
 
 ### One more caveat about the finish line
 
-Finish times carry a second, separate source of error. Because `finish_time`
-reports the first instant at or after the line, quantization always makes it
-a little late, by anything from nothing up to one whole step, and this has
-nothing to do with
-how well Euler follows the physics. We could remove most of it by interpolating
-between the two instants that straddle the line, and we will do that in
-Chapter 2.
+Because `finish_time` reports the first instant at or after the line, it is
+always a little late, by anything from nothing up to one whole step. We could
+remove most of this by interpolating between the two instants that straddle the
+line, and we will do that in Chapter 2.
 
 ## Exploration
 
@@ -556,6 +562,12 @@ win, but by 0.002 s (11.252 s against 11.254 s), which is only two steps of our
 call it a clean win. At 0.06 s, B loses clearly. The flip happens at a delay of
 about 0.04 s, to the resolution of our step, which is less than half the time
 it takes a person to blink (roughly 0.1 s).
+
+The line `findall((tB .>= 10.8) .& (tB .<= 11.6))` picks out the time window
+we want to plot. Each dotted comparison gives an array of true and false
+values, `.&` combines the two arrays element by element (true only where both
+are true, an "and"), and `findall` returns every index where the result is
+true.
 
 Figure @fig-photo-finish shows the gap in position between the two cars around
 the finish, computed at three time steps. The window runs from 10.8 s to

@@ -43,8 +43,9 @@ before chapter 2.
 6. **Julia introduced just in time.** Chapters introduce language features only
    when a problem needs them, per the schedule in A3. The primer remains a
    reference, not a prerequisite.
-7. **Build budget.** CI should stay under about 20 minutes. Executed output is
-   cached with Quarto `freeze`; revisit when chapter count makes this tight.
+7. **Build budget.** CI should stay under about 20 minutes. `freeze: auto` caches
+   executed output locally, but `_freeze/` is gitignored and CI starts clean, so
+   CI does not benefit yet; revisit when build time matters.
 8. **Race-style recurring example.** The drag race returns in later chapters
    (drag in chapter 2, energy in chapter 3, rolling races in chapter 5), so
    the reader meets the same characters.
@@ -53,8 +54,8 @@ before chapter 2.
 
 | Ch | Julia features first used |
 |---|---|
-| 1 | variables, ranges, `zeros`, `for` loops, indexing, `@.` broadcasting, plotting with `lines!`, a first function, keyword arguments, `findfirst`, simple if/ternary, string interpolation, round, enumerate, findall |
-| 2 | vector state and array unpacking, `norm`, small functions returning tuples, log-log axes, simple `if` |
+| 1 | variables, ranges, `zeros`, `for` loops, indexing, `@.` broadcasting, a first function, keyword arguments, simple `if`, plotting with `lines!`, `scatter!`, `scatterlines!`, `hlines!`, `xlims!`, `ylims!`, `axislegend`, log-log axes (`xscale = log10`), functions returning several values (tuples) and unpacking, multiple assignment, `error()`, `x === nothing && error(...)`, `round(Int, ...)`, `min`, `exp`, `sqrt`, `log`, `abs`, `Inf`, `.&`, `findfirst`, `findall`, `enumerate`, ternary, `@assert`, string interpolation |
+| 2 | vector state and array unpacking, `norm`, simple `if` |
 | 3 | functions passed as arguments, `sum`/`maximum`, multiple methods |
 | 4 | `sum` over arrays for quadrature, `diff`, `cumsum`, anonymous functions |
 | 5-7 | structs for parameters, `map`, matrices |
@@ -114,7 +115,7 @@ Why this works pedagogically:
    - 3.6 Wrapping it in `race(accel; dt)` returning `t, x, v` and the finish
      time. Introduces functions as the answer to "I wrote this three times."
 4. **Checking the result.**
-   - Car A and Car B against their exact finish times, with printed relative
+   - Car A and Car B against their exact finish times, with printed
      error and an `@assert` on a stated tolerance.
    - The time-step convergence experiment: error in Car B's position at
      t = 5 s vs `dt` on a log-log plot; slope near 1.

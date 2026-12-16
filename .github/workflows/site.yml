@@ -27,6 +27,9 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
 
+      - name: Test notebook tooling
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
   build:
     needs: test
     runs-on: ubuntu-latest

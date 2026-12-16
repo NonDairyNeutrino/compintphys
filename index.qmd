@@ -44,7 +44,8 @@ understand the physics.
 ## What you need
 
 You should have seen variables and loops in some language. You do not need
-to know Julia: the @sec-julia-primer appendix covers what the book uses.
+to know Julia: the @sec-julia-primer appendix covers the basics, and each chapter introduces
+new Julia where it is needed.
 
 To run the code yourself:
 

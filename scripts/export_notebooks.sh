@@ -13,7 +13,12 @@ mkdir -p notebooks
 rm -f notebooks/*.ipynb   # drop stale output from renamed/removed chapters
 for f in chapters/[0-9]*.qmd appendices/*.qmd; do
     [ -e "$f" ] || continue
-    grep -q '^```{julia' "$f" || continue   # prose-only pages (e.g. the ideas index) have no notebook
+    if ! grep -qE '^[[:space:]]*`{3,}[[:space:]]*\{julia' "$f"; then
+        case "$f" in
+            chapters/*) echo "error: $f has no \`\`\`{julia} code cell; chapters must be notebooks" >&2; exit 1 ;;
+            *) continue ;;   # prose-only appendix pages (e.g. the ideas index) have no notebook
+        esac
+    fi
     out="notebooks/$(basename "${f%.qmd}").ipynb"
     quarto convert "$f" --output "$out"
     # Verify a Julia kernel and code cells; drop the machine-specific kernel path;

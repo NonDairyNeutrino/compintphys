@@ -62,12 +62,15 @@ quarto preview                # live-reloading local site
 julia --project=. -e 'using Pkg; Pkg.test()'   # test the Plumbing module
 ```
 
-`scripts/export_notebooks.sh` exports `chapters/NN-*.qmd` files and the
-appendices, so until the first chapter is added it exports only the appendix.
 
 ## Using downloaded notebooks
 
-Downloaded notebooks are self-contained: their first cell creates a temporary Julia environment, so no repo clone is needed.
+Downloaded notebooks are self-contained: their first cell creates a
+temporary Julia environment, so no repo clone is needed. You need Julia and a
+Jupyter front end with the Julia kernel (IJulia, or VS Code with the Julia
+extension). The first run takes several minutes, because the first cell
+installs and precompiles CairoMakie. The notebooks use the `julia-1.13`
+kernel name, so if you run another Julia version, pick your own kernel.
 
 ## Website
 
