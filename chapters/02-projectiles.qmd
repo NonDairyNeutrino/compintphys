@@ -1,0 +1,855 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/02-projectiles.ipynb
+---
+
+# Force, Projectile Motion, and Numerical Error {#sec-projectiles}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+A ball leaves the ground at 40 m/s. The textbook answer is that it lands
+163 m away if we launch it at 45 degrees, and that 45 degrees is the best
+angle there is. No other angle sends it farther.
+
+That answer is for a ball moving through empty space. A real ball moves
+through air, and the air pushes back. So how far does a real ball, about the
+size of a baseball, actually go? And is 45 degrees still the best angle?
+
+Along the way we pay two debts from Chapter 1. We promised to interpolate
+between time steps instead of reporting the first one past the line, and we
+promised to find out what "first order" really means. Both will turn out to
+matter for the answer.
+
+## The pen-and-paper model
+
+Here is a quick recap of the physics. Knight Chapters 3 and 4 cover motion in
+two dimensions, and Chapters 5 to 8 cover force and Newton's laws.
+
+Newton's second law says that the net force on a body sets its acceleration,
+
+$$
+\vec a = \frac{\vec F_\text{net}}{m} .
+$$
+
+This is a vector equation, so it holds for each component separately: the
+$x$ equation and the $y$ equation can be written down independently. The
+third law says that forces come in pairs acting on two different bodies. We
+will not need it for the ball, but it is what makes the tension in a string
+the same at both of its ends, and the problems use that.
+
+For the ball we draw the free-body diagram in words. There are two forces:
+gravity, straight down, and the push of the air, which opposes the velocity.
+Without the air the acceleration is just $(0, -g)$, and the familiar results
+follow. With the launch speed $v_0$ at angle $\theta$, the velocity components
+are $v_{x0} = v_0\cos\theta$ and $v_{y0} = v_0\sin\theta$, and
+
+$$
+x = v_{x0}\, t, \qquad y = v_{y0}\, t - \tfrac12 g t^2 .
+$$
+
+The ball is back on the ground when $y = 0$, after $T = 2 v_{y0}/g$. It rises to
+$v_{y0}^2/2g$ on the way, and it travels a range $R = v_0^2 \sin 2\theta / g$.
+Here are those numbers. The functions `cosd` and `sind` are the sine and cosine
+for angles in degrees, which saves us from converting to radians ourselves.
+
+```{julia}
+g = 9.81                 # m/s^2, gravitational acceleration
+speed0 = 40.0            # m/s, launch speed
+angle0 = 45.0            # degrees above the horizontal
+vx0 = speed0 * cosd(angle0)    # m/s
+vy0 = speed0 * sind(angle0)    # m/s
+R_free = speed0^2 * sind(2angle0) / g   # m, range
+T_free = 2vy0 / g                        # s, time of flight
+H_free = vy0^2 / (2g)                    # m, apex height
+println("range = ", round(R_free; digits = 2), " m, flight time = ",
+        round(T_free; digits = 2), " s, apex height = ", round(H_free; digits = 1), " m")
+```
+
+Now the air. The drag force opposes the velocity, so it points opposite to
+$\vec v$. Two simple models are common. In the first, the drag is proportional
+to the velocity, and we write the acceleration it causes as
+
+$$
+\vec a_\text{drag} = -b\,\vec v \qquad \text{(linear drag)}.
+$$
+
+In the second, the force grows with the square of the speed, as
+$F = \tfrac12 \rho C_d A v^2$ for a body of cross-sectional area $A$ in air of
+density $\rho$, where $C_d$ is a drag coefficient with no units. Dividing by
+the mass, and writing the direction as $-\vec v / |\vec v|$, we get
+
+$$
+\vec a_\text{drag} = -k\,|\vec v|\,\vec v, \qquad k = \frac{\rho C_d A}{2m}
+\qquad \text{(quadratic drag)}.
+$$
+
+Notice the $|\vec v|\,\vec v$. It points opposite to the velocity, and its
+magnitude is $k v^2$, which is what we wanted. Writing it with the speed
+$|\vec v|$ in front rather than as a bare $v^2$ is what makes it a vector.
+
+Quadratic drag is the realistic one for a ball at these speeds. Linear drag
+is the realistic one for slow motion through a thick fluid like honey, and we
+will not pretend it describes a baseball. We keep it as a comparison, with its
+constant $b$ chosen so that both laws have the same terminal speed. The
+terminal speed is the speed at which falling straight down, drag balances
+gravity and the acceleration is zero. For the two laws, that gives
+
+$$
+v_t = \sqrt{g/k} \quad \text{(quadratic)}, \qquad v_t = g/b \quad \text{(linear)},
+$$
+
+so we choose $b = g/v_t$. The numbers below are for a ball of diameter 7.4 cm
+and mass 145 g.
+
+```{julia}
+ρ = 1.2                  # kg/m^3, air density
+Cd = 0.4                 # drag coefficient (no units)
+D = 0.074                # m, ball diameter
+m = 0.145                # kg, ball mass
+A = π * (D / 2)^2        # m^2, cross-sectional area
+k = ρ * Cd * A / (2m)    # 1/m, quadratic drag constant
+vt = sqrt(g / k)         # m/s, terminal speed
+b = g / vt               # 1/s, linear drag constant with the same terminal speed
+println("k = ", round(k; digits = 5), " 1/m, terminal speed = ", round(vt; digits = 1),
+        " m/s, b = ", round(b; digits = 3), " 1/s")
+```
+
+What can paper tell us about these laws? Quite a bit in two special cases, and
+we will use both as checks. For a ball dropped from rest with quadratic drag,
+the speed is
+
+$$
+v(t) = v_t \tanh\!\left(\frac{g t}{v_t}\right),
+$$
+
+and with linear drag and launch velocity $(v_{x0}, v_{y0})$ the position is
+
+$$
+x = v_{x0}\,\frac{1 - e^{-bt}}{b}, \qquad
+y = \left(v_{y0} + \frac{g}{b}\right)\frac{1 - e^{-bt}}{b} - \frac{g t}{b}.
+$$
+
+We state both without deriving them. What paper cannot do is the full
+problem. With quadratic drag in two dimensions, the speed $|\vec v|$ appears
+in both components, so the $x$ and $y$ equations are coupled, and we have no
+formula for the trajectory in terms of familiar functions. Even for linear
+drag, where we do have the trajectory, finding the landing time means solving
+$y(t) = 0$, which has the same transcendental form as Car B's finish time in
+Chapter 1.
+
+One more change from Chapter 1. Then the state of the car was two numbers,
+$(x, v)$. Now the state of the ball is four: $(x, y, v_x, v_y)$.
+
+## The computational model
+
+### The state is four numbers
+
+We use the Euler method exactly as in Chapter 1: every quantity advances by its
+rate of change times `dt`. The positions change at the rates $v_x$ and $v_y$,
+and the velocities change at the rates $a_x$ and $a_y$. Here is one step by
+hand, for free flight with `dt = 0.1` s:
+
+```{julia}
+dt = 0.1                 # s
+x, y, vx, vy = 0.0, 0.0, vx0, vy0
+ax, ay = 0.0, -g
+x1, y1 = x + vx * dt, y + vy * dt
+vx1, vy1 = vx + ax * dt, vy + ay * dt
+println("x = ", round(x1; digits = 2), " m, y = ", round(y1; digits = 2),
+        " m, vx = ", round(vx1; digits = 2), " m/s, vy = ", round(vy1; digits = 2), " m/s")
+```
+
+The line `x, y, vx, vy = 0.0, 0.0, vx0, vy0` gives each of four numbers its own
+name in one go, as `x0, v0 = 0.0, 0.0` did in Chapter 1. Positions use the old
+velocities, and velocities use the acceleration. We will keep that order.
+
+### The acceleration functions
+
+The only thing that differs between the three laws is the acceleration. Each
+function below takes the current velocity and returns the pair `(ax, ay)`:
+
+```{julia}
+accel_free(vx, vy) = (0.0, -g)
+accel_lin(vx, vy) = (-b * vx, -g - b * vy)
+function accel_quad(vx, vy)
+    speed = hypot(vx, vy)
+    return (-k * speed * vx, -g - k * speed * vy)
+end
+```
+
+The function `hypot(a, b)` is $\sqrt{a^2 + b^2}$, here the speed $|\vec v|$.
+Look at what the quadratic law does: the same `speed` multiplies both
+components, so the $x$ acceleration depends on $v_y$ and the $y$ acceleration
+depends on $v_x$. That is the coupling that stopped us on paper, and the code
+does not mind it at all.
+
+### The launch function
+
+Now the loop. Instead of separate arrays for each quantity, we keep the whole
+state in one two-dimensional array `u` with four rows and `N + 1` columns.
+Column `i` holds the four numbers $(x, y, v_x, v_y)$ at time `t[i]`.
+
+```{julia}
+function launch(accel; speed, angle, dt, tmax, height = 0.0)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(4, N + 1)
+    u[:, 1] = [0.0, height, speed * cosd(angle), speed * sind(angle)]
+    for i in 1:N
+        x, y, vx, vy = u[:, i]
+        ax, ay = accel(vx, vy)
+        t[i+1] = t[i] + dt
+        u[:, i+1] = [x + vx * dt, y + vy * dt, vx + ax * dt, vy + ay * dt]
+    end
+    return t, u
+end
+```
+
+A few things are new. In `zeros(4, N + 1)` the two numbers are the number of
+rows and the number of columns. In `u[:, i]` the colon means "all rows", so
+this is the whole of column `i`, the state at step `i`, and writing a list of
+four numbers into `u[:, i+1]` fills in the next column. The line
+`x, y, vx, vy = u[:, i]` unpacks that column into four names.
+
+The keyword arguments `speed`, `angle`, `dt` and `tmax` have no default value,
+so the caller must supply them, and forgetting one is an error. That is
+deliberate. A launch without a speed or a time step would be meaningless, and
+we would rather be told than have a silent default. Only `height`, the
+launch height in meters, has a default.
+
+The loop body is the physics, one line at a time: unpack the state, ask the
+acceleration function what the acceleration is right now, move the clock
+forward, then advance the positions with the old velocities and the velocities
+with the acceleration.
+
+### A first run
+
+We launch with no drag for 3 s and compare with the exact height from the
+formula.
+
+```{julia}
+t, u = launch(accel_free; speed = speed0, angle = angle0, dt = 0.01, tmax = 3.0)
+T = 3.0                  # s
+y_exact = vy0 * T - g * T^2 / 2
+println("at t = ", round(t[end]; digits = 2), " s: x = ", round(u[1, end]; digits = 2), " m, y = ",
+        round(u[2, end]; digits = 2), " m (exact ", round(y_exact; digits = 2), " m), vy = ",
+        round(u[4, end]; digits = 2), " m/s")
+```
+
+The simulated ball is slightly higher than the exact one, by 0.14 m. In
+Chapter 1 the Euler points lagged behind the exact curve, and here they run
+ahead. The sign of the error is not fixed. In Chapter 1 the speed was
+increasing, so the slope at the start of each step was too small. Here the
+vertical velocity is decreasing, so the slope at the start of each step is too
+large. We will account for this size of error exactly in the checking section.
+
+### Where does it land?
+
+The ball hits the ground when $y$ drops below zero. We look for the first
+column in which that happens, and the true landing lies somewhere between that
+column and the one before it. We found this problem in Chapter 1: reporting
+the first instant past the line makes the answer late by up to a whole step.
+
+The fix is to draw a straight line between the two points that straddle the
+ground. Say the height is $y_{i-1} > 0$ at column $i-1$ and $y_i < 0$ at
+column $i$. The line crosses zero a fraction
+
+$$
+s = \frac{y_{i-1}}{y_{i-1} - y_i}
+$$
+
+of the way from the first to the second. We apply that same fraction to the
+time and to $x$.
+
+```{julia}
+function landing(t, u)
+    i = findfirst(u[2, :] .< 0)
+    i === nothing && error("the ball did not land within the simulated time")
+    s = u[2, i-1] / (u[2, i-1] - u[2, i])
+    t_land = t[i-1] + s * (t[i] - t[i-1])
+    x_land = u[1, i-1] + s * (u[1, i] - u[1, i-1])
+    return i, t_land, x_land
+end
+```
+
+The function returns three values: the index `i` of the first point below the
+ground, and the interpolated landing time and landing position. To see what
+interpolation buys, we use a deliberately coarse step of 0.5 s.
+
+```{julia}
+t, u = launch(accel_free; speed = speed0, angle = angle0, dt = 0.5, tmax = 10.0)
+i, t_land, x_land = landing(t, u)
+println("first point below the ground: x = ", round(u[1, i]; digits = 1), " m")
+println("interpolated landing point:   x = ", round(x_land; digits = 1), " m")
+println("exact range:                  x = ", round(R_free; digits = 1), " m")
+```
+
+Interpolation moves the answer from 183.8 m to 177.0 m, much closer to the
+exact 163.1 m. But it is still 13.9 m too long. Interpolation removes the
+rounding up to the next instant, which is on average half a step of travel. It
+does not remove the Euler error, which is the ball's own lag. For the record,
+the horizontal speed is 28.3 m/s, so one step of 0.5 s is 14.1 m. That number
+will show up again in the checks.
+
+### The three flights
+
+Now all three laws with a small step, `dt = 0.001` s, in Figure @fig-trajectories.
+For each flight we print where it lands, when, how high the apex was and how
+fast the ball is going on landing.
+
+```{julia}
+#| label: fig-trajectories
+#| fig-cap: "Trajectories of the same 40 m/s, 45 degree launch with no drag, linear drag and quadratic drag, computed with the Euler method at dt = 0.001 s."
+#| fig-alt: "Three arcs on axes of x from 0 to about 165 meters and y from 0 to about 42 meters, all starting together at the origin. The blue no-drag arc is a symmetric parabola that peaks near x = 80, y = 41 and lands at about x = 163. The orange linear-drag arc peaks near x = 46, y = 27 and lands at about x = 77. The green quadratic-drag arc peaks near x = 50, y = 29 and lands at about x = 91. The two drag arcs begin close to the blue arc and then fall away from it, and each falls more steeply than it rises. The legend sits in the empty upper right corner."
+dt = 0.001
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)")
+for (accel, name) in [(accel_free, "no drag"), (accel_lin, "linear drag"), (accel_quad, "quadratic drag")]
+    t, u = launch(accel; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
+    i, t_land, x_land = landing(t, u)
+    println(name, ": lands at x = ", round(x_land; digits = 1), " m after ",
+            round(t_land; digits = 2), " s, apex ", round(maximum(u[2, :]); digits = 1),
+            " m, landing speed ", round(hypot(u[3, i], u[4, i]); digits = 1), " m/s")
+    lines!(ax, u[1, 1:i-1], u[2, 1:i-1]; label = name)
+end
+axislegend(ax; position = :rt)
+fig
+```
+
+Drag does what we expect. The apex drops from 40.8 m to 27.5 m (linear) or
+28.7 m (quadratic), the range falls from 163.1 m to 76.8 m or 90.6 m, and the
+ball lands at 20.3 m/s or 24.5 m/s instead of 40.0 m/s. Look at the shape in
+Figure @fig-trajectories as well. The no-drag arc is symmetric, but each drag
+arc comes down more steeply than it went up.
+
+This is the part where a skeptical reader should stop us. We have three
+numbers, and nothing yet says the code is right. The next section checks it.
+
+## Checking the result
+
+We have exact answers for three special cases, so we check against each one in
+turn. The checks are in the code as `@assert` lines, so a mistake would stop
+the build of this book.
+
+### Free flight against the range formula
+
+In Chapter 1 we argued about the size of the Euler error from a graph. For
+constant acceleration we can do better and compute it. After $n$ steps the
+Euler velocity is exactly $v_{y0} - g\,n\,\mathrm{dt}$, since the acceleration
+never changes. The Euler height is the sum of the old velocities times `dt`,
+and the sum can be done exactly:
+
+$$
+y_n = v_{y0}\, t - \tfrac12 g t^2 + \tfrac12 g\, t\, \mathrm{dt}, \qquad t = n\,\mathrm{dt}.
+$$
+
+So Euler's height is the exact height plus $g\,t\,\mathrm{dt}/2$. At $t = 3$ s
+and `dt = 0.01` s that is 0.147 m, and the first run above showed 40.85 m
+against an exact 40.71 m. The ball is on the ground when $y_n = 0$, and
+solving that gives a landing time of $2 v_{y0}/g + \mathrm{dt}$. The simulated
+ball lands exactly one step late, and since $x = v_{x0} t$ is exact, it lands
+$v_{x0}\,\mathrm{dt}$ too far. (Where does this come from in general? Euler
+uses $x(t + \mathrm{dt}) \approx x + v\,\mathrm{dt}$ and leaves out the term
+$\tfrac12 a\,\mathrm{dt}^2$. That is an error of order $\mathrm{dt}^2$ in each
+step, and covering a flight takes about $T/\mathrm{dt}$ steps, so the errors
+add up to something of order `dt`. The free-flight algebra is the same story
+with the sum done exactly. The landing time being late by exactly `dt` is
+special to constant acceleration. We should not expect it for drag.)
+
+We predicted two numbers, so we check both.
+
+```{julia}
+dt = 0.001
+t, u = launch(accel_free; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
+i, t_land, x_land = landing(t, u)
+err_range = x_land - R_free
+err_time = t_land - T_free
+println("range error = ", round(err_range; digits = 4), " m   (vx0 * dt = ", round(vx0 * dt; digits = 4), " m)")
+println("landing-time error = ", round(err_time; digits = 5), " s   (dt = ", dt, " s)")
+@assert abs(err_range - vx0 * dt) < 0.01 * vx0 * dt
+@assert abs(err_time - dt) < 0.01 * dt
+```
+
+Both agree with the prediction. The tolerances are one percent of the predicted
+error, which leaves room for the small effect of interpolating.
+
+### Linear drag against its closed form
+
+The drag code needs its own check. Linear drag has the closed form above, so we
+compare the position at $t = 2$ s with it for three time steps.
+
+```{julia}
+xlin(t) = vx0 * (1 - exp(-b * t)) / b
+ylin(t) = (vy0 + g / b) * (1 - exp(-b * t)) / b - g * t / b
+T = 2.0
+for dt in [0.01, 0.005, 0.001]
+    t, u = launch(accel_lin; speed = speed0, angle = angle0, dt = dt, tmax = T)
+    err = hypot(u[1, end] - xlin(T), u[2, end] - ylin(T))
+    println("dt = ", dt, " s: position error at t = 2 s is ", round(err; digits = 4), " m")
+end
+t, u = launch(accel_lin; speed = speed0, angle = angle0, dt = 0.001, tmax = T)
+err = hypot(u[1, end] - xlin(T), u[2, end] - ylin(T))
+@assert err < 0.02
+```
+
+Halving `dt` from 0.01 to 0.005 halves the error, from 0.1112 m to 0.0555 m,
+and at 0.001 s it is 0.0111 m. The assertion allows 0.02 m, just under twice that last value.
+
+### Terminal speed
+
+Next the quadratic law, where the closed form is for a drop from rest. A
+launch with `speed = 0.0` and `angle = -90.0` is a drop, and `cosd(-90)` is
+exactly zero. The last two assertions say that after 20 s the speed has
+reached the terminal speed, and that the whole curve follows the tanh formula.
+We also record when each law first reaches 99 percent of the terminal speed.
+
+```{julia}
+#| label: fig-terminal
+#| fig-cap: "Speed of a ball dropped from rest, with quadratic drag and with linear drag of the same terminal speed. The dotted curve is the formula vt tanh(g t / vt); the dashed line marks vt = 37.1 m/s."
+#| fig-alt: "Downward speed in meters per second against time from 0 to 20 seconds. All curves start at zero and rise toward a dashed horizontal line at 37.1 meters per second. The blue quadratic-drag curve reaches about 35 meters per second by 7 seconds and is close to the dashed line by about 12 seconds. A black dotted curve, the tanh formula, lies on top of the blue curve so that the blue is almost completely hidden. The orange linear-drag curve stays below the blue curve throughout, at about 27 meters per second at 5 seconds where the blue one is near 32, and is still just under the dashed line at 20 seconds. The legend sits in the empty lower right corner."
+dt = 0.001
+t, u = launch(accel_quad; speed = 0.0, angle = -90.0, dt = dt, tmax = 20.0)
+tl, ul = launch(accel_lin; speed = 0.0, angle = -90.0, dt = dt, tmax = 20.0)
+v_exact = @. -vt * tanh(g * t / vt)
+println("speed at 20 s: ", round(-u[4, end]; digits = 3), " m/s; terminal speed: ", round(vt; digits = 3), " m/s")
+println("largest difference from the tanh formula: ", round(maximum(abs.(u[4, :] .- v_exact)); digits = 4), " m/s")
+@assert abs(-u[4, end] - vt) < 1e-3 * vt
+@assert maximum(abs.(u[4, :] .- v_exact)) < 0.01
+i99 = findfirst(-u[4, :] .>= 0.99vt)
+i99l = findfirst(-ul[4, :] .>= 0.99vt)
+println("99% of terminal speed reached at t = ", round(t[i99]; digits = 2), " s (quadratic), ",
+        round(t[i99l]; digits = 2), " s (linear)")
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "downward speed (m/s)")
+lines!(ax, t, -u[4, :]; label = "quadratic drag")
+lines!(ax, t, -ul[4, :]; label = "linear drag")
+lines!(ax, t, -v_exact; color = :black, linestyle = :dot, label = "tanh formula")
+hlines!(ax, [vt]; color = :gray, linestyle = :dash)
+axislegend(ax; position = :rb)
+fig
+```
+
+Figure @fig-terminal shows the tanh formula lying on top of the blue
+quadratic curve, so the two agree: the largest difference is 0.0018 m/s. (The
+`@.` in the line for `v_exact` applies every operation after it to each
+element of `t`, as it did in Chapter 1. The sign is negative because down is
+the negative $y$ direction.) The ball approaches the terminal speed of
+37.1 m/s, and it is within about 0.002 m/s of it by 20 s.
+
+The two laws have the same terminal speed, but they do not approach it in the
+same way. The quadratic curve reaches 99 percent of it at 10.01 s, and the
+linear curve takes until 17.42 s. At low speeds the quadratic drag
+$k v^2$ is small, so the ball accelerates freely at first, while the linear
+drag $b v$ is already at work. We can see the relation exactly, since
+$b/k = v_t$: for every speed below $v_t$ the linear drag is the larger of the
+two.
+
+### Convergence
+
+We now repeat in two dimensions what we did in Chapter 1. We compute the
+range error for a series of time steps and plot it against `dt` on logarithmic
+axes. For free flight the exact range is `R_free`. For quadratic drag there is
+no exact answer, so we use a reference: the same code at the tiny step
+`dt = 1e-5`, which we label as a reference and not an exact answer. (A run at
+twice that step differs from it by about 1e-4 m, so the reference is good
+enough for errors of order 0.01 m.)
+
+```{julia}
+#| label: fig-convergence
+#| fig-cap: "Error in the computed range against the time step, on logarithmic axes. Blue: no drag, compared with the range formula. Orange: quadratic drag, compared with a run at dt = 0.00001 s. The dashed gray line has slope 1 and is drawn above the data for comparison."
+#| fig-alt: "A log-log plot of range error in meters against time step in seconds, for time steps from 0.001 to 0.1 seconds. Two straight lines with markers rise from lower left to upper right. The blue no-drag line runs from about 0.03 meters at the smallest time step to about 2.8 meters at the largest. The orange quadratic-drag line lies below it and runs from about 0.008 meters to about 0.8 meters. A dashed gray line of slope one lies above both and parallel to them. The legend sits in the empty upper left corner."
+function range_error_free(dt)
+    t, u = launch(accel_free; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
+    return landing(t, u)[3] - R_free
+end
+t, u = launch(accel_quad; speed = speed0, angle = angle0, dt = 1e-5, tmax = 10.0)
+R_ref = landing(t, u)[3]
+println("reference range = ", round(R_ref; digits = 3), " m")
+function range_error_quad(dt)
+    t, u = launch(accel_quad; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
+    return landing(t, u)[3] - R_ref
+end
+dts = [0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
+errs_free = range_error_free.(dts)
+errs_quad = range_error_quad.(dts)
+slope(e) = (log(abs(e[end])) - log(abs(e[1]))) / (log(dts[end]) - log(dts[1]))
+println("no drag: error ~ dt^", round(slope(errs_free); digits = 3))
+println("quadratic drag: error ~ dt^", round(slope(errs_quad); digits = 3))
+@assert abs(slope(errs_free) - 1) < 0.05
+@assert abs(slope(errs_quad) - 1) < 0.05
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|range error| (m)", xscale = log10, yscale = log10)
+scatterlines!(ax, dts, abs.(errs_free); label = "no drag (exact answer)")
+scatterlines!(ax, dts, abs.(errs_quad); label = "quadratic drag (reference run)")
+lines!(ax, dts, 2 * abs(errs_free[1]) .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
+axislegend(ax; position = :lt)
+fig
+```
+
+The slope is what Chapter 1 taught us to read: the exponent $p$ in error
+$\propto \mathrm{dt}^p$. Here it is 0.999 for no drag and 0.997 for quadratic
+drag, so both are first order, and Figure @fig-convergence shows the lines
+parallel to the dashed slope-1 line. (We drew that line at twice the first
+no-drag error. Anchored at the data it would sit exactly on the blue curve and
+hide it.) The function call `landing(t, u)[3]` picks the third returned value,
+the range.
+
+### When there is no exact answer
+
+The convergence test above needed a reference run. Often we cannot afford one,
+or we do not trust it. There is a cheaper test that needs no reference at all.
+If the range behaves like $R(\mathrm{dt}) \approx R_\text{true} + C\,\mathrm{dt}$,
+then halving `dt` changes the answer by about $C\,\mathrm{dt}/2$. Each halving
+should therefore cut the change in half, and what remains to be corrected is
+about the size of the last change. We run quadratic drag at five steps, each
+half the one before, and compare the successive ranges. The expression
+`R_h[2:end] .- R_h[1:end-1]` subtracts each entry from the one after it, so it
+holds the changes between neighbouring runs.
+
+```{julia}
+dts_h = [0.04, 0.02, 0.01, 0.005, 0.0025]
+R_h = zeros(length(dts_h))
+for (j, dt) in enumerate(dts_h)
+    t, u = launch(accel_quad; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
+    R_h[j] = landing(t, u)[3]
+end
+differences(R) = R[2:end] .- R[1:end-1]
+changes = differences(R_h)
+ratios = changes[1:end-1] ./ changes[2:end]
+println("ranges: ", round.(R_h; digits = 3))
+println("changes: ", round.(changes; digits = 4))
+println("ratios of successive changes: ", round.(ratios; digits = 3))
+@assert all(1.9 .< ratios .< 2.1)
+```
+
+The ratios are 1.998, 1.992 and 1.994, close to 2 as first order predicts. The
+last change is 0.0209 m. The remaining error is about that size. The reference
+run gives 90.625 m, and the range at `dt = 0.0025` s is 90.646 m, which is 0.021 m
+above it. So here the last change is a good estimate of what is left. This is
+the working tool for the rest of the book: when a problem has no exact answer,
+halve `dt` and look at how the answer changes.
+
+## Exploration
+
+With trustworthy code we can ask the question we began with. Is 45 degrees
+still the best launch angle?
+
+### The optimal angle
+
+We scan launch angles from 5 to 85 degrees in steps of 1 degree for all three
+laws, at `dt = 0.001` s, and report the best angle in each. The line
+`[range_at(accel_free, a) for a in angles]` is a *comprehension*. It is a loop
+that collects its results into an array, one entry for each angle. The function
+`argmax(R)` returns the index of the largest entry, so `angles[argmax(R)]` is
+the angle that gave it.
+
+```{julia}
+#| label: fig-angle
+#| fig-cap: "Range against launch angle for a 40 m/s launch, with no drag, linear drag and quadratic drag (dt = 0.001 s)."
+#| fig-alt: "Range in meters against launch angle from 5 to 85 degrees, with three arch-shaped curves. The blue no-drag arch is the highest and is symmetric about 45 degrees, peaking at about 163 meters. The green quadratic-drag arch peaks at about 91 meters near 40 degrees and is much flatter. The orange linear-drag arch peaks at about 81 meters near 35 degrees and lies below the green one, except at the smallest angles where the two curves almost coincide. Both drag arches fall off more slowly on the left of their peaks than on the right. The legend sits in the empty upper left corner."
+function range_at(accel, angle; speed = speed0, dt = 0.001)
+    t, u = launch(accel; speed = speed, angle = angle, dt = dt, tmax = 20.0)
+    return landing(t, u)[3]
+end
+angles = 5.0:1.0:85.0
+R_free_a = [range_at(accel_free, a) for a in angles]
+R_lin_a = [range_at(accel_lin, a) for a in angles]
+R_quad_a = [range_at(accel_quad, a) for a in angles]
+for (name, R) in [("no drag", R_free_a), ("linear drag", R_lin_a), ("quadratic drag", R_quad_a)]
+    j = argmax(R)
+    println(name, ": best angle ", angles[j], " degrees, range ", round(R[j]; digits = 1), " m")
+end
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "launch angle (degrees)", ylabel = "range (m)")
+lines!(ax, angles, R_free_a; label = "no drag")
+lines!(ax, angles, R_lin_a; label = "linear drag")
+lines!(ax, angles, R_quad_a; label = "quadratic drag")
+axislegend(ax; position = :lt)
+fig
+```
+
+Without drag the best angle is 45 degrees, as the formula says. With drag it
+moves down: to 35 degrees for linear drag and to 41 degrees for quadratic
+drag, and the best range is 80.8 m and 91.5 m. One way to see why is that the
+ball is slowed all along its path, and a lower launch angle spends less time
+in the air. In Figure @fig-angle both drag arches peak to the left of the
+blue one.
+
+The grid is coarse, so we look more closely around the quadratic optimum.
+
+```{julia}
+fine = 38.0:0.5:44.0
+R_fine = [range_at(accel_quad, a) for a in fine]
+j = argmax(R_fine)
+println("quadratic drag, best angle in 38 to 44 degrees: ", fine[j], " degrees, range ", round(R_fine[j]; digits = 2), " m")
+println("range at 45 degrees: ", round(range_at(accel_quad, 45.0); digits = 2), " m")
+println("range at 35 degrees: ", round(range_at(accel_quad, 35.0); digits = 2), " m")
+```
+
+The finer scan picks 40.5 degrees where the coarse one picked 41.0, but the two
+ranges differ by only 0.01 m (91.4757 and 91.4847 m). That is not an error.
+It is how flat the top is. So the honest answer is that the best angle is
+about 40 to 41 degrees. The range at 45 degrees is 90.63 m, and at 35 degrees
+90.13 m, so both are within 1.4 m of the best. For this ball the rule of thumb
+"use 45 degrees" would cost very little, but it is no longer the exact answer.
+
+### Why the interpolation matters here
+
+That flat top has a consequence. If we want to find the maximum of a curve
+that is almost flat, the curve itself needs to be smooth. We test this with a
+coarse time step, `dt = 0.05` s, and compute the range two ways: from the
+first point below the ground, and from the interpolated landing point.
+
+```{julia}
+#| label: fig-jagged
+#| fig-cap: "Range of a quadratically damped ball against launch angle near the optimum, computed with dt = 0.05 s. Blue: range taken at the first point below the ground. Orange: range from the interpolated landing point."
+#| fig-alt: "Range in meters against launch angle from 36 to 46 degrees, with two lines of markers. The blue line, the range at the first point below the ground, is ragged: it climbs in steps and drops abruptly several times, for example from about 92.7 meters at 40 degrees to about 92.1 at 40.5 degrees, and its highest point is at 40 degrees. The orange line, the interpolated range, is a smooth arch peaking at about 92 meters between 40 and 40.5 degrees. The blue line lies above the orange one at every angle plotted, almost touching it at 37 degrees. The legend sits in the empty lower left corner."
+dt = 0.05
+fine = 36.0:0.5:46.0
+R_raw = zeros(length(fine))
+R_int = zeros(length(fine))
+for (j, a) in enumerate(fine)
+    t, u = launch(accel_quad; speed = speed0, angle = a, dt = dt, tmax = 10.0)
+    i, t_land, x_land = landing(t, u)
+    R_raw[j] = u[1, i]
+    R_int[j] = x_land
+end
+println("best angle from the first point below the ground: ", fine[argmax(R_raw)], " degrees")
+println("best angle from the interpolated landing point:   ", fine[argmax(R_int)], " degrees")
+turns(R) = count(differences(R)[1:end-1] .* differences(R)[2:end] .< 0)
+println("direction changes along the curve: raw ", turns(R_raw), ", interpolated ", turns(R_int))
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "launch angle (degrees)", ylabel = "range (m)")
+scatterlines!(ax, fine, R_raw; label = "first point below the ground")
+scatterlines!(ax, fine, R_int; label = "interpolated")
+axislegend(ax; position = :lb)
+fig
+```
+
+The ragged blue curve in Figure @fig-jagged is the first-point-below-the-ground
+range. Each time the true landing crosses into a new time step, its value
+jumps, with jumps of 0.5 to 0.7 m in the plot. That is bigger than the change of
+less than 0.1 m per half degree that the smooth curve shows near the top. The ragged curve
+points to 40.0 degrees. The smooth orange curve, with a single change of
+direction, points to 40.5. The function `turns` counts the places where the
+change from one point to the next switches sign, with `count` tallying the true
+entries; it finds 7 for the raw curve and 1 for the interpolated one.
+
+The orange curve is smooth but not exact. It sits a little below the blue
+one, and it still carries the Euler error of order `dt`. What matters is that
+the error varies smoothly with the angle, which is exactly what a search for a
+maximum needs. Interpolation does not fix the answer for a single launch, but
+without it, the search would have been fooled.
+
+### Does the best angle depend on the speed?
+
+Without drag the best angle is 45 degrees whatever the speed is. With drag, it
+should depend on speed, because slow balls feel less drag. We scan five launch
+speeds, with `dt = 0.002` s and half-degree steps.
+
+```{julia}
+for speed in [10.0, 20.0, 40.0, 60.0, 80.0]
+    angs = 25.0:0.5:46.0
+    R = [range_at(accel_quad, a; speed = speed, dt = 0.002) for a in angs]
+    j = argmax(R)
+    println("launch speed ", speed, " m/s: best angle ", angs[j], " degrees, range ", round(R[j]; digits = 1),
+            " m (no drag: ", round(speed^2 / g; digits = 1), " m)")
+end
+```
+
+Over these five speeds the best angle decreases steadily as the speed rises,
+from 44.5 degrees at 10 m/s to 35.5 degrees at 80 m/s. At 10 m/s the range
+is 9.7 m against 10.2 m with no drag, so drag hardly matters, and the best
+angle is close to 45 degrees. At 80 m/s the ball goes 181.2 m instead of
+652.4 m. The grid of half a degree is coarse next to the flat top, so the
+44.5 degrees at 10 m/s should not be read as precise.
+
+Two more questions are left for the problems: a block sliding down a ramp
+with friction, and two masses on a string over a pulley.
+
+::: {#nte-truncation .callout-note title="Computational idea: truncation error and convergence testing"}
+A numerical method replaces a smooth change with a sequence of finite steps,
+and the part it leaves out is the truncation error. Euler's method drops a
+term of size dt squared in every step, and the roughly 1/dt steps needed to
+cover a flight add up to an error proportional to dt: first order. We measure
+this, instead of assuming it, by running at dt and dt/2 and comparing. If the
+changes in the answer halve each time, the method is first order, and the last
+change estimates the error left. The same test works when no exact answer
+exists. A log-log plot of error against dt shows the order as a slope.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. In the no-drag range at 45 degrees, predict how the error changes when `dt`
+   goes from 0.005 s to 0.01 s. Then run `range_error_free` for both.
+2. At 45 degrees and the same terminal speed, which law gives the longer range,
+   and which gives the lower landing speed? Predict from Figure
+   @fig-trajectories, then check against the printed output.
+3. Does a ball with quadratic drag spend longer going up or coming down?
+   Predict, then compute it from a run. (Hint: `argmax(u[2, :])` is the column
+   of the apex.)
+
+### Modify the code
+
+1. Add a horizontal wind of speed `w` (m/s, positive toward $+x$) to the
+   quadratic drag. The drag depends on the velocity relative to the air, which
+   is $(v_x - w, v_y)$. Find the best angle and range for $w = -10$, 0 and
+   10 m/s.
+2. A block rests on a ramp with static friction coefficient $\mu_s = 0.6$ and
+   kinetic coefficient $\mu_k = 0.4$. Write a function that uses `if` to decide
+   whether it slides, and if it does, simulate how long it takes to slide 2 m.
+   For which ramp angles does it slide at all?
+3. Launch from a height of 10 m by passing `height = 10.0` to `launch`. With no
+   drag, theory gives the best angle as $\arctan\!\big(v_0/\sqrt{v_0^2 + 2gh}\big)$.
+   Check it with a scan, then find the best angle with quadratic drag.
+
+### Build from scratch
+
+1. Write `atwood(m1, m2; dt, tmax)` for masses $m_1 = 2$ kg and $m_2 = 3$ kg
+   over a frictionless pulley with a massless string. Apply Newton's second law
+   to each mass separately, use the third law to say that the tension is the
+   same on both, and solve for the acceleration and the tension. Return the
+   distance fallen by $m_2$, its speed, and the tension at each step, and check
+   them against $a = (m_2 - m_1)g/(m_1 + m_2)$ and
+   $T = 2 m_1 m_2 g/(m_1 + m_2)$.
+
+### Reflection
+
+What did the numerical projectile tell you that the formula
+$R = v_0^2\sin 2\theta/g$ did not? Answer in a short paragraph.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** The method is first order, so the error should double. The
+errors are 0.1414 m at 0.005 s and 0.2827 m at 0.01 s, a ratio of 2.0. They are
+also $v_{x0}\,\mathrm{dt}$, as in the checking section.
+
+**Predict 2.** No drag goes farthest (163.1 m), then quadratic drag (90.6 m),
+then linear drag (76.8 m). Landing speeds are in the same order: 40.0, 24.5 and
+20.3 m/s. The trajectory figure shows the orange arc inside the green one. A
+reason is that $b/k = v_t$, so linear drag is the stronger of the two at every
+speed below $v_t = 37.1$ m/s.
+
+**Predict 3.** Longer coming down. At `dt = 0.001` s and 45 degrees, quadratic
+drag gives 2.25 s up and 2.57 s down, linear drag gives 2.14 s up and 2.64 s
+down, and no drag gives 2.88 s each way.
+
+```julia
+t, u = launch(accel_quad; speed = speed0, angle = angle0, dt = 0.001, tmax = 10.0)
+i, t_land, x_land = landing(t, u)
+t_apex = t[argmax(u[2, :])]
+println("up: ", round(t_apex; digits = 2), " s, down: ", round(t_land - t_apex; digits = 2), " s")
+```
+
+**Modify 1.** Define the acceleration relative to the air and scan the angles
+for each wind speed.
+
+```julia
+wind = 0.0   # m/s, positive blows toward +x
+function accel_wind(vx, vy)
+    rx = vx - wind
+    speed = hypot(rx, vy)
+    return (-k * speed * rx, -g - k * speed * vy)
+end
+angles = 25.0:0.5:55.0
+for w in [-10.0, 0.0, 10.0]
+    global wind = w
+    R = [range_at(accel_wind, a) for a in angles]
+    j = argmax(R)
+    println("wind ", w, " m/s: best angle ", angles[j], " degrees, range ", round(R[j]; digits = 1), " m")
+end
+```
+
+The output is 34.5 degrees and 68.7 m for the headwind ($w = -10$), 40.5 degrees
+and 91.5 m with no wind, and 44.0 degrees and 114.6 m for the tailwind. At
+45 degrees the ranges are 64.6, 90.6 and 114.6 m. The headwind pulls the best
+angle down to 34.5 degrees. With the tailwind it moves back toward 45 degrees,
+where the range is already the best this scan found.
+
+**Modify 2.** Mass drops out: the 2 kg in the problem is a distraction.
+Static friction holds the block if $\tan\theta \le \mu_s$, so the critical
+angle is $\arctan 0.6 = 30.96$ degrees. Above it the acceleration is
+$g(\sin\theta - \mu_k\cos\theta)$.
+
+```julia
+μs = 0.6                 # static friction coefficient
+μk = 0.4                 # kinetic friction coefficient
+function slide(θ; dt = 0.001, dist = 2.0, tmax = 10.0)
+    if tand(θ) <= μs
+        return nothing           # static friction holds the block
+    end
+    a = g * (sind(θ) - μk * cosd(θ))
+    x = 0.0
+    v = 0.0
+    for i in 1:round(Int, tmax / dt)
+        x += v * dt
+        v += a * dt
+        x >= dist && return i * dt
+    end
+    return nothing
+end
+for θ in [25.0, 30.0, 31.0, 32.0, 35.0, 45.0]
+    println(θ, " degrees: ", slide(θ))
+end
+```
+
+At 25 and 30 degrees it prints `nothing`: the block never moves. The times to
+slide 2 m at 31, 32, 35 and 45 degrees are 1.54, 1.463, 1.289 and 0.981 s, and
+the constant-acceleration formula $\sqrt{2 \cdot 2/a}$ gives 1.539, 1.462, 1.288
+and 0.98 s.
+
+**Modify 3.** With no drag the formula gives 43.34 degrees and a range of
+172.81 m. A half-degree scan gives 43.5 degrees and 172.83 m. With quadratic
+drag the best angle is 37.5 degrees and the range 98.3 m.
+
+```julia
+function range_from(accel, angle, height)
+    t, u = launch(accel; speed = speed0, angle = angle, dt = 0.001, tmax = 20.0, height = height)
+    return landing(t, u)[3]
+end
+angs = 30.0:0.5:50.0
+for (name, accel) in [("no drag", accel_free), ("quadratic drag", accel_quad)]
+    R = [range_from(accel, a, 10.0) for a in angs]
+    j = argmax(R)
+    println(name, ": best angle ", angs[j], " degrees, range ", round(R[j]; digits = 2), " m")
+end
+```
+
+**Build 1.** Mass 2 gives $m_2 g - T = m_2 a$ and mass 1 gives $T - m_1 g = m_1 a$.
+Adding them eliminates $T$ and gives $a$, and then $T = m_1(g + a)$. The
+physics is all in this algebra, and the code only steps it forward.
+
+```julia
+function atwood(m1, m2; dt = 0.001, tmax = 1.0)
+    N = round(Int, tmax / dt)
+    y = zeros(N + 1)         # m, downward distance of m2
+    v = zeros(N + 1)         # m/s
+    T = zeros(N)             # N, string tension
+    for i in 1:N
+        a = (m2 - m1) * g / (m1 + m2)
+        T[i] = m1 * (g + a)
+        y[i+1] = y[i] + v[i] * dt
+        v[i+1] = v[i] + a * dt
+    end
+    return y, v, T
+end
+```
+
+The acceleration is 1.962 m/s² and the tension is 23.544 N, the same as the
+formula. The tension found from mass 2, $m_2(g - a)$, is also 23.544 N, which is
+the third law at work. After 1 s the numerical drop is 0.980 m against
+0.981 m exact, and the speed is 1.962 m/s. The time to fall 1 m is 1.011 s
+against an exact 1.0096 s.
+
+:::
