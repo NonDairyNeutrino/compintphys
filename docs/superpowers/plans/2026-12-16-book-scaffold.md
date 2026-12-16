@@ -2,17 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the Quarto + Julia scaffold for the book: pinned environment, the `Plumbing` presentation module, a preface, the Julia primer appendix, a chapter template, and a README that matches the spec's 20-chapter outline.
+**Goal:** Build the Quarto + Julia scaffold for the book: pinned environment, the `Plumbing` presentation module, a preface, the Julia primer appendix, a chapter template, a notebook-export script, and a README that matches the spec's 20-chapter outline. The primary build target is a website whose chapters each offer a downloadable Jupyter notebook.
 
 **Architecture:** The repo root is both a Quarto book project and a Julia package named `Plumbing` (so `using Plumbing` works in any chapter with no extra setup). `Plumbing` contains presentation code only (plotting theme). Chapters are executable `.qmd` files using Quarto's native Julia engine. No chapter is drafted in this plan.
 
-**Tech Stack:** Julia 1.13 (installed), Quarto >= 1.5 (not yet installed), CairoMakie, Julia `Test` stdlib.
+**Tech Stack:** Julia 1.13, Quarto 1.11.9 (both installed), CairoMakie, Julia `Test` stdlib, IJulia (kernel for exported notebooks).
 
 ## Global Constraints
 
 Copied from `docs/superpowers/specs/2026-12-16-book-architecture-and-outline-design.md`:
 
-- Language: Julia. Format: Quarto book (website + PDF + EPUB from one source).
+- Language: Julia. Format: Quarto book. **Primary target (updated by the user after the spec): a website with a downloadable notebook for each chapter.** PDF/EPUB are optional and not part of this plan.
 - Reader has seen variables and loops in some language; is new to Julia and numerics.
 - Hybrid code policy: all numerics written visibly in the text; shared code only for plotting/animation presentation.
 - `Plumbing.jl` must never contain numerical algorithms (integrators, force laws, collision updates).
@@ -24,6 +24,7 @@ Copied from `docs/superpowers/specs/2026-12-16-book-architecture-and-outline-des
 - Code conventions: units stated at top of each script; SI by default; state in explicit named variables; step size always a named parameter.
 - License stays CC0.
 - Quarto output goes to `_book/` (not `docs/`, which holds specs and plans).
+- Each chapter page links to its downloadable notebook via `code-links` (see template).
 
 ## File Structure
 
@@ -32,7 +33,9 @@ Copied from `docs/superpowers/specs/2026-12-16-book-architecture-and-outline-des
 | `Project.toml`, `Manifest.toml` | Julia package `Plumbing` + pinned deps (CairoMakie) |
 | `src/Plumbing.jl` | Plotting theme only |
 | `test/runtests.jl` | Tests for `Plumbing` |
-| `_quarto.yml` | Book config, formats, chapter list |
+| `_quarto.yml` | Book config, HTML format, chapter list |
+| `scripts/export_notebooks.sh` | Converts each chapter `.qmd` to a `.ipynb` in `notebooks/` |
+| `notebooks/` | Generated downloadable notebooks (gitignored, served via `project.resources`) |
 | `index.qmd` | Preface: philosophy, how to use, setup |
 | `appendices/julia-primer.qmd` | Julia language primer with executable cells |
 | `chapters/_template.qmd` | Skeleton for new chapters (underscore prefix: Quarto does not render it) |
@@ -60,6 +63,7 @@ _book/
 .quarto/
 _freeze/
 *_files/
+notebooks/
 ```
 
 Run: `grep -n "Manifest" .gitignore`
@@ -201,12 +205,12 @@ git commit -m "Add Plumbing module, pinned Julia environment, and tests"
 - Consumes: `Plumbing` from Task 1.
 - Produces: a renderable book with `index.qmd` and a placeholder `chapters:` list that Task 3 and later chapter cycles extend.
 
-- [ ] **Step 1: Install Quarto (user action)**
+- [ ] **Step 1: Confirm Quarto**
 
-Quarto is not installed. Ask the user to install it (e.g. on Arch, the `quarto-cli` package or the AUR `quarto-cli-bin`; or the tarball from quarto.org). They can run it in-session with `! <command>`.
+Already done by the user (AUR `quarto-cli-bin`).
 
 Run: `quarto --version`
-Expected: `1.5.0` or higher.
+Expected: `1.5.0` or higher (1.11.9 at planning time).
 
 Run: `quarto check julia`
 Expected: reports Julia found. (Quarto installs `QuartoNotebookRunner` into its own environment on first render; this may take a few minutes.)
@@ -217,6 +221,8 @@ Expected: reports Julia found. (Quarto installs `QuartoNotebookRunner` into its 
 project:
   type: book
   output-dir: _book
+  resources:
+    - notebooks/
 
 book:
   title: "Computational Introductory Physics"
@@ -236,11 +242,6 @@ format:
     toc: true
     code-fold: false
     code-copy: true
-  pdf:
-    documentclass: scrbook
-    toc: true
-  epub:
-    toc: true
 
 engine: julia
 
@@ -317,7 +318,9 @@ To run the code yourself:
 1. Install [Julia](https://julialang.org/downloads/).
 2. Clone the repository and, from its root, run
    `julia --project=. -e 'using Pkg; Pkg.instantiate()'`.
-3. Open any chapter's code in your editor or REPL with `--project=.`.
+3. Every chapter page has a **Download notebook** link in its sidebar. Open
+   the notebook in Jupyter (with the IJulia kernel) or VS Code, or copy the
+   code into your editor or REPL with `--project=.`.
 
 ## A first look
 
@@ -343,7 +346,7 @@ mkdir -p appendices
 printf '# Julia Primer {#sec-julia-primer}\n' > appendices/julia-primer.qmd
 quarto render --to html
 ```
-Expected: render completes without errors; output ends with `Output created: _book/index.html`.
+Expected: render completes without errors; output ends with `Output created: _book/index.html`. (If Quarto warns that `notebooks/` does not exist, run `mkdir -p notebooks` first and add `notebooks/.gitkeep`-free handling by leaving it untracked; the folder is gitignored.)
 
 Run: `grep -c "<svg\|<img" _book/index.html`
 Expected: a number >= 1 (the figure was produced by executing the Julia cell).
@@ -532,10 +535,10 @@ git commit -m "Add Julia primer appendix"
 
 ---
 
-### Task 4: Chapter template, README sync, full-format build
+### Task 4: Chapter template, notebook export, README sync, website build
 
 **Files:**
-- Create: `chapters/_template.qmd`
+- Create: `chapters/_template.qmd`, `scripts/export_notebooks.sh`
 - Modify: `README.md`
 
 **Interfaces:**
@@ -547,6 +550,13 @@ git commit -m "Add Julia primer appendix"
 Create `chapters/_template.qmd`:
 
 ````markdown
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/CHAPTER-FILE.ipynb
+---
+
 # CHAPTER TITLE {#sec-CHAPTER-SLUG}
 
 ```{julia}
@@ -555,7 +565,8 @@ using CairoMakie, Plumbing
 set_physics_theme!()
 ```
 
-<!-- Copy this file to chapters/NN-slug.qmd, then add it to _quarto.yml.
+<!-- Copy this file to chapters/NN-slug.qmd, set CHAPTER-FILE in the front
+     matter to NN-slug, then add it to _quarto.yml.
      Keep the seven sections below, in this order. Units at the top of
      every script; SI by default; state in named variables; the step size
      is always a named parameter. -->
@@ -648,7 +659,8 @@ Requires [Julia](https://julialang.org/downloads/) and
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-quarto render            # HTML, PDF, EPUB into _book/
+scripts/export_notebooks.sh   # chapter .qmd -> downloadable .ipynb
+quarto render            # website into _book/
 quarto preview           # live-reloading local site
 julia --project=. -e 'using Pkg; Pkg.test()'   # test the Plumbing module
 ```
@@ -663,40 +675,83 @@ Copy `chapters/_template.qmd` to `chapters/NN-slug.qmd` and add it to the
 CC0 1.0 Universal.
 ```
 
-- [ ] **Step 4: Verify all output formats**
+- [ ] **Step 4: Notebook export script and verification**
 
-Run: `quarto install tinytex` (user action if prompted; needed for PDF).
-Run: `quarto render`
-Expected: HTML, PDF and EPUB all build with no errors. Confirm with:
+Install the Jupyter kernel for Julia and the Jupyter tooling Quarto needs for conversion:
 
-Run: `ls _book/*.pdf _book/*.epub _book/index.html`
-Expected: all three files listed.
+```bash
+julia -e 'using Pkg; Pkg.add("IJulia")'   # global env, not the book project
+```
 
-If PDF fails on Unicode characters (`ω`, `Δ`) in code listings, add `mainfont`/`monofont` settings to the `pdf:` block in `_quarto.yml` (for example `monofont: "DejaVu Sans Mono"` with `pdf-engine: xelatex`) and rerun.
+Create `scripts/export_notebooks.sh` (then `chmod +x`):
 
-- [ ] **Step 5: Run the Julia tests one more time and confirm the tree is clean**
+```bash
+#!/usr/bin/env bash
+# Convert every chapter and appendix .qmd into a .ipynb in notebooks/.
+# Run before `quarto render` so the files are served as project resources.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p notebooks
+for f in chapters/[0-9]*.qmd appendices/*.qmd; do
+    [ -e "$f" ] || continue
+    quarto convert "$f" --output "notebooks/$(basename "${f%.qmd}").ipynb"
+done
+echo "Exported $(ls notebooks | wc -l) notebooks"
+```
+
+Add a download link to the primer's front matter: insert at the very top of `appendices/julia-primer.qmd`:
+
+```yaml
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/julia-primer.ipynb
+---
+```
+
+Run:
+```bash
+chmod +x scripts/export_notebooks.sh
+scripts/export_notebooks.sh
+python3 -c "import json; nb=json.load(open('notebooks/julia-primer.ipynb')); print(nb['metadata'].get('kernelspec'), len(nb['cells']))"
+```
+Expected: `Exported 1 notebooks`; the kernelspec printed names a Julia kernel (e.g. `julia-1.13`) and the cell count is > 10. If the kernelspec is missing or not Julia, add `jupyter: julia-1.13` to the primer's front matter and re-export.
+
+- [ ] **Step 5: Build the website and verify the download link**
+
+Run:
+```bash
+scripts/export_notebooks.sh && quarto render --to html
+```
+Expected: no errors.
+
+Run: `ls _book/notebooks/julia-primer.ipynb && grep -c "Download notebook" _book/appendices/julia-primer.html`
+Expected: the notebook is listed under `_book/notebooks/`; grep count >= 1.
+
+- [ ] **Step 6: Run the Julia tests one more time and confirm the tree is clean**
 
 Run: `julia --project=. -e 'using Pkg; Pkg.test()'`
 Expected: all tests pass.
 
 Run: `git status --short`
-Expected: only `README.md` and `chapters/_template.qmd` (plus any `_quarto.yml` fix from Step 4) are modified or new. `_book/`, `.quarto/` and `_freeze/` do not appear.
+Expected: only `README.md`, `chapters/_template.qmd`, `scripts/export_notebooks.sh` and `appendices/julia-primer.qmd` (plus any `_quarto.yml` fix) are modified or new. `_book/`, `.quarto/`, `_freeze/` and `notebooks/` do not appear.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add README.md chapters/_template.qmd _quarto.yml
-git commit -m "Add chapter template and sync README with 20-chapter outline"
+git add README.md chapters/_template.qmd scripts appendices/julia-primer.qmd _quarto.yml
+git commit -m "Add chapter template, notebook export, and sync README with 20-chapter outline"
 ```
 
 ---
 
 ## Self-Review
 
-**Spec coverage:** pinned environment (Task 1); Plumbing with no numerics, enforced by a test (Task 1); Quarto book with html/pdf/epub, freeze (Task 2); preface (Task 2); Julia primer covering arrays, broadcasting, functions, dispatch, plotting (Task 3); chapter template with all seven parts and three problem tiers (Task 4); README synced to the 20-chapter outline (Task 4); CC0 untouched. The spec's non-goals (no chapter drafts, no numerics package) are respected.
+**Spec coverage:** pinned environment (Task 1); Plumbing with no numerics, enforced by a test (Task 1); Quarto book as a website with per-chapter notebook downloads, freeze (Tasks 2 and 4); preface (Task 2); Julia primer covering arrays, broadcasting, functions, dispatch, plotting (Task 3); chapter template with all seven parts and three problem tiers (Task 4); README synced to the 20-chapter outline (Task 4); CC0 untouched. The spec's non-goals (no chapter drafts, no numerics package) are respected.
 
 **Placeholders:** the only deliberate non-final item is the `_template.qmd` guidance comments, which are the template's content. The UUID is generated at execution time by a given command.
 
 **Consistency:** `physics_theme`/`set_physics_theme!` and the anchor `#sec-julia-primer` are used identically across tasks. Output dir `_book/` matches the `.gitignore` entry and the spec constraint.
 
-**Risks to watch at execution:** Makie's `Theme` keyword `size` vs `resolution` (fallback given in Task 1 Step 6); first-run Quarto/Julia setup time; PDF Unicode fonts (fallback given in Task 4 Step 4).
+**Risks to watch at execution:** Makie's `Theme` keyword `size` vs `resolution` (fallback given in Task 1 Step 6); first-run Quarto/Julia setup time; whether `quarto convert` emits a Julia kernelspec (fallback given in Task 4 Step 4); whether `code-links` renders custom entries on book pages as expected.

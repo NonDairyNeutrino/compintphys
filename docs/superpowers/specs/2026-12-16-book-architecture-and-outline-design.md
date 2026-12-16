@@ -15,7 +15,7 @@ algorithm serves it.
 | Question | Decision |
 |---|---|
 | Language | Julia |
-| Format | Quarto book (website + PDF + EPUB from one source) |
+| Format | Quarto book. Primary target: a website with a downloadable Jupyter notebook per chapter. PDF/EPUB optional, later. |
 | Reader | Has seen variables and loops in some language; new to Julia and to numerics |
 | Role | Companion to any standard calculus-based intro text; follows the standard mechanics-then-E&M order |
 | Code policy | Hybrid: all numerics written visibly in the text; shared code only for plotting/animation presentation |
@@ -26,12 +26,13 @@ algorithm serves it.
 
 ```
 compintphys/
-├── _quarto.yml            # book config: website + PDF + EPUB
+├── _quarto.yml            # book config: website (primary)
 ├── Project.toml/Manifest  # pinned Julia environment
 ├── index.qmd              # preface: philosophy, how to use, setup
 ├── chapters/NN-name.qmd   # one file per chapter
 ├── src/Plumbing.jl        # plotting theme + animation helpers ONLY
 ├── appendices/            # Julia primer, numerical-methods reference
+├── scripts/               # export_notebooks.sh (qmd -> downloadable ipynb)
 ├── references.bib
 └── README.md              # kept in sync with the TOC
 ```
