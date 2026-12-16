@@ -74,7 +74,7 @@ Indexing starts at 1 and ends at `end`.
 v = zeros(5)          # five zeros
 v[1] = 2.0
 v[end] = 7.0
-push!(v, 9.0)         # grow in place; names ending in ! mutate their argument
+push!(v, 9.0)         # grow in place; by convention, names ending in ! mutate their argument
 v
 ```
 
@@ -100,10 +100,12 @@ tt = 0:0.5:2
 sin.(tt)
 ```
 
-`@.` puts a dot on every operation in an expression:
+`@.` puts a dot on every operation in an expression. Here `g` is the
+acceleration due to gravity:
 
 ```{julia}
-@. 0.5 * 9.8 * tt^2
+g = 9.8  # m/s^2
+@. 0.5 * g * tt^2
 ```
 
 ## Multiple dispatch, briefly
@@ -123,15 +125,20 @@ Julia's error messages (`MethodError: no method matching …`).
 
 ## Plotting
 
-The book uses CairoMakie. Load it, then call `set_physics_theme!()` once at
-the top of a chapter for consistent styling.
+The book uses CairoMakie. Load it, then call `set_physics_theme!()` (from
+the book's `Plumbing` module) once at the top of a chapter for consistent
+styling.
 
 ```{julia}
+using CairoMakie
+using Plumbing
+set_physics_theme!()
+
 t = 0:0.05:2
 fig = Figure()
 ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (m)")
-lines!(ax, t, @. 0.5 * 9.8 * t^2; label = "free fall")
-scatter!(ax, t[1:10:end], @. 0.5 * 9.8 * t[1:10:end]^2; label = "samples")
+lines!(ax, t, @. 0.5 * g * t^2; label = "free fall")
+scatter!(ax, t[1:10:end], @. 0.5 * g * t[1:10:end]^2; label = "samples")
 axislegend(ax; position = :lt)
 fig
 ```

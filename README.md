@@ -39,8 +39,16 @@ downloadable notebooks additionally needs Python with Jupyter and the Julia
 kernel, installed once:
 
 ```bash
-python3 -m pip install jupyter                       # Quarto's notebook conversion
-julia -e 'using Pkg; Pkg.add("IJulia")'              # global env, not the book project
+python3 -m venv .venv && .venv/bin/pip install jupyter   # Quarto's notebook conversion
+julia -e 'using Pkg; Pkg.add("IJulia")'                  # global env, not the book project
+```
+
+(A virtual environment avoids "externally managed environment" errors from
+`pip` on Arch, Debian and Ubuntu.) Before exporting or rendering, point Quarto
+at it:
+
+```bash
+export QUARTO_PYTHON=$PWD/.venv/bin/python
 ```
 
 Then:
@@ -53,8 +61,21 @@ quarto preview                # live-reloading local site
 julia --project=. -e 'using Pkg; Pkg.test()'   # test the Plumbing module
 ```
 
-If Python lives in a virtual environment, point `QUARTO_PYTHON` at it when
-running the export script.
+`scripts/export_notebooks.sh` exports `chapters/NN-*.qmd` files and the
+appendices, so until the first chapter is added it exports only the appendix.
+
+## Using downloaded notebooks
+
+The notebooks import `Plumbing`, which lives only in this repository's Julia
+project. Install a project-bound kernel once:
+
+```bash
+julia -e 'using IJulia; installkernel("Julia (compintphys)", "--project=@.")'
+```
+
+Then launch Jupyter from the repository root (`@.` resolves to the project of
+the working directory) and select the "Julia (compintphys)" kernel. Or open
+the notebook in VS Code with the Julia extension, from the repository root.
 
 ## Starting a chapter
 

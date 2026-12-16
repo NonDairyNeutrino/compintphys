@@ -2,19 +2,20 @@
 # Convert every chapter and appendix .qmd into a .ipynb in notebooks/.
 # Run before `quarto render` so the files are served as project resources.
 #
-# Needs a Python with jupyter_client (python3 -m pip install jupyter) and the
+# Needs a Python with jupyter_client (python3 -m venv .venv && .venv/bin/pip install jupyter) and the
 # Julia kernel (julia -e 'using Pkg; Pkg.add("IJulia")'). Without them,
 # `quarto convert` silently emits a single markdown cell, so this script
 # checks the result. Set QUARTO_PYTHON to use a specific Python.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p notebooks
+rm -f notebooks/*.ipynb   # drop stale output from renamed/removed chapters
 for f in chapters/[0-9]*.qmd appendices/*.qmd; do
     [ -e "$f" ] || continue
     out="notebooks/$(basename "${f%.qmd}").ipynb"
     quarto convert "$f" --output "$out"
     # Verify a Julia kernel and code cells; drop the machine-specific kernel path.
-    python3 - "$out" <<'PY'
+    "${QUARTO_PYTHON:-python3}" - "$out" <<'PY'
 import json, sys
 p = sys.argv[1]
 nb = json.load(open(p))
