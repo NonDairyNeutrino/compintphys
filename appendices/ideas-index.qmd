@@ -6,6 +6,7 @@ in the order they appear, with a link to the box where each is explained.
 1. **The Euler method and the time step** (Chapter 1): @nte-euler.
 2. **Truncation error and convergence testing** (Chapter 2): @nte-truncation.
 3. **Energy as a diagnostic** (Chapter 3): @nte-energy-diagnostic.
+4. **Quadrature and its order of accuracy** (Chapter 4): @nte-quadrature.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->
