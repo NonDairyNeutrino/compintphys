@@ -356,3 +356,123 @@ the Euler points sit above the exact curve. The gap opens up over these six
 seconds. Shrinking `dt` shrinks it.
 
 How big is the drift, and does it matter for a 0.04 s margin?
+
+## Checking the result
+
+A simulation is a claim: "Car B finishes in this many seconds." A claim needs a
+check. We are in a good position to make one, because two of our cars have
+exact answers on paper. Wherever we have an exact answer, we should compare
+against it before trusting the code on a car that has none.
+
+### Car A against its formula
+
+Car A should finish at $t = \sqrt{2L/a}$. The numerical finish time can only be
+known to within one step, since `finish_time` reports the first instant *at or
+after* the line. So we expect the error to be small, between about `dt/2` and
+`3dt/2`, and certainly not more than two steps. The `@assert` line at the end
+states that expectation. If it ever fails, Julia stops with an error, and so
+does the build of this book.
+
+```{julia}
+dt = 0.01
+tA, xA, vA = race(accel_A; dt = dt)
+errA = finish_time(tA, xA, L) - tA_exact
+println("Car A: numerical minus exact finish time = ", round(errA; digits = 4), " s (dt = ", dt, " s)")
+@assert 0 <= errA < 2dt
+```
+
+The error is under one time step, and positive, which fits: the code reports
+a moment at or just after the true crossing.
+
+### Car B against its closed form
+
+Car B has $x(t)$ but no formula for the finish time. We can still get a
+reference value by brute force. We evaluate the exact $x(t)$ on a very fine
+grid of times, spaced $10^{-4}$ s apart, and take the first instant at or past
+the line. This is the same `findfirst` idea we used in `finish_time`, applied
+to a grid a hundred times finer than any we will test, so its own error of
+$10^{-4}$ s is negligible by comparison.
+
+```{julia}
+t_fine = 0:1e-4:20
+tB_exact = t_fine[findfirst(xB_exact.(t_fine) .>= L)]
+
+dt = 0.01
+tB, xB, vB = race(accel_B; dt = dt)
+errB = finish_time(tB, xB, L) - tB_exact
+println("Car B: exact finish time = ", tB_exact, " s")
+println("Car B: numerical minus exact = ", round(errB; digits = 4), " s (dt = ", dt, " s)")
+@assert 0 <= errB < 2dt
+```
+
+Again the error is less than one step. At `dt = 0.01` s, the code is doing its
+job for Car B.
+
+### How the error depends on the step
+
+The finish-time error mixes two different things. One is the drift of the
+Euler method that we saw in Figure @fig-euler. The other is the one-step
+rounding that comes from only looking at the instants on our list. To isolate
+the drift, we compare something that does not depend on where the finish line
+falls: the position at a fixed time, $T = 5$ s, against the exact
+$x_B(T)$. We repeat this for a range of time steps, and ask what happens to the
+error each time `dt` is reduced.
+
+The loop below uses `enumerate`, which hands us each value of `dts` together
+with its position `k` in the list. Writing `for (k, dt) in enumerate(dts)`
+unpacks that pair into the two names, so we can use `dt` for the step and `k`
+for where to store the result.
+
+```{julia}
+T = 5.0
+dts = [0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
+errs = zeros(length(dts))
+for (k, dt) in enumerate(dts)
+    t, x, v = race(accel_B; dt = dt, tmax = T)
+    errs[k] = abs(x[end] - xB_exact(T))
+end
+
+slope = (log(errs[end]) - log(errs[1])) / (log(dts[end]) - log(dts[1]))
+println("error in x(5 s) shrinks like dt^", round(slope; digits = 2))
+@assert abs(slope - 1) < 0.05
+```
+
+If the error were proportional to `dt` raised to some power $p$, then a graph
+of $\log(\text{error})$ against $\log(dt)$ would be a straight line of slope
+$p$. The line `slope = ...` measures that slope between the first and last
+points, and it comes out as 1.0. Figure @fig-convergence shows the data.
+
+```{julia}
+#| label: fig-convergence
+#| fig-cap: "Error in Car B's position at t = 5 s against the time step, on logarithmic axes. The solid line with markers is the Euler method; the dashed gray line is a slope-1 reference."
+#| fig-alt: "A log-log plot of position error in meters against time step in seconds. Eight markers joined by a solid line fall along a straight line rising from lower left to upper right, as the time step grows from 0.001 to 0.2 seconds. A dashed gray line of slope one lies almost exactly on top of the data."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|x(5 s) error| (m)",
+          xscale = log10, yscale = log10)
+scatterlines!(ax, dts, errs; label = "Euler, Car B")
+lines!(ax, dts, errs[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash,
+       label = "slope 1")
+axislegend(ax; position = :lt)
+fig
+```
+
+The data fall on a straight line parallel to the reference. The error is
+proportional to `dt`. Numerical analysts call this *first order*, and the
+practical rule is simple: halve the step, and the error halves. The price is
+that we need twice as many steps, so twice the work.
+
+This tells us how to read the margin between Cars B and C. They are separated
+by about 0.04 s, and the time-step error has to be well under that before we
+can trust who won. At `dt = 0.01` s the finish time is uncertain by up to
+about one step, which is already a quarter of the margin. A step of 0.01 s
+is not enough to settle the race, and with the Euler method the only remedy is
+more steps.
+
+### One more caveat about the finish line
+
+Finish times carry a second, separate source of error. Because `finish_time`
+reports the first instant at or after the line, it is always a little late,
+by anything from nothing up to one whole step, and this has nothing to do with
+how well Euler follows the physics. We could remove most of it by interpolating
+between the two instants that straddle the line, and we will do that in
+Chapter 2.
