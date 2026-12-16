@@ -368,10 +368,16 @@ against it before trusting the code on a car that has none.
 
 Car A should finish at $t = \sqrt{2L/a}$. The numerical finish time can only be
 known to within one step, since `finish_time` reports the first instant *at or
-after* the line. So we expect the error to be small, between about `dt/2` and
-`3dt/2`, and certainly not more than two steps. The `@assert` line at the end
-states that expectation. If it ever fails, Julia stops with an error, and so
-does the build of this book.
+after* the line. Two things push the answer late. The first is quantization:
+the code can only report an instant on our list, so it snaps to the next one,
+which adds anything from nothing up to one whole step. The second is the Euler
+method's own lag. For constant acceleration the Euler position is the exact
+position minus $a\,t\,\mathrm{dt}/2$, so the simulated car is always slightly
+behind, and it reaches the line about `dt/2` later. Together the error should
+land between about `dt/2` and `3dt/2`. The `@assert` line at the end uses a
+deliberately loose bound of two steps, which comfortably covers that window.
+If it ever fails, Julia stops with an error, and so does the build of this
+book.
 
 ```{julia}
 dt = 0.01
@@ -381,8 +387,9 @@ println("Car A: numerical minus exact finish time = ", round(errA; digits = 4), 
 @assert 0 <= errA < 2dt
 ```
 
-The error is under one time step, and positive, which fits: the code reports
-a moment at or just after the true crossing.
+The error is 0.0093 s, positive and inside the window of `dt/2` to `3dt/2`
+(0.005 s to 0.015 s), which fits: the code reports a moment at or just after
+the true crossing, and the Euler car is a little behind the exact one.
 
 ### Car B against its closed form
 
@@ -390,8 +397,10 @@ Car B has $x(t)$ but no formula for the finish time. We can still get a
 reference value by brute force. We evaluate the exact $x(t)$ on a very fine
 grid of times, spaced $10^{-4}$ s apart, and take the first instant at or past
 the line. This is the same `findfirst` idea we used in `finish_time`, applied
-to a grid a hundred times finer than any we will test, so its own error of
-$10^{-4}$ s is negligible by comparison.
+to a grid ten times finer than the smallest step we will test (`0.001` s) and
+a hundred times finer than the `0.01` s used in the finish-time cells. Its own
+error of $10^{-4}$ s is negligible against the errors of about $10^{-2}$ s that
+we are checking.
 
 ```{julia}
 t_fine = 0:1e-4:20
@@ -411,11 +420,12 @@ job for Car B.
 ### How the error depends on the step
 
 The finish-time error mixes two different things. One is the drift of the
-Euler method that we saw in Figure @fig-euler. The other is the one-step
-rounding that comes from only looking at the instants on our list. To isolate
+Euler method that we saw in Figure @fig-euler. The other is the quantization
+that comes from snapping to the next instant on our list. To isolate
 the drift, we compare something that does not depend on where the finish line
 falls: the position at a fixed time, $T = 5$ s, against the exact
-$x_B(T)$. We repeat this for a range of time steps, and ask what happens to the
+$x_B(T)$. The call `race(...; tmax = T)` stops the simulation at $t = T$, so
+`x[end]` is the simulated $x(T)$. We repeat this for a range of time steps, and ask what happens to the
 error each time `dt` is reduced.
 
 The loop below uses `enumerate`, which hands us each value of `dts` together
@@ -437,15 +447,18 @@ println("error in x(5 s) shrinks like dt^", round(slope; digits = 2))
 @assert abs(slope - 1) < 0.05
 ```
 
-If the error were proportional to `dt` raised to some power $p$, then a graph
-of $\log(\text{error})$ against $\log(dt)$ would be a straight line of slope
-$p$. The line `slope = ...` measures that slope between the first and last
-points, and it comes out as 1.0. Figure @fig-convergence shows the data.
+If the error were roughly $C\,\mathrm{dt}^p$ for some constants $C$ and $p$,
+then $\log(\text{error}) = p\log(\mathrm{dt}) + \log C$. That is the equation
+of a straight line in $\log(\mathrm{dt})$, and its slope is $p$. The base of
+the logarithm does not matter, because changing it rescales both axes
+equally. The line `slope = ...` takes that slope from the first and last
+points only, and it comes out as 1.0. Figure @fig-convergence shows all eight
+points.
 
 ```{julia}
 #| label: fig-convergence
-#| fig-cap: "Error in Car B's position at t = 5 s against the time step, on logarithmic axes. The solid line with markers is the Euler method; the dashed gray line is a slope-1 reference."
-#| fig-alt: "A log-log plot of position error in meters against time step in seconds. Eight markers joined by a solid line fall along a straight line rising from lower left to upper right, as the time step grows from 0.001 to 0.2 seconds. A dashed gray line of slope one lies almost exactly on top of the data."
+#| fig-cap: "Error in Car B's position at t = 5 s against the time step, on logarithmic axes. The solid line with markers is the Euler method; the dashed gray line is a slope-1 reference anchored at the first data point."
+#| fig-alt: "A log-log plot of position error in meters against time step in seconds. Eight markers joined by a solid line fall along a straight line rising from lower left to upper right, as the time step grows from 0.001 to 0.2 seconds. A dashed gray line of slope one, anchored at the first data point, runs parallel to the data and just above them."
 fig = Figure(size = (640, 400))
 ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|x(5 s) error| (m)",
           xscale = log10, yscale = log10)
@@ -456,23 +469,28 @@ axislegend(ax; position = :lt)
 fig
 ```
 
-The data fall on a straight line parallel to the reference. The error is
+The data fall on a straight line that runs parallel to the reference, just
+below it (within about one percent). The error is
 proportional to `dt`. Numerical analysts call this *first order*, and the
 practical rule is simple: halve the step, and the error halves. The price is
 that we need twice as many steps, so twice the work.
 
 This tells us how to read the margin between Cars B and C. They are separated
-by about 0.04 s, and the time-step error has to be well under that before we
-can trust who won. At `dt = 0.01` s the finish time is uncertain by up to
-about one step, which is already a quarter of the margin. A step of 0.01 s
-is not enough to settle the race, and with the Euler method the only remedy is
-more steps.
+by about 0.04 s. At `dt = 0.01` s the finish-time error for Car B is about
+0.01 s, a fraction of that margin, and it shrinks in proportion to `dt`. (The
+convergence study above was on position at $T = 5$ s, but a first-order error
+in position carries over to a first-order error in finish time.) What matters
+for the race, though, is the error in the *difference* between two finish
+times, and we have not measured that. Before believing which car wins, we
+should repeat the race at smaller `dt` and see whether the order holds. The
+next section does that.
 
 ### One more caveat about the finish line
 
 Finish times carry a second, separate source of error. Because `finish_time`
-reports the first instant at or after the line, it is always a little late,
-by anything from nothing up to one whole step, and this has nothing to do with
+reports the first instant at or after the line, quantization always makes it
+a little late, by anything from nothing up to one whole step, and this has
+nothing to do with
 how well Euler follows the physics. We could remove most of it by interpolating
 between the two instants that straddle the line, and we will do that in
 Chapter 2.
