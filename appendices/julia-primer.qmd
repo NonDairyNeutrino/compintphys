@@ -1,3 +1,10 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/julia-primer.ipynb
+---
+
 # Julia Primer {#sec-julia-primer}
 
 ```{julia}

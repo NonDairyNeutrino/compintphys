@@ -1,5 +1,9 @@
 # compintphys
-An open-access textbook on introductory, calculus-based physics focusing on a computational approach.
+
+An open-access textbook on introductory, calculus-based physics focusing on a
+computational approach: *Computational Introductory Physics, not Introductory
+Computational Physics*. It is a companion to any standard intro text, written
+in Julia as a Quarto book.
 
 ## Contents
 
@@ -7,4 +11,57 @@ An open-access textbook on introductory, calculus-based physics focusing on a co
 2. Force, Projectile Motion, and Numerical Error
 3. Conservation of Energy, Gravity, and More Error
 4. Conservation of Momentum, Collisions, and Numerical Integration
-5.
+5. Rotation, Torque, and Rigid Bodies
+6. Oscillations, Resonance, and Chaos
+7. Orbits and Central Forces
+8. Waves and Superposition
+9. Random Walks and Thermal Physics
+10. Electric Fields and Potentials
+11. Laplace's Equation and Relaxation
+12. Circuits as Differential Equations
+13. Magnetic Forces and Charged-Particle Motion
+14. Induction and Electromagnetic Waves
+15. Geometric Optics and Ray Tracing
+16. Interference and Diffraction
+17. Special Relativity
+18. Quantum States and the Schrödinger Equation
+19. Wave Packets and Tunneling
+20. Atoms and Nuclei
+
+Appendix: Julia Primer. Chapters 5 onward are provisional; see
+`docs/superpowers/specs/` for the design.
+
+## Building the book
+
+Requires [Julia](https://julialang.org/downloads/) and
+[Quarto](https://quarto.org/docs/get-started/) (>= 1.5). Exporting the
+downloadable notebooks additionally needs Python with Jupyter and the Julia
+kernel, installed once:
+
+```bash
+python3 -m pip install jupyter                       # Quarto's notebook conversion
+julia -e 'using Pkg; Pkg.add("IJulia")'              # global env, not the book project
+```
+
+Then:
+
+```bash
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+scripts/export_notebooks.sh   # chapter .qmd -> downloadable .ipynb
+quarto render --to html       # website into _book/
+quarto preview                # live-reloading local site
+julia --project=. -e 'using Pkg; Pkg.test()'   # test the Plumbing module
+```
+
+If Python lives in a virtual environment, point `QUARTO_PYTHON` at it when
+running the export script.
+
+## Starting a chapter
+
+Copy `chapters/_template.qmd` to `chapters/NN-slug.qmd`, set the notebook
+filename in its `code-links` front matter, and add it to the `chapters:` list
+in `_quarto.yml`.
+
+## License
+
+CC0 1.0 Universal.

@@ -1,0 +1,57 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/CHAPTER-FILE.ipynb
+---
+
+# CHAPTER TITLE {#sec-CHAPTER-SLUG}
+
+```{julia}
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+<!-- Copy this file to chapters/NN-slug.qmd, set CHAPTER-FILE in the front
+     matter to NN-slug, then add it to _quarto.yml.
+     Keep the seven sections below, in this order. Units at the top of
+     every script; SI by default; state in named variables; the step size
+     is always a named parameter. -->
+
+## The physical question
+
+<!-- Concrete motivating problem, stated before any method. -->
+
+## The pen-and-paper model
+
+<!-- Short analytic treatment. This is the baseline the code is checked against. -->
+
+## The computational model
+
+<!-- Build the algorithm step by step. State the physics-to-code mapping. -->
+
+## Checking the result
+
+<!-- Compare to an analytic result, a conservation law, or a limiting case.
+     Treat numerical error as a physical quantity. -->
+
+## Exploration
+
+<!-- Questions that are hard on paper and easy with the code. -->
+
+::: {.callout-note title="Computational idea: NAME"}
+<!-- One named idea per chapter, with a one-paragraph explanation. -->
+:::
+
+## Problems
+
+### Predict, then run
+
+### Modify the code
+
+### Build from scratch
+
+### Reflection
+
+<!-- What did the computation reveal that pen and paper did not? -->
