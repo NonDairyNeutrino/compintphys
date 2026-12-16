@@ -87,6 +87,12 @@ Copy `chapters/_template.qmd` to `chapters/NN-slug.qmd`, set the notebook
 filename in its `code-links` front matter, and add it to the `chapters:` list
 in `_quarto.yml`.
 
+The notebook's setup cell is generated from the `using`/`import` lines in the
+chapter, so a chapter needs no extra step to list its packages. A third-party
+package must also be added to the book's `Project.toml` so the website build
+has it, for example
+`julia --project=. -e 'using Pkg; Pkg.add("FFTW")'`.
+
 ## License
 
 CC0 1.0 Universal.
