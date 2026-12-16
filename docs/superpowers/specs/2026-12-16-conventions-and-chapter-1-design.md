@@ -53,7 +53,7 @@ before chapter 2.
 
 | Ch | Julia features first used |
 |---|---|
-| 1 | variables, ranges, `zeros`, `for` loops, indexing, `@.` broadcasting, plotting with `lines!`, a first function, keyword arguments, `findfirst` |
+| 1 | variables, ranges, `zeros`, `for` loops, indexing, `@.` broadcasting, plotting with `lines!`, a first function, keyword arguments, `findfirst`, simple if/ternary, string interpolation, round, enumerate, findall |
 | 2 | vector state and array unpacking, `norm`, small functions returning tuples, log-log axes, simple `if` |
 | 3 | functions passed as arguments, `sum`/`maximum`, multiple methods |
 | 4 | `sum` over arrays for quadrature, `diff`, `cumsum`, anonymous functions |

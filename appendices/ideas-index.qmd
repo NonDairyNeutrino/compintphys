@@ -1,0 +1,6 @@
+# Index of Computational Ideas {#sec-ideas-index}
+
+Each chapter introduces one named computational idea. This index lists them
+in the order they appear, with a link to the box where each is explained.
+
+<!-- ideas -->

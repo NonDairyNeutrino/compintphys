@@ -8,6 +8,7 @@ code-links:
 # CHAPTER TITLE {#sec-CHAPTER-SLUG}
 
 ```{julia}
+#| label: setup
 #| echo: false
 using CairoMakie, Plumbing
 set_physics_theme!()
@@ -18,7 +19,11 @@ set_physics_theme!()
      Only the labeled setup cell imports Plumbing; visible cells must not.
      Keep the seven sections below, in this order. Units at the top of
      every script; SI by default; state in named variables; the step size
-     is always a named parameter. -->
+     is always a named parameter.
+     `dt` is always the time step (ASCII); Greek is for physical quantities.
+     SI units, named at the top of each script with a unit comment. The paper
+     section is a brief recap with a pointer to the matching Knight chapter,
+     not a derivation. -->
 
 ## The physical question
 
@@ -35,14 +40,17 @@ set_physics_theme!()
 ## Checking the result
 
 <!-- Compare to an analytic result, a conservation law, or a limiting case.
-     Treat numerical error as a physical quantity. -->
+     Print the error AND assert a stated tolerance with a visible @assert,
+     so a wrong physics check fails the build. Do not hide the comparison
+     in a helper function. Treat numerical error as a physical quantity. -->
 
 ## Exploration
 
 <!-- Questions that are hard on paper and easy with the code. -->
 
-::: {.callout-note title="Computational idea: NAME"}
-<!-- One named idea per chapter, with a one-paragraph explanation. -->
+::: {#nte-SLUG .callout-note title="Computational idea: NAME"}
+<!-- One named idea per chapter, one paragraph. Add a line for it to
+     appendices/ideas-index.qmd. -->
 :::
 
 ## Problems
@@ -56,3 +64,7 @@ set_physics_theme!()
 ### Reflection
 
 <!-- What did the computation reveal that pen and paper did not? -->
+
+::: {.callout-tip collapse="true" title="Solutions"}
+<!-- All predict-then-run answers, plus a few worked code solutions. -->
+:::

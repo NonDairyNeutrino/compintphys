@@ -33,11 +33,12 @@ n * x
 ```
 
 Unicode names are allowed and encouraged for physics: type `\omega` then
-Tab to get `ω`, and `\Delta` then Tab to get `Δ`.
+Tab to get `ω`, and `\theta` then Tab to get `θ`. (The time step in this
+book is always spelled `dt`, in plain ASCII.)
 
 ```{julia}
 ω = 2π * 0.5
-Δt = 0.01
+θ = π / 6
 ```
 
 ## Functions
@@ -83,11 +84,11 @@ The book's time-stepping code usually preallocates arrays and fills them in a
 loop:
 
 ```{julia}
-Δt = 0.1
+dt = 0.1
 N = 5
 t = zeros(N + 1)
 for i in 1:N
-    t[i+1] = t[i] + Δt
+    t[i+1] = t[i] + dt
 end
 t
 ```
