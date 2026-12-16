@@ -100,7 +100,9 @@ a = \min\!\left(\mu g,\ \frac{P}{m v}\right),
 $$
 
 a piecewise function of speed that switches from one expression to the other.
-It has no simple closed form, and this is where computation starts to matter.
+It is piecewise, so no single formula covers the whole run, and finding its
+finish time takes careful bookkeeping on paper. The loop we are about to write
+needs no change at all, and that is where computation starts to matter.
 
 ## The computational model
 
@@ -114,6 +116,11 @@ the car only at those instants.
 dt = 0.5                 # s, the time step
 t = 0:dt:3
 ```
+
+The expression `0:dt:3` is a *range*: a start (0), a step (`dt`) and a stop (3).
+Julia does not store every value, it just remembers these three numbers and
+produces the values when asked. The cell prints the range, which shows as
+`0.0:0.5:3.0`.
 
 The value of `dt` is a choice, and it will be a central character of this
 chapter. It is always a named parameter, never a number buried in a formula.
@@ -145,6 +152,8 @@ x2 = x1 + v1 * dt;  v2 = v1 + a_A * dt
 x3 = x2 + v2 * dt;  v3 = v2 + a_A * dt
 (x1, v1), (x2, v2), (x3, v3)
 ```
+
+(The semicolon lets two statements share a line.)
 
 Look at the first row after the start. After 1 s the table says $x = 0$, but
 the exact answer is $\tfrac12 a t^2 = 3$ m. The method lags the true answer,
@@ -216,15 +225,26 @@ function finish_time(t, x, L)
     i === nothing && error("the car did not finish within the simulated time")
     return t[i]
 end
+
+function finish_speed(x, v, L)
+    i = findfirst(x .>= L)
+    i === nothing && error("the car did not finish within the simulated time")
+    return v[i]
+end
 ```
 
-Two pieces of syntax are new. The form `a = cond ? p : q` sets `a` to `p` if
+Several pieces of syntax are new. In `race`, `round(Int, tmax / dt)` rounds to
+the nearest whole number and returns it as an integer, which is what we need
+for a count of steps. The form `a = cond ? p : q` sets `a` to `p` if
 `cond` is true and to `q` otherwise. And in `finish_time`, the comparison
 `x .>= L` is broadcast over the array, giving an array of true and false
 values, one per instant, and `findfirst` returns the first index where the
 value is true. That is the first instant at which the car is at or past the
 line. If no such index exists, we stop with an error instead of returning a
-wrong answer.
+wrong answer. The line `i === nothing && error(...)` does this: if the condition
+`i === nothing` is true, Julia stops with that error message, and otherwise it
+moves on. The function `finish_speed` finds the same index and returns the
+speed there instead of the time.
 
 ### The three cars
 
@@ -243,7 +263,7 @@ accel_C(v) = min(μ * g, P / (m * v))
 ```
 
 Here is the physics of Car C. At low speed the tires limit the force to at
-most $\mu m g$, so the acceleration is at most $\mu g$. At higher speed the
+most $\mu m g$ (assuming all the weight rests on the driven wheels), so the acceleration is at most $\mu g$. At higher speed the
 engine limits it. Power is $P = F v$, so the largest force the engine can
 supply is $P/v$, and the acceleration is at most $P/(m v)$. At every moment
 the car can do only the smaller of the two, and `min` picks it. The crossover
@@ -265,6 +285,10 @@ tC, xC, vC = race(accel_C; dt = 0.01)
 println("Car A finishes at ", round(finish_time(tA, xA, L); digits = 3), " s")
 println("Car B finishes at ", round(finish_time(tB, xB, L); digits = 3), " s")
 println("Car C finishes at ", round(finish_time(tC, xC, L); digits = 3), " s")
+
+println("Car A speed at the finish: ", round(finish_speed(xA, vA, L); digits = 1), " m/s")
+println("Car B speed at the finish: ", round(finish_speed(xB, vB, L); digits = 1), " m/s")
+println("Car C speed at the finish: ", round(finish_speed(xC, vC, L); digits = 1), " m/s")
 ```
 
 Car B appears to win. But look at the margin between B and C. It is about
@@ -275,7 +299,7 @@ Figure @fig-race shows the race.
 ```{julia}
 #| label: fig-race
 #| fig-cap: "Position (top) and speed (bottom) against time for the three cars, computed with the Euler method at dt = 0.01 s. The dashed line marks the quarter-mile finish."
-#| fig-alt: "Two stacked line plots. The top plot shows position against time for Cars A, B and C rising from zero, with a dashed horizontal line at 402 meters; Car B crosses it first, closely followed by Car C, then Car A. The bottom plot shows speed against time: Car A climbs linearly to the highest speed, while Cars B and C level off at lower speeds."
+#| fig-alt: "Two stacked line plots. The top plot shows position against time for Cars A, B and C rising from zero, with a dashed horizontal line at 402 meters; Car B crosses it first, closely followed by Car C, then Car A. The bottom plot shows speed against time: Car A's speed rises in a straight line. Cars B and C pull ahead early, then climb more slowly later in the run, so Car A's line crosses above them and Car A is fastest at the finish."
 fig = Figure(size = (640, 560))
 ax1 = Axis(fig[1, 1]; ylabel = "x (m)")
 lines!(ax1, tA, xA; label = "Car A")
@@ -294,7 +318,8 @@ xlims!(ax2, 0, 13)
 fig
 ```
 
-Car A has the highest *final* speed, and yet it loses. Winning is decided not
+At the finish line Car A is going fastest, at 69.5 m/s against 60.7 m/s for
+Car B and 58.3 m/s for Car C (the printed speeds above), and yet it loses. Winning is decided not
 by how fast a car is going at the end, but by how its speed accumulates over
 time. Cars B and C build up speed early, and that head start in the speed
 graph is what the position graph rewards.
@@ -302,7 +327,7 @@ graph is what the position graph rewards.
 ### Seeing the Euler step
 
 What does the method actually do? To see it clearly, we use a coarse step of
-1 s on Car B and plot the speed along with the exact curve.
+1 s on Car B and plot the speed along with the exact curve, as in Figure @fig-euler.
 
 ```{julia}
 #| label: fig-euler
@@ -323,10 +348,11 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-The method is a staircase of straight segments, each one a tangent line
-following the true curve. Each segment starts with the correct slope for where
-the car *is*, but the slope keeps changing while the segment runs straight on.
-So every step drifts a little off the true curve, and the drift accumulates.
-Shrinking `dt` shrinks the drift.
+The method draws a connected line of straight segments.
+Each segment follows the slope the car has at the *start* of that step. Car B's
+speed curve bends over: its acceleration falls as its speed rises. So the slope
+at the start of a step is steeper than the average slope across the step, and
+the Euler points sit above the exact curve. The gap opens up over these six
+seconds. Shrinking `dt` shrinks it.
 
 How big is the drift, and does it matter for a 0.04 s margin?
