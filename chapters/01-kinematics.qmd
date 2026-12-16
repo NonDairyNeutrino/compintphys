@@ -1,0 +1,332 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/01-kinematics.ipynb
+---
+
+# Kinematics, Drag Races, and Euler Evolution {#sec-kinematics}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Three cars line up side by side for a drag race over one quarter mile
+(402.3 m). All three start from rest, and all three are told to go as hard as
+they can. What differs is how each one accelerates.
+
+Car A is the simple one: its acceleration is constant. Car B starts out
+quicker, but its acceleration fades as it approaches a top speed. Car C is
+limited in two different ways. At first its tires can only grip so much, and
+later its engine can only deliver so much power.
+
+Who wins? By how much? And how would we know?
+
+The finish will be close, and we will see that the answer depends on how
+carefully we compute it. That is the real subject of this chapter.
+
+## The pen-and-paper model
+
+Here is a quick recap of the physics. Knight Chapters 1 and 2 give the full
+treatment.
+
+We describe the motion of a car along a straight track with its position $x$,
+its velocity $v = dx/dt$, and its acceleration $a = dv/dt$. Velocity is the
+slope of the graph of $x(t)$, and acceleration is the slope of the graph of
+$v(t)$.
+
+If the acceleration is constant and the car starts from rest, then
+
+$$
+v = a t, \qquad x = \tfrac{1}{2} a t^2 .
+$$
+
+Car A is exactly this case. It reaches the finish line, $x = L$, when
+$\tfrac12 a t^2 = L$, so
+
+$$
+t_\text{finish} = \sqrt{\frac{2L}{a}} .
+$$
+
+Let's put in numbers. Cars and their parameters get named variables with
+units in comments, which we will keep doing throughout the book.
+
+```{julia}
+L = 402.336              # m, one quarter mile
+a_A = 6.0                # m/s^2, Car A: constant acceleration
+tA_exact = sqrt(2L / a_A)
+vA_final = a_A * tA_exact
+tA_exact, vA_final
+```
+
+Car A takes about 11.6 s and crosses the line at about 69.5 m/s.
+
+Car B is harder. Its acceleration depends on how fast it is already going:
+
+$$
+a = a_0\left(1 - \frac{v}{v_\text{max}}\right).
+$$
+
+At $v = 0$ the acceleration is $a_0$, and it falls to zero as $v$ approaches
+$v_\text{max}$. This equation can be solved on paper, though it takes an
+integral and an exponential. The solution is
+
+$$
+v(t) = v_\text{max}\left(1 - e^{-a_0 t / v_\text{max}}\right), \qquad
+x(t) = v_\text{max}\, t - \frac{v_\text{max}^2}{a_0}\left(1 - e^{-a_0 t / v_\text{max}}\right).
+$$
+
+We will state it without deriving it. Notice what we get and what we don't.
+We can compute where Car B is at any time we like, but setting $x(t) = L$ and
+solving for $t$ gives a transcendental equation, with no formula for the
+finish time. Here are the closed forms as code:
+
+```{julia}
+a0 = 9.0                 # m/s^2, Car B: initial acceleration
+vmax = 90.0              # m/s, Car B: top speed
+vB_exact(t) = vmax * (1 - exp(-a0 * t / vmax))
+xB_exact(t) = vmax * t - vmax^2 / a0 * (1 - exp(-a0 * t / vmax))
+```
+
+Car C is harder still. Its acceleration is
+
+$$
+a = \min\!\left(\mu g,\ \frac{P}{m v}\right),
+$$
+
+a piecewise function of speed that switches from one expression to the other.
+It has no simple closed form, and this is where computation starts to matter.
+
+## The computational model
+
+### Time as a list of instants
+
+We cannot know $x(t)$ at every instant, because there are infinitely many. So
+we pick a list of instants, spaced by a **time step** `dt`, and keep track of
+the car only at those instants.
+
+```{julia}
+dt = 0.5                 # s, the time step
+t = 0:dt:3
+```
+
+The value of `dt` is a choice, and it will be a central character of this
+chapter. It is always a named parameter, never a number buried in a formula.
+
+### One step at a time
+
+Suppose we know the position $x$ and velocity $v$ right now. After a short
+time `dt`, the position changes by about $v\,dt$, and the velocity changes by
+about $a\,dt$. In each case we take the current slope and extend it forward
+for one step. This is the **Euler method**.
+
+Let's do Car A by hand with `dt = 1` s, starting from rest. At each step we
+use the old $v$ to update $x$, and the acceleration to update $v$:
+
+| $t$ (s) | $x$ (m) | $v$ (m/s) |
+|:-------:|:-------:|:---------:|
+| 0       | 0       | 0         |
+| 1       | 0       | 6         |
+| 2       | 6       | 12        |
+| 3       | 18      | 18        |
+
+The code does the same arithmetic:
+
+```{julia}
+dt = 1.0
+x0, v0 = 0.0, 0.0
+x1 = x0 + v0 * dt;  v1 = v0 + a_A * dt
+x2 = x1 + v1 * dt;  v2 = v1 + a_A * dt
+x3 = x2 + v2 * dt;  v3 = v2 + a_A * dt
+(x1, v1), (x2, v2), (x3, v3)
+```
+
+Look at the first row after the start. After 1 s the table says $x = 0$, but
+the exact answer is $\tfrac12 a t^2 = 3$ m. The method lags the true answer,
+because during the first step it used the velocity at the *start* of the step,
+which was zero. This is the first appearance of numerical error, and we will
+be coming back to it.
+
+### The same thing in a loop
+
+Writing out steps by hand does not scale. Instead we preallocate arrays to
+hold the whole history and fill them in with a loop:
+
+```{julia}
+dt = 0.5                 # s
+N = 40                   # number of steps
+t = zeros(N + 1)
+x = zeros(N + 1)
+v = zeros(N + 1)
+for i in 1:N
+    t[i+1] = t[i] + dt
+    x[i+1] = x[i] + v[i] * dt
+    v[i+1] = v[i] + a_A * dt
+end
+t[end], x[end], v[end]
+```
+
+Each line in the loop body is a piece of physics:
+
+- `t[i+1] = t[i] + dt` says the next instant is one time step later.
+- `x[i+1] = x[i] + v[i] * dt` says the new position is the old position plus
+  velocity times time step.
+- `v[i+1] = v[i] + a_A * dt` says the new velocity is the old velocity plus
+  acceleration times time step.
+
+Julia arrays start at index 1, so `t[1]`, `x[1]` and `v[1]` hold the initial
+values (all zero), and step `i` writes into index `i+1`. That is why the
+arrays have `N + 1` entries for `N` steps. After 40 steps of 0.5 s we are at
+$t = 20$ s.
+
+### Wrapping it in a function
+
+Now we want three cars. Copying the loop three times invites bugs. The only
+thing that differs from car to car is the acceleration, so we pass it in as a
+function of the current speed.
+
+The function below has two kinds of arguments. The first, `accel`, is
+required. The ones after the semicolon are *keyword arguments*, which we name
+when we call the function and which have default values. One of them,
+`t_launch`, is a launch delay: the car accelerates only after this time. We
+will use it in the exploration section.
+
+```{julia}
+function race(accel; dt = 0.01, tmax = 30.0, t_launch = 0.0)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    v = zeros(N + 1)
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        x[i+1] = x[i] + v[i] * dt
+        a = t[i] >= t_launch ? accel(v[i]) : 0.0
+        v[i+1] = v[i] + a * dt
+    end
+    return t, x, v
+end
+
+function finish_time(t, x, L)
+    i = findfirst(x .>= L)
+    i === nothing && error("the car did not finish within the simulated time")
+    return t[i]
+end
+```
+
+Two pieces of syntax are new. The form `a = cond ? p : q` sets `a` to `p` if
+`cond` is true and to `q` otherwise. And in `finish_time`, the comparison
+`x .>= L` is broadcast over the array, giving an array of true and false
+values, one per instant, and `findfirst` returns the first index where the
+value is true. That is the first instant at which the car is at or past the
+line. If no such index exists, we stop with an error instead of returning a
+wrong answer.
+
+### The three cars
+
+Car C needs a few more parameters. We define the three acceleration functions
+together:
+
+```{julia}
+μ = 0.9                  # tire friction coefficient
+g = 9.81                 # m/s^2
+P = 250e3                # W, engine power
+m = 1500.0               # kg, car mass
+
+accel_A(v) = a_A
+accel_B(v) = a0 * (1 - v / vmax)
+accel_C(v) = min(μ * g, P / (m * v))
+```
+
+Here is the physics of Car C. At low speed the tires limit the force to at
+most $\mu m g$, so the acceleration is at most $\mu g$. At higher speed the
+engine limits it. Power is $P = F v$, so the largest force the engine can
+supply is $P/v$, and the acceleration is at most $P/(m v)$. At every moment
+the car can do only the smaller of the two, and `min` picks it. The crossover
+is the speed where the two are equal, $v = P/(\mu m g)$.
+
+At $v = 0$ the second term is `Inf`, because Julia lets us divide by zero in
+floating point, and `min` correctly picks the grip limit.
+
+### Racing
+
+Now we run all three, using a small time step, and print when each crosses the
+line.
+
+```{julia}
+tA, xA, vA = race(accel_A; dt = 0.01)
+tB, xB, vB = race(accel_B; dt = 0.01)
+tC, xC, vC = race(accel_C; dt = 0.01)
+
+println("Car A finishes at ", round(finish_time(tA, xA, L); digits = 3), " s")
+println("Car B finishes at ", round(finish_time(tB, xB, L); digits = 3), " s")
+println("Car C finishes at ", round(finish_time(tC, xC, L); digits = 3), " s")
+```
+
+Car B appears to win. But look at the margin between B and C. It is about
+0.04 s, which is only four time steps. That should make us a little nervous.
+
+Figure @fig-race shows the race.
+
+```{julia}
+#| label: fig-race
+#| fig-cap: "Position (top) and speed (bottom) against time for the three cars, computed with the Euler method at dt = 0.01 s. The dashed line marks the quarter-mile finish."
+#| fig-alt: "Two stacked line plots. The top plot shows position against time for Cars A, B and C rising from zero, with a dashed horizontal line at 402 meters; Car B crosses it first, closely followed by Car C, then Car A. The bottom plot shows speed against time: Car A climbs linearly to the highest speed, while Cars B and C level off at lower speeds."
+fig = Figure(size = (640, 560))
+ax1 = Axis(fig[1, 1]; ylabel = "x (m)")
+lines!(ax1, tA, xA; label = "Car A")
+lines!(ax1, tB, xB; label = "Car B")
+lines!(ax1, tC, xC; label = "Car C")
+hlines!(ax1, [L]; color = :gray, linestyle = :dash)
+xlims!(ax1, 0, 13)
+ylims!(ax1, 0, 500)
+axislegend(ax1; position = :lt)
+
+ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "v (m/s)")
+lines!(ax2, tA, vA)
+lines!(ax2, tB, vB)
+lines!(ax2, tC, vC)
+xlims!(ax2, 0, 13)
+fig
+```
+
+Car A has the highest *final* speed, and yet it loses. Winning is decided not
+by how fast a car is going at the end, but by how its speed accumulates over
+time. Cars B and C build up speed early, and that head start in the speed
+graph is what the position graph rewards.
+
+### Seeing the Euler step
+
+What does the method actually do? To see it clearly, we use a coarse step of
+1 s on Car B and plot the speed along with the exact curve.
+
+```{julia}
+#| label: fig-euler
+#| fig-cap: "Car B's speed over the first 6 s. The smooth curve is the exact solution; the orange points and segments are the Euler method with dt = 1 s."
+#| fig-alt: "A line plot of speed against time. A smooth blue curve rises and bends over toward a top speed. Orange dots at one-second intervals are joined by straight segments that lie slightly above the smooth curve and drift further from it as time goes on."
+dt = 1.0
+t, x, v = race(accel_B; dt = dt, tmax = 6.0)
+t_curve = 0:0.01:6
+
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "v (m/s)")
+lines!(ax, t_curve, vB_exact.(t_curve); label = "exact")
+for i in 1:length(t)-1
+    lines!(ax, [t[i], t[i+1]], [v[i], v[i+1]]; color = :darkorange)
+end
+scatter!(ax, t, v; color = :darkorange, label = "Euler, dt = 1 s")
+axislegend(ax; position = :rb)
+fig
+```
+
+The method is a staircase of straight segments, each one a tangent line
+following the true curve. Each segment starts with the correct slope for where
+the car *is*, but the slope keeps changing while the segment runs straight on.
+So every step drifts a little off the true curve, and the drift accumulates.
+Shrinking `dt` shrinks the drift.
+
+How big is the drift, and does it matter for a 0.04 s margin?

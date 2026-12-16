@@ -14,6 +14,7 @@ book:
   repo-actions: [edit, issue]
   chapters:
     - index.qmd
+    - chapters/01-kinematics.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd
