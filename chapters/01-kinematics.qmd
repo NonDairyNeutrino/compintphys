@@ -494,3 +494,216 @@ nothing to do with
 how well Euler follows the physics. We could remove most of it by interpolating
 between the two instants that straddle the line, and we will do that in
 Chapter 2.
+
+## Exploration
+
+The last section ended with a worry. Cars B and C finish only 0.04 s apart,
+and the step we used so far, `dt = 0.01` s, is a quarter of that. Can the code
+actually tell the two cars apart, and how small must `dt` be before it can?
+
+### When does the race resolve?
+
+We run B and C at five different time steps, from very coarse to very fine,
+and print how far ahead B finishes each time.
+
+```{julia}
+for dt in [0.5, 0.1, 0.05, 0.01, 0.001]
+    tB, xB, vB = race(accel_B; dt = dt)
+    tC, xC, vC = race(accel_C; dt = dt)
+    fB = finish_time(tB, xB, L)
+    fC = finish_time(tC, xC, L)
+    println("dt = ", dt, " s:  B = ", round(fB; digits = 3), " s,  C = ",
+            round(fC; digits = 3), " s,  B ahead by ", round(fC - fB; digits = 3), " s")
+end
+```
+
+At `dt = 0.5` s and `dt = 0.1` s the two cars finish at the same instant:
+the code reports a tie. That is not a statement about the cars. Each car's true
+finish falls somewhere inside the same time step, and `finish_time` can only
+report the end of that step. At `dt = 0.05` s the code does see a gap, but it
+reports 0.05 s, which is one whole step and not a real measurement. By
+`dt = 0.01` s the gap is 0.04 s, and at `dt = 0.001` s it settles at 0.042 s.
+
+So the time step has to be fine enough to resolve the physical difference we
+care about. A step longer than the margin cannot show the margin, however
+carefully everything else is done. From now on, the habit to adopt is simple:
+**before believing a numerical result, repeat it at a smaller `dt`.** If the
+answer holds, we can start to trust it. If it moves, we were not done.
+
+### How late can the launch be?
+
+Suppose Car B's driver reacts slowly. We have a keyword argument for just this
+purpose: `t_launch`, the time before which the car does not accelerate. How
+late can B launch and still win? We run Car C once at `dt = 0.001` s, then
+delay Car B by several amounts.
+
+```{julia}
+tC, xC, vC = race(accel_C; dt = 0.001)
+fC = finish_time(tC, xC, L)
+for t_launch in [0.0, 0.02, 0.04, 0.06]
+    tB, xB, vB = race(accel_B; dt = 0.001, t_launch = t_launch)
+    fB = finish_time(tB, xB, L)
+    winner = fB < fC ? "B" : "C"
+    println("B launches ", t_launch, " s late: B = ", round(fB; digits = 3),
+            " s, C = ", round(fC; digits = 3), " s, winner: ", winner)
+end
+```
+
+B still wins with a delay of 0.04 s, though only barely (11.252 s against
+11.254 s), and loses at 0.06 s. The race is decided by a launch delay of about
+0.04 s, less than half the time it takes a person to blink (roughly 0.1 s).
+
+Figure @fig-photo-finish shows the gap in position between the two cars around
+the finish, computed at three time steps. The window runs from 10.8 s to
+11.6 s, and the gap is the distance by which B is ahead of C.
+
+```{julia}
+#| label: fig-photo-finish
+#| fig-cap: "Distance by which Car B is ahead of Car C between t = 10.8 s and t = 11.6 s, computed at three time steps. The dashed gray line marks zero, where the cars would be level."
+#| fig-alt: "Three lines of the gap in position between Car B and Car C against time, for time steps of 0.1, 0.01 and 0.001 seconds, with a dashed gray horizontal line at zero. All three lines stay above zero and climb from about 1.4 to 1.7 meters at 10.8 seconds to about 3.4 meters at 11.6 seconds. The lines for 0.01 and 0.001 seconds nearly coincide; the 0.1 second line is about 0.2 meters higher at the start and slightly lower at the end."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x_B - x_C (m)")
+for dt in [0.1, 0.01, 0.001]
+    tB, xB, vB = race(accel_B; dt = dt)
+    tC, xC, vC = race(accel_C; dt = dt)
+    window = findall((tB .>= 10.8) .& (tB .<= 11.6))
+    lines!(ax, tB[window], xB[window] .- xC[window]; label = "dt = $dt s")
+end
+hlines!(ax, [0]; color = :gray, linestyle = :dash)
+axislegend(ax; position = :rt)
+fig
+```
+
+B is ahead by roughly 1.4 m to 3.5 m throughout this window. A 0.04 s margin
+looks large in meters because both cars are moving at nearly 60 m/s, so 0.04 s
+is more than 2 m of track. The `dt = 0.1` s curve is visibly off, by about
+0.2 m at the start of the window, and the `dt = 0.01` s curve is already close to the
+`dt = 0.001` s curve, which we take as the reference.
+
+### What only the code can do
+
+So far the loop has told us things we could have worked out on paper, with
+effort. Here is a question that is easy for the loop. At what moment does
+Car C stop being limited by its tires and start being limited by its engine?
+That happens where the two terms in `min` are equal, which is at the speed
+$v = P/(m \mu g)$. We compute that speed, then ask the simulation when the car
+first reaches it.
+
+```{julia}
+v_switch = P / (m * μ * g)
+tC, xC, vC = race(accel_C; dt = 0.001)
+k = findfirst(vC .>= v_switch)
+println("Car C switches from grip-limited to power-limited at t = ",
+        round(tC[k]; digits = 2), " s, v = ", round(vC[k]; digits = 1), " m/s")
+```
+
+Car C changes regime at 2.14 s, when it is going 18.9 m/s. Notice what this
+took: no new mathematics, only the loop we already had and one `findfirst`. A
+car whose acceleration switches from one rule to another is awkward to handle
+with a single formula. The loop does not care, because it only ever asks what
+the acceleration is right now.
+
+::: {#nte-euler .callout-note title="Computational idea: the Euler method and the time step"}
+The Euler method advances a quantity by its current rate of change times the
+time step `dt`: new position equals old position plus velocity times `dt`, and
+likewise for velocity. It treats the rate as constant across each step, which
+is only approximately true, and the resulting error per unit time is
+proportional to `dt`. Halving `dt` halves the error and doubles the cost. The
+step must also be fine enough to resolve the physical difference we care
+about. So before trusting any result, repeat it at a smaller `dt` and see
+whether it holds.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. If `dt` doubles, predict how Car B's error in $x(5\ \text{s})$ changes. Then
+   check with the convergence code from "Checking the result", comparing the
+   errors at two steps that differ by a factor of two.
+2. Which car has the highest speed at $t = 5$ s? Predict from the speed plot
+   in Figure @fig-race, then compute it.
+3. Does Car C ever switch from grip-limited to power-limited, and when? Predict
+   the speed of the switch from $v = P/(m \mu g)$, then compute the time with
+   the simulation.
+
+### Modify the code
+
+1. Add a Car D with quadratic drag, $a = a_0 - c v^2$, using $a_0 = 9$ m/s²
+   and $c = 0.0011$ m⁻¹. Find its finish time at `dt = 0.001` s and compare it
+   with Car B.
+2. Run `race` with a time step so large (`dt = 2.0`) that the result is
+   meaningless. What is the first symptom? (Hint: look at the finish times.)
+3. Change the track length to an eighth of a mile. Does the order of finish
+   change? Compare with the quarter-mile order at the same `dt`.
+
+### Build from scratch
+
+1. Write a function `championship(accels; dt)` that takes a list of
+   acceleration functions, runs the race for each, and returns the finish
+   times and the order of finish. (Hint: `sortperm`.) Use it to run all four
+   cars, A to D.
+
+### Reflection
+
+What did the numerical race tell you that the algebra of Car A alone did not?
+Answer in a short paragraph.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** The method is first order, so doubling `dt` should roughly
+double the error. Running the convergence code at `dt = 0.1` s and `0.2` s
+gives errors of 1.372 m and 2.759 m, a ratio of 2.01.
+
+**Predict 2.** Car C, at about 36.2 m/s, then Car B at 35.4 m/s, then Car A at
+30.0 m/s. (These are the values of `v[end]` from `race(...; dt = 0.001, tmax = 5.0)`.)
+In the speed plot of Figure @fig-race, A's line is still below the other two
+at 5 s. C is ahead of B because its acceleration stays near
+$\mu g \approx 8.8$ m/s² until 18.9 m/s, while B's fades from the start.
+
+**Predict 3.** Yes. The switch speed is $P/(m\mu g) = 18.9$ m/s, and since the
+acceleration is $\mu g = 8.83$ m/s² until then, we expect about
+$18.9/8.83 \approx 2.14$ s, which is what the simulation gives (2.14 s, 18.9 m/s).
+
+**Modify 1.** Car D finishes in about 10.167 s at `dt = 0.001` s, which is more
+than a second ahead of Car B (11.212 s). Its top speed is almost the same as
+B's, but at middling speeds it keeps accelerating harder, so it builds
+speed faster.
+
+```julia
+c = 0.0011
+accel_D(v) = a0 - c * v^2
+tD, xD, vD = race(accel_D; dt = 0.001)
+finish_time(tD, xD, L)
+```
+
+**Modify 2.** With `dt = 2.0`, Car A finishes at 14.0 s (the exact answer is
+11.58 s) and Cars B and C both finish at exactly 12.0 s, a tie. The first symptom
+is that the finish times come out as whole multiples of the step and cars that
+are really 0.04 s apart become indistinguishable. Each car's position is also
+still 0 after the first step, since the car starts from rest.
+
+**Modify 3.** Yes. Passing `L / 2` to `finish_time` and running at `dt = 0.001`
+gives 6.936 s for D, 7.413 s for C, 7.523 s for B and 8.190 s for A. Over the
+quarter mile B beats C, but over the eighth mile C beats B, because B's
+acceleration fades from the first instant, while C holds about 8.8 m/s² until
+it reaches 18.9 m/s. C is ahead early, and B needs the longer run to overtake it.
+
+**Build 1.**
+
+```julia
+function championship(accels; dt = 0.001)
+    times = zeros(length(accels))
+    for (k, accel) in enumerate(accels)
+        t, x, v = race(accel; dt = dt)
+        times[k] = finish_time(t, x, L)
+    end
+    return times, sortperm(times)
+end
+```
+
+Calling `championship([accel_A, accel_B, accel_C, accel_D])` returns finish
+times of about 11.582, 11.212, 11.254 and 10.167 s, and the order `[4, 2, 3, 1]`:
+D first, then B, C and A.
+
+:::

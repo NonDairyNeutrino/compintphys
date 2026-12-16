@@ -3,4 +3,6 @@
 Each chapter introduces one named computational idea. This index lists them
 in the order they appear, with a link to the box where each is explained.
 
+1. **The Euler method and the time step** (Chapter 1): @nte-euler.
+
 <!-- ideas -->
