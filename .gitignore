@@ -33,3 +33,7 @@ notebooks/
 **/*.quarto_ipynb
 
 /.quarto/
+
+# Python
+__pycache__/
+*.pyc
