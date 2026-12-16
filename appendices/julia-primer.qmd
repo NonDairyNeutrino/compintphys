@@ -1,1 +1,136 @@
 # Julia Primer {#sec-julia-primer}
+
+```{julia}
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+This appendix covers the parts of Julia this book uses. It assumes you
+have seen variables and loops in another language.
+
+## Variables and types
+
+```{julia}
+x = 3.0        # a Float64
+n = 4          # an Int64
+typeof(x), typeof(n)
+```
+
+Julia is dynamically typed, but every value has a concrete type. Mixing
+types promotes to the more general one:
+
+```{julia}
+n * x
+```
+
+Unicode names are allowed and encouraged for physics: type `\omega` then
+Tab to get `ω`, and `\Delta` then Tab to get `Δ`.
+
+```{julia}
+ω = 2π * 0.5
+Δt = 0.01
+```
+
+## Functions
+
+Short functions use the math-like form; longer ones use `function … end`.
+
+```{julia}
+drag_acceleration(v, k) = -k * v
+
+function kinetic_energy(m, v)
+    return 0.5 * m * v^2
+end
+
+drag_acceleration(10.0, 0.1), kinetic_energy(2.0, 3.0)
+```
+
+## Loops
+
+```{julia}
+total = 0.0
+for i in 1:5
+    global total += i^2
+end
+total
+```
+
+(`global` is only needed at the top level of a script. Inside a function it
+is not.) Ranges are cheap: `0:0.1:1` stores only start, step and stop.
+
+## Arrays
+
+Indexing starts at 1 and ends at `end`.
+
+```{julia}
+v = zeros(5)          # five zeros
+v[1] = 2.0
+v[end] = 7.0
+push!(v, 9.0)         # grow in place; names ending in ! mutate their argument
+v
+```
+
+The book's time-stepping code usually preallocates arrays and fills them in a
+loop:
+
+```{julia}
+Δt = 0.1
+N = 5
+t = zeros(N + 1)
+for i in 1:N
+    t[i+1] = t[i] + Δt
+end
+t
+```
+
+## Broadcasting
+
+A dot applies a function to every element:
+
+```{julia}
+tt = 0:0.5:2
+sin.(tt)
+```
+
+`@.` puts a dot on every operation in an expression:
+
+```{julia}
+@. 0.5 * 9.8 * tt^2
+```
+
+## Multiple dispatch, briefly
+
+One function name can have several methods chosen by argument types. You will
+see this when the same `energy` function handles a number and a vector:
+
+```{julia}
+energy(v::Real) = 0.5 * v^2
+energy(v::AbstractVector) = 0.5 * sum(v .^ 2)
+
+energy(3.0), energy([3.0, 4.0])
+```
+
+You rarely need to write your own dispatch, but knowing it exists explains
+Julia's error messages (`MethodError: no method matching …`).
+
+## Plotting
+
+The book uses CairoMakie. Load it, then call `set_physics_theme!()` once at
+the top of a chapter for consistent styling.
+
+```{julia}
+t = 0:0.05:2
+fig = Figure()
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (m)")
+lines!(ax, t, @. 0.5 * 9.8 * t^2; label = "free fall")
+scatter!(ax, t[1:10:end], @. 0.5 * 9.8 * t[1:10:end]^2; label = "samples")
+axislegend(ax; position = :lt)
+fig
+```
+
+## Where to go next
+
+The official [Julia documentation](https://docs.julialang.org) and the
+[Makie documentation](https://docs.makie.org) cover everything here in
+more depth.
