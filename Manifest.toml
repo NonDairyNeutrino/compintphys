@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "a51759a2edb2bf2f62c88f5b2d08fe323af232e9"
+project_hash = "a78d92f85be4b187e1fa12cac4f6d7e47ab40d3e"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -1263,7 +1263,7 @@ uuid = "995b91a9-d308-5afd-9ec6-746e21dbc043"
 version = "1.5.1"
 
 [[deps.Plumbing]]
-deps = ["CairoMakie"]
+deps = ["Base64", "CairoMakie"]
 path = "."
 uuid = "386ab6b3-e73b-4459-ba9f-8725955ce379"
 version = "0.1.0"

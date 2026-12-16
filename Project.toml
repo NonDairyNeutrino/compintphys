@@ -3,6 +3,7 @@ uuid = "386ab6b3-e73b-4459-ba9f-8725955ce379"
 version = "0.1.0"
 
 [deps]
+Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 
 [compat]

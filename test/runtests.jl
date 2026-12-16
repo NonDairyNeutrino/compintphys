@@ -25,6 +25,14 @@ using Plumbing
         set_theme!()  # restore defaults
     end
 
+    @testset "video_html embeds the file" begin
+        path = joinpath(mktempdir(), "t.mp4")
+        write(path, UInt8[1, 2, 3])
+        h = video_html(path; alt = "a \"b\"")
+        @test occursin("data:video/mp4;base64,AQID", h.content)
+        @test occursin("aria-label=\"a &quot;b&quot;\"", h.content)
+    end
+
     @testset "no numerics in Plumbing" begin
         src = read(joinpath(pkgdir(Plumbing), "src", "Plumbing.jl"), String)
         @test !occursin(r"euler|rk4|verlet|integrat"i, src)
