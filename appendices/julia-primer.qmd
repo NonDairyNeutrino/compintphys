@@ -166,12 +166,16 @@ label = speed > 5 ? "above 5" : "at most 5"
 regime, label
 ```
 
-`&&` and `||` combine conditions and stop as soon as the answer is known, so
-the second test below is never evaluated:
+`&&` and `||` combine conditions and stop as soon as the answer is known: in
+`a && b`, `b` only runs if `a` is true. Below, the first `println` is skipped
+and the second runs. The last line would raise a `DomainError` if `sqrt(-1.0)`
+were evaluated, but it is not, so the result is just `false`:
 
 ```{julia}
-d = 0.0
-d != 0 && 1 / d > 2, d == 0 || 1 / d > 2
+x = 0.0
+x != 0 && println("this line never runs")
+x == 0 && println("this line runs")
+x != 0 && sqrt(-1.0) > 0
 ```
 
 To stop on bad input, call `error`; `@assert` does the same for a condition
@@ -220,14 +224,17 @@ maximum(vals), argmax(vals)
 
 Scientific notation is a literal: `1e-4` and `250e3` are floats. Dividing a
 float by zero gives `Inf` rather than an error, and undefined results give
-`NaN`:
+`NaN`. (`/` always returns a float, even for integer inputs such as `1 / 0`.)
+
+For example:
 
 ```{julia}
 1e-4, 250e3, 1 / 0, -1 / 0, 0 / 0
 ```
 
 Common functions are built in; `round(Int, x)` rounds and converts to an
-integer, and `floor` rounds down:
+integer, and `floor` rounds down but returns a float (`2.0`, not `2`), so use
+`round(Int, x)` when you need an integer:
 
 ```{julia}
 round(Int, 2.7), floor(2.7), sqrt(16.0), exp(1.0), log(exp(2.0)), abs(-3), min(2, 5), max(2, 5), π

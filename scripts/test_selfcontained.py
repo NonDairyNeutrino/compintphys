@@ -112,6 +112,34 @@ class TestSelfContained(unittest.TestCase):
         setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
         self.assertEqual(detect_packages(nb_with(setup)), ["CairoMakie"])
 
+    def test_semicolon_separated_statements(self):
+        nb = nb_with(code_cell("using A; using B", "import C;  import D.E; x = 1"))
+        self.assertEqual(detect_packages(nb), ["A", "B", "C", "D"])
+
+    def test_no_garbage_names(self):
+        nb = nb_with(code_cell("using A;", "using B;;", 'using "x"', "using $(y)"))
+        self.assertEqual(detect_packages(nb), ["A", "B"])
+
+    def test_multiline_trailing_comma(self):
+        nb = nb_with(code_cell("using A,", "   B,  # note", "", "   C", "x = 1"))
+        self.assertEqual(detect_packages(nb), ["A", "B", "C"])
+
+    def test_as_forms(self):
+        nb = nb_with(code_cell("using A as B", "import C.D as E", "using F, G as H", "using I: j as k"))
+        self.assertEqual(detect_packages(nb), ["A", "C", "F", "G", "I"])
+
+    def test_string_literal_mentioning_using_ignored(self):
+        nb = nb_with(code_cell('println("we are using Foo")', 'x = "import Bar"', 's = "a"; println("using Baz")'))
+        self.assertEqual(detect_packages(nb), [])
+
+    def test_markdown_cell_ignored(self):
+        md = {"cell_type": "markdown", "metadata": {}, "source": ["using Foo\n"]}
+        self.assertEqual(detect_packages(nb_with(md, code_cell("using Bar"))), ["Bar"])
+
+    def test_new_stdlibs_not_third_party(self):
+        nb = nb_with(code_cell("using SharedArrays, Libdl, Tar, ArgTools, StyledStrings"))
+        self.assertEqual(detect_packages(nb), [])
+
     def test_sorted_cairomakie_first(self):
         nb = nb_with(code_cell("using Zeta, Alpha", "using FFTW"))
         self.assertEqual(detect_packages(nb), ["Alpha", "FFTW", "Zeta"])

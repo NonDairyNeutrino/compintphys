@@ -20,28 +20,51 @@ _STDLIB = frozenset("""
 LinearAlgebra Statistics Random Printf Dates Test Base64 Markdown SparseArrays
 Distributed Serialization DelimitedFiles FileWatching InteractiveUtils Logging
 REPL Sockets UUIDs Unicode Mmap SHA TOML LibGit2 Pkg Downloads Profile Future
-Artifacts LazyArtifacts SuiteSparse NetworkOptions LibCURL MbedTLS_jll CRC32c
+Artifacts LazyArtifacts SuiteSparse NetworkOptions LibCURL MbedTLS_jll CRC32c SharedArrays Libdl Tar ArgTools StyledStrings
 """.split())
 _NOT_THIRD_PARTY = _STDLIB | {"Plumbing", "Base", "Core", "Main"}
-_IMPORT_LINE = re.compile(r"^\s*(?:using|import)\s+([^#\n]*)")
-_ROOT = re.compile(r"^[A-Za-z_][\w!]*")
+_STATEMENT = re.compile(r"^\s*(?:using|import)\s+(.*)$")
+_ROOT = re.compile(r"[A-Za-z_][\w!]*")
+_STARTS_IMPORT = re.compile(r"^\s*(?:using|import)\s")
+
+
+def _logical_lines(source):
+    """Code lines with comments removed; an import line ending in `,` is joined
+    with the next non-blank line."""
+    out, pending = [], None
+    for raw in source:
+        line = raw.split("#", 1)[0].rstrip()
+        if pending is not None:
+            if not line.strip():
+                continue
+            line = pending + " " + line.strip()
+            pending = None
+        if _STARTS_IMPORT.match(line) and line.endswith(","):
+            pending = line
+        else:
+            out.append(line)
+    if pending is not None:
+        out.append(pending)
+    return out
 
 
 def detect_packages(nb):
-    """Third-party packages used by `using`/`import` lines in code cells (sorted)."""
+    """Third-party packages used by `using`/`import` statements in code cells (sorted)."""
     found = set()
     for cell in nb["cells"]:
         if cell.get("cell_type") != "code":
             continue
-        for line in cell["source"]:
-            m = _IMPORT_LINE.match(line)
-            if not m:
-                continue
-            modules = m.group(1).split(":", 1)[0]
-            for item in modules.split(","):
-                root = (item.strip().split(".")[0].split() or [""])[0]
-                if _ROOT.match(root) and root not in _NOT_THIRD_PARTY:
-                    found.add(root)
+        for line in _logical_lines(cell["source"]):
+            for stmt in line.split(";"):
+                m = _STATEMENT.match(stmt)
+                if not m:
+                    continue
+                modules = m.group(1).split(":", 1)[0]
+                for item in modules.split(","):
+                    tokens = item.split()
+                    root = tokens[0].split(".")[0] if tokens else ""
+                    if _ROOT.fullmatch(root) and root not in _NOT_THIRD_PARTY:
+                        found.add(root)
     return sorted(found)
 
 
