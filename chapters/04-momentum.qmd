@@ -20,16 +20,15 @@ Two carts sit on a low-friction track. Cart 1 (0.50 kg) rolls at 0.90 m/s
 toward cart 2 (1.00 kg), which is at rest. Each cart carries a spring bumper.
 They collide.
 
-The textbook answers "what happens afterwards" with conservation laws, and it
-never says what happens *during* the collision. We would like to know. How hard
-do the carts push on each other, and for how long? What does that push do to
+The textbook answers "what happens afterwards" with conservation laws, and
+never says what happens *during* the collision. How hard do the carts push on
+each other, and for how long? What does that push do to
 each cart's momentum? What changes if the bumper is stiffer, or if the
 collision loses energy?
 
 We will simulate the interaction itself, instant by instant. Along the way we
-meet a second numerical idea: adding up samples to approximate an integral,
-and asking how fast the sum approaches the true value as the samples get
-closer together.
+meet a second numerical idea: adding up samples to approximate an integral, and
+asking how fast the sum approaches the true value as the samples get closer.
 
 ## The pen-and-paper model
 
@@ -95,15 +94,14 @@ v1_pred = ((m1 - m2) * v1_0 + 2 * m2 * v2_0) / M    # m/s, elastic collision, fr
 v2_pred = ((m2 - m1) * v2_0 + 2 * m1 * v1_0) / M    # m/s
 println("total momentum before: ", p_before, " kg m/s, centre-of-mass velocity: ", v_cm_paper, " m/s")
 println("elastic prediction: v1 = ", round(v1_pred; digits = 4), " m/s, v2 = ", round(v2_pred; digits = 4), " m/s")
-println("contact lasts ", round(1000 * π / ω; digits = 2), " ms, peak force ", round(μ * v_rel * ω; digits = 2),
+println("contact frequency ω = ", round(ω; digits = 1), " rad/s; contact lasts ", round(1000 * π / ω; digits = 2), " ms, peak force ", round(μ * v_rel * ω; digits = 2),
         " N, deepest squeeze ", round(1000 * v_rel / ω; digits = 1), " mm (of d0 = ", 1000 * d0, " mm)")
 println("impulse on cart 2: loading half ", μ * v_rel, " N s, whole collision ", 2 * μ * v_rel, " N s")
 ```
 
-The squeeze is small next to $d_0$, so it is fair to treat the carts as rigid
-bodies joined by a thin spring. The contact is also short next to the
-time the carts take to reach each other, but long enough that a small time
-step resolves it.
+The squeeze is small next to $d_0$, so the carts are fair to treat as rigid
+bodies joined by a thin spring, and the contact is long enough for a small time
+step to resolve.
 
 ## The computational model
 
@@ -120,11 +118,10 @@ physics, line by line:
 - The positions update with the old velocities, as in chapter 1.
 
 Two bits of Julia are new. Every argument of `collide` comes after the
-semicolon, so it is a keyword argument, and the ones without a default value
-must be given. When we call it, a bare name such as `m1` is shorthand for
-`m1 = m1`, which saves repeating ourselves. Also, the loop runs over `1:N`, so
-the last entry of `F` is never filled in. It stays 0, which is right because
-by then the carts are far apart.
+semicolon, so it is a keyword argument, and a bare name such as `m1` in the
+call is shorthand for `m1 = m1`. Also, the loop runs over `1:N`, so the last
+entry of `F` is never filled in. It stays 0, which is right because by then the
+carts are far apart.
 
 ```{julia}
 function collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax)
@@ -151,9 +148,8 @@ function collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax)
 end
 ```
 
-Now we run it. The step is `dt = 1e-5` s, small enough to give the roughly
-40 ms contact thousands of steps. We find when the carts are touching as the
-instants where the force is positive.
+Now we run it. The step is `dt = 1e-5` s, small enough to give the roughly 40 ms
+contact thousands of steps. The carts touch while the force is positive.
 
 ```{julia}
 dt = 1e-5        # s, the time step
@@ -167,10 +163,11 @@ println("after the collision: v1 = ", round(v1[end]; digits = 4), " m/s, v2 = ",
 ```
 
 We compare these numbers with the paper values in the next section. First we
-look at the collision itself, in Figure @fig-collision, which uses
-three new plotting pieces. `band!(ax, x, lower, upper)` fills the region between
-two curves, here between zero and the force. `xlims!` is as before, and
-`position = :rc` in `axislegend` puts the legend at the right edge, halfway up.
+look at the collision itself, in Figure @fig-collision. `band!(ax, x, lower,
+upper)` fills the region between two curves, here between zero and the force,
+with the colour `(:gray, 0.3)` (gray at 30 percent opacity). `xlims!` is as
+before, and `position = :rc` in `axislegend` puts the legend at the right edge,
+halfway up.
 
 ```{julia}
 #| label: fig-collision
@@ -193,8 +190,8 @@ fig
 ```
 
 The total momentum is a flat line while the carts trade it, and the push is a
-smooth hump, not a spike. The shaded area under the hump is the impulse. That
-is a number we want, and all we have are samples of $F$ every `dt`.
+smooth hump, not a spike. The shaded area is the impulse, and all we have are
+samples of $F$ every `dt`.
 
 ### Impulse by adding up samples
 
@@ -211,7 +208,7 @@ spacing `h`, so `n = length(f) - 1` intervals.
   are $1, 4, 2, 4, \dots, 4, 1$ times $h/3$, so it needs an even number of
   intervals.
 
-Three bits of Julia go into the code. A slice with a step, `f[2:2:end-1]`, reads
+Two bits of Julia go into the code. A slice with a step, `f[2:2:end-1]`, reads
 "start at 2, step by 2, stop at the second to last": those are the samples that
 get weight 4. `f[3:2:end-2]` gets the weight-2 ones. The operator `||` is the
 mirror of the `&&` we met in chapter 1: `iseven(n) || error(...)` runs the
@@ -219,10 +216,10 @@ mirror of the `&&` we met in chapter 1: `iseven(n) || error(...)` runs the
 returning nonsense.
 
 Before we run them, notice what the left sum is. Adding the Euler velocity
-updates gives $m_2 (v_2^\text{end} - v_2^{(0)}) = \mathrm{dt}\,(F_1 + \dots + F_N)$, which
-is the left sum of $F$. So the left sum of the simulated force equals the
-change in momentum *by construction*, whatever the force law. That agreement will not
-tell us the left sum is any good.
+updates gives $m_2 (v_2^\text{end} - v_2^{(0)}) = \mathrm{dt}\,(F_1 + \dots + F_N)$,
+the left sum of $F$. So the left sum of the simulated force equals the change
+in momentum *by construction*, whatever the force law, and that agreement does
+not tell us the left sum is any good.
 
 ```{julia}
 left_sum(f, h) = h * sum(f[1:end-1])
@@ -261,20 +258,19 @@ println("momentum change: ", p_after - p_before, " kg m/s")
 @assert abs(p_after - p_before) < 1e-12
 ```
 
-The tolerance is far above rounding (about $10^{-16}$ per operation) and far
-below any physical effect. This check can catch a plausible slip, such as
-dividing cart 2's force by `m1`, or a missing minus sign. It cannot catch a
-wrong force law, because any equal-and-opposite force conserves momentum.
+This check can catch a plausible slip, such as dividing cart 2's force by `m1`
+or a missing minus sign. It cannot catch a wrong force law, because any
+equal-and-opposite force conserves momentum.
 
 ### Impulse and change in momentum
 
 Is the impulse the change in momentum? For the left sum and the trapezoid rule
 it must be, for reasons that are not about quadrature. The left sum is an
-identity of the loop, as we saw. The trapezoid rule is the left sum plus
+identity of the loop. The trapezoid rule is the left sum plus
 $h\,(F_\text{end} - F_1)/2$, and the force is zero at both ends of the record.
-Simpson's weights are different, and so it differs a little. What these checks
-do catch is a bookkeeping slip, such as using the wrong mass. They say nothing
-about how accurate any of the rules is. We also check that cart 1 gets the
+Simpson's weights differ, so it differs a little. These checks catch a
+bookkeeping slip, such as the wrong mass, and say nothing about how accurate
+any rule is. We also check that cart 1 gets the
 opposite impulse, and, with `cumsum` (a running sum, whose $j$th entry adds the
 first $j$ entries), that the running impulse matches the momentum change at
 every step and not just at the end.
@@ -297,15 +293,15 @@ println("largest gap between running impulse and m2 (v2 - v2_0) at any step: ", 
 
 The first two tolerances are summation rounding over 60000 terms. Simpson's is
 looser, since its weights really do give a different sum, and the printed
-difference is far inside it.
+difference is far inside it. So this assertion checks bookkeeping only. The
+slope assertion in the quadrature section is what tests Simpson's weights.
 
 ### The collision against the paper
 
 Here is a real test. The contact duration, the peak force and the elastic final
-velocities come from the paper solution and do not use our loop, and a wrong
-`k` or a wrong force law would change the first two. Energy comes in too. The
-elastic collision should leave the kinetic energy unchanged, but Euler adds a
-little each step.
+velocities come from the paper solution, and a wrong `k` or force law would
+change the first two. Energy comes in too: the elastic collision should leave
+the kinetic energy unchanged, but Euler adds a little each step.
 
 ```{julia}
 K_before = 0.5 * m1 * v1_0^2 + 0.5 * m2 * v2_0^2
@@ -324,14 +320,13 @@ println("peak spring energy, paper: ", round(0.5 * μ * v_rel^2; digits = 4), " 
 @assert abs(v1[end] - v1_pred) < 1e-3
 ```
 
-The duration is only known to a step or two (0.01 to 0.02 ms), so we allow
-0.2 ms. The peak force tolerance is 1 percent. Euler's energy error is first
-order in `dt`, and we will measure how it scales below, so we allow 0.5 percent,
-about three times what we see, and 1 mm/s in the final velocities.
+The tolerances are 0.2 ms on the duration (the step gives 0.01 to 0.02 ms), 1
+percent on the peak force, 1 mm/s on the velocities, and 0.5 percent on the
+energy, three times what we see: Euler's energy error is first order in `dt`.
 
 So the elastic collision conserves the simulated kinetic energy only to about
-0.2 percent, while momentum is exact to rounding. The last number printed, the
-paper's peak spring energy, comes back in the exploration.
+0.2 percent, while momentum is exact to rounding. (The paper's peak spring
+energy comes back in the exploration.)
 
 ### Quadrature order: a force we can integrate exactly
 
@@ -340,15 +335,14 @@ half of the contact, the paper force is $F(t) = \mu v_\text{rel}\omega\sin\omega
 for $0 \le t \le \pi/2\omega$, with exact integral $\mu v_\text{rel}$. We sample
 it at $n$ equal intervals, apply each rule, and halve the spacing again and
 again. If the error behaves like $C h^p$ then $p$ is the **order** of the rule,
-and the slope on a log-log plot as in chapter 1 gives it. On paper, the order
-follows from Taylor-expanding the integrand across an interval. We just
-measure it.
+and the slope on a log-log plot as in chapter 1 gives it. We just measure it.
 
-We write the function with the same one-line form chapter 1 used for exact
-solutions. The cell keeps the three rules together in a tuple, because
-functions are values we can store and pass around, as in chapter 3. The
-matrix `err` stores one row per rule and one column per number of intervals, so
-`err[r, j]` is a single entry and `err[:, 1]` a whole column.
+The cell keeps the three rules together in a tuple, because functions are
+values we can store and pass around, as in chapter 3. The matrix `err` stores one row per rule and one column per number of intervals, so
+`err[r, j]` is a single entry and `err[:, 1]` a whole column. In
+`F_load.((0:n) .* h)`, the range `0:n` times `h` is the sample times
+$0, h, 2h, \dots, nh$, and the dot after the function name calls `F_load` on
+each of them, just as `.*` multiplies each.
 
 ```{julia}
 F_load(t) = μ * v_rel * ω * sin(ω * t)     # N, force during loading, t from first touch
@@ -379,15 +373,12 @@ println("errors at n = 256: ", err[:, end])
 ```
 
 The orders come out as 1, 2 and 4, and the left panel of Figure
-@fig-quadrature shows three straight lines parallel to their reference
-slopes. The slopes use the first and last point only, so the tolerance 0.05
-leaves room for the small curvature of the lines. Simpson at 256 intervals is
-accurate to about $10^{-12}$ N s on this smooth force, about $4\times10^5$
-times smaller than the trapezoid error. That is what a higher order buys, but only for an
-integrand with no corners. (We chose the loading half and not the whole pulse
-for a reason. The whole half-sine is zero at both ends, and then the left sum and
-the trapezoid rule give the same number, so the first-order rule would stay
-hidden.)
+@fig-quadrature shows three straight lines parallel to their reference slopes.
+(The slopes use only the first and last point, hence the tolerance 0.05.)
+Simpson at 256 intervals is accurate to about $10^{-12}$ N s on this smooth
+force, about $4\times10^5$ times smaller than the trapezoid error. That is what
+a higher order buys, but only for an integrand with no corners. (On the whole
+half-sine the left sum and trapezoid agree, hiding the first-order rule.)
 
 ### Quadrature order: the force the simulation produced
 
@@ -398,17 +389,17 @@ every `s`th one. We compare each rule with the simulated momentum change.
 
 ```{julia}
 J_sim = m2 * (v2[end] - v2_0)
-strides = [1000, 500, 250, 125, 100, 50, 25]
-err_rec = zeros(3, length(strides))
-for (j, s) in enumerate(strides)
+steps = [1000, 500, 250, 125, 100, 50, 25]
+err_rec = zeros(3, length(steps))
+for (j, s) in enumerate(steps)
     h = s * dt
     Fs = F[1:s:end]
     for (r, rule) in enumerate(rules)
         err_rec[r, j] = abs(rule(Fs, h) - J_sim)
     end
 end
-h_rec = strides .* dt
-for j in eachindex(strides)
+h_rec = steps .* dt
+for j in 1:length(steps)
     println("h = ", h_rec[j] * 1000, " ms: left ", round(err_rec[1, j]; sigdigits = 3),
             ", trapezoid ", round(err_rec[2, j]; sigdigits = 3),
             ", Simpson ", round(err_rec[3, j]; sigdigits = 3))
@@ -417,20 +408,24 @@ end
 ```
 
 The errors fall, from about $10^{-2}$ to about $10^{-5}$ N s, but not in the
-tidy straight lines of the smooth case (right panel of Figure @fig-quadrature).
+tidy straight lines of the smooth case (right panel of Figure @fig-quadrature;
+the `title` keyword of `Axis` puts a heading over each panel).
 The left sum and the trapezoid rule give the same number, as they must,
 because the record starts and ends at zero force (that is the assertion).
 Simpson's rule is below them at some spacings and above at others, so it is not
 consistently better, and none of the three follows its smooth order. We do not
-fit a slope.
+fit a slope. The dashed line in the right panel, of slope 2, is only a reference
+for the eye.
 
 ```{julia}
 #| label: fig-quadrature
-#| fig-cap: "Error of three quadrature rules against the sample spacing h, on logarithmic axes. Left: a smooth force, the loading half of the contact, whose integral is known exactly; dashed gray lines of slope 1, 2 and 4 are drawn a factor of 3 above the data. Right: the simulated force sampled as a sensor would, compared with the momentum change; the left sum and the trapezoid coincide. The dashed line has slope 2."
-#| fig-alt: "Two log-log plots of impulse error against sample spacing h. In the left plot, titled smooth force, three marked lines run straight and parallel to dashed gray reference lines just above them. From top to bottom they are the left sum (blue), the trapezoid rule (orange) and Simpson's rule (green), each steeper than the one above; from the largest h of about 0.005 s to the smallest of about 0.00008 s the errors fall from about 0.06 to 0.0009, from 0.004 to 0.0000009, and from 0.00004 to 0.000000000002. In the right plot, titled simulated record, the left-sum-equals-trapezoid line (blue) and the Simpson line (green) both fall overall from about 0.01 and 0.003 at h of 10 ms to about 0.000008 and 0.000006 at 0.25 ms, but zigzag: the blue line drops by more than an order of magnitude between 2.5 ms and 1.25 ms and has a nearly flat stretch of about 0.00001 between 1.25 and 0.5 ms, and the green line crosses the blue one several times. A dashed gray line of slope 2 lies above both. Legends sit in empty corners."
+#| fig-cap: "Error of three quadrature rules against the sample spacing h, on logarithmic axes. Left: a smooth force, the loading half of the contact, whose integral is known exactly; dashed gray lines of slope 1, 2 and 4 are drawn a factor of 3 above the data. Right: the simulated force sampled as a sensor would, compared with the momentum change; the left sum and the trapezoid coincide. The dashed line, of slope 2, is only a reference and not a fit."
+#| fig-alt: "Two log-log plots of impulse error against sample spacing h. In the left plot, titled smooth force, three marked lines run straight and parallel to dashed gray reference lines just above them. From top to bottom they are the left sum (blue), the trapezoid rule (orange) and Simpson's rule (green), each steeper than the one above; from the largest h of about 0.005 s to the smallest of about 0.00008 s the errors fall from about 0.06 to 0.0009, from 0.004 to 0.0000009, and from 0.00004 to 0.000000000002. In the right plot, titled simulated record, the left-sum-equals-trapezoid line (blue) and the Simpson line (green) both fall overall from about 0.01 and 0.003 at h of 10 ms to about 0.000008 and 0.000006 at 0.25 ms, but zigzag: the blue line drops by more than an order of magnitude between 2.5 ms and 1.25 ms and has a nearly flat stretch of about 0.00001 between 1.25 and 0.5 ms, and the green line crosses the blue one several times. A dashed gray reference line of slope 2 lies above both. Legends sit in empty corners."
+h_ticks = ([1e-4, 1e-3, 1e-2], ["1e-4", "1e-3", "1e-2"])   # positions and labels, avoiding ticks like 10^-2.5
+e_ticks = ([1e-10, 1e-8, 1e-6, 1e-4, 1e-2], ["1e-10", "1e-8", "1e-6", "1e-4", "1e-2"])
 fig = Figure(size = (640, 400))
 ax1 = Axis(fig[1, 1]; xlabel = "h (s)", ylabel = "|impulse error| (N s)", title = "smooth force",
-           xscale = log10, yscale = log10)
+           xscale = log10, yscale = log10, xticks = h_ticks, yticks = e_ticks)
 labels = ["left sum", "trapezoid", "Simpson"]
 orders = [1, 2, 4]
 for r in 1:3
@@ -439,7 +434,7 @@ for r in 1:3
 end
 axislegend(ax1; position = :rb)
 ax2 = Axis(fig[1, 2]; xlabel = "h (s)", title = "simulated record",
-           xscale = log10, yscale = log10)
+           xscale = log10, yscale = log10, xticks = h_ticks)
 scatterlines!(ax2, h_rec, err_rec[2, :]; label = "left sum = trapezoid")
 scatterlines!(ax2, h_rec, err_rec[3, :]; color = :seagreen, label = "Simpson")
 lines!(ax2, h_rec, 2 * err_rec[2, 1] .* (h_rec ./ h_rec[1]) .^ 2; color = :gray, linestyle = :dash)
@@ -447,8 +442,7 @@ axislegend(ax2; position = :lt)
 fig
 ```
 
-The `title` keyword of `Axis` puts a heading over a panel. What is different
-about the record? The force is continuous, but it has a kink, a sudden change
+What is different about the record? The force is continuous, but it has a kink, a sudden change
 of slope, at first touch and again at release: it is zero before touch and
 then grows linearly. We expect that to be the trouble, since a rule's order is
 a promise about smooth integrands, and how large the error from a kink is
@@ -461,11 +455,10 @@ property of the integrand as well as of the rule.
 ### Two sources of error
 
 There is one more error, and it is not a quadrature error. Even at full
-resolution, the simulated impulse differs from the exact $2\mu v_\text{rel}$
-because the Euler loop that made the force and the velocities is itself only
-first order. We rerun at several time steps. The table also prints the
-relative energy change and the momentum change for each, so we can see which of
-our checks could fail.
+resolution, the simulated impulse differs from the exact $2\mu v_\text{rel}$,
+because the Euler loop that made the force and velocities is only first order.
+We rerun at several time steps, also printing the relative energy change and
+the momentum change, to see which of our checks could fail.
 
 ```{julia}
 for dt_try in [1e-3, 1e-4, 1e-5, 1e-6]
@@ -478,32 +471,33 @@ for dt_try in [1e-3, 1e-4, 1e-5, 1e-6]
 end
 ```
 
-From `dt = 10^-4` down, the impulse error and the energy change both shrink by
-a factor of 10 for each factor of 10 in `dt`: first order, from the
-simulation and not from the quadrature. (At `dt = 10^-3` the contact is only
-about 40 steps long and the energy is off by 18 percent, so we are not
-yet in that regime.) At our `dt = 10^-5` the trapezoid error on the full-resolution data is zero, and the
-remaining 3.65e-4 N s is the simulation's. Two separate sources of error, then:
+The impulse error and the energy change both shrink by a factor of 10 for each
+factor of 10 in `dt`, already from `dt = 10^-3` to `10^-4` (0.0386 to 0.00367,
+and 0.182 to 0.0164): first order, from the simulation and not from the
+quadrature. (At `dt = 10^-3` the contact is only about 40 steps long and the
+energy is off by 18 percent, no longer small, but the scaling holds.)
+At our `dt = 10^-5` the trapezoid sum agrees with the simulated change in
+momentum to rounding, which is true by construction and says nothing about
+accuracy. The 3.65e-4 N s by which the simulated impulse misses $2\mu v_\text{rel}$
+is the simulation's own error. Two separate sources of error, then:
 the *data* (how well the loop produced the force and velocities) and the *sum*
 (how well a rule adds up samples). They have different orders and different
 cures.
 
 The table also shows how a check can bite. Momentum stays at rounding level at
-every `dt`, even where the energy is far off. So if we had run at `dt = 10^-4`,
-the momentum assertion would have passed, while the Simpson assertion in the
-impulse cell and the energy assertion (0.5 percent tolerance, against 1.64
-percent in the table) would have failed. A check that cannot fail is not
-evidence, so it is worth knowing which of ours can.
+every `dt`, even where the energy is far off. At `dt = 10^-4` the momentum
+assertion would have passed, while the Simpson assertion in the impulse cell
+and the energy assertion (0.5 percent tolerance, against 1.64 percent in the
+table) would have failed. A check that cannot fail is not evidence.
 
 ## Exploration
 
 ### Where is the centre of mass?
 
-Does the centre of mass notice the collision? We compute it at every step (the
-`@.` in front applies the formula element by element), check that its velocity
-is constant and its path a straight line, and look at what the carts are doing
-at the instant of peak force. The function `argmax(F)` returns the index of
-the largest entry.
+Does the centre of mass notice the collision? We compute it at every step (with
+`@.` as before), check that its velocity is constant and its path a straight
+line, and look at the carts at the instant of peak force. The function
+`argmax(F)` returns the index of the largest entry.
 
 ```{julia}
 x_cm = @. (m1 * x1 + m2 * x2) / M            # m, centre of mass
@@ -517,18 +511,18 @@ i_peak = argmax(F)
 println("at the instant of peak force (t = ", round(t[i_peak]; digits = 4), " s): v1 = ", round(v1[i_peak]; digits = 4), ", v2 = ", round(v2[i_peak]; digits = 4), " m/s")
 ```
 
-The centre of mass never notices the collision. The tolerances allow for rounding over 60000 steps. At the peak force the squeeze is deepest, so the
-squeeze has stopped changing, and the two carts move together at close to
-$v_\text{cm}$ (the two velocities differ by less than 0.001 m/s, which is
-the grid of time steps). Cart 2 has by then gained $m_2 v_\text{cm}$ of momentum, which
-is $\mu v_\text{rel}$, the loading impulse from the paper.
+The centre of mass never notices the collision. At the peak force the squeeze
+is deepest and has stopped changing, so the two carts move together at close to
+$v_\text{cm}$ (their velocities differ by less than 0.001 m/s, the grid of time
+steps). Cart 2 has by then gained $m_2 v_\text{cm}$ of momentum, which is
+$\mu v_\text{rel}$, the loading impulse from the paper.
 
 ### What does the stiffness change?
 
-Suppose the bumpers were four times stiffer, again and again. The paper
-formulas say the duration is $\pi\sqrt{\mu/k}$ and the peak force is
-$v_\text{rel}\sqrt{k\mu}$, so each factor of 4 in $k$ should halve the duration
-and double the peak. What happens to the impulse?
+Suppose the bumpers were four times stiffer, repeatedly. The paper formulas say
+the duration is $\pi\sqrt{\mu/k}$ and the peak force is $v_\text{rel}\sqrt{k\mu}$,
+so each factor of 4 in $k$ should halve the duration and double the peak. What
+happens to the impulse?
 
 ```{julia}
 ks = [500.0, 2000.0, 8000.0, 32000.0]       # N/m
@@ -543,11 +537,12 @@ end
 ```
 
 The duration halves and the peak force doubles, while the impulse is nearly
-the same, 0.6002 to 0.6015 N s. The slight rise with `k` is probably the Euler error
-growing with $\omega\,\mathrm{dt}$, as the stiffer contact is resolved by fewer
-steps. This is why collision rules can ignore the
-contact: the carts feel the impulse. It is also a warning that a stiffer
-contact needs a smaller `dt` to resolve it.
+the same, 0.6002 to 0.6015 N s. The contact decides how long and how hard the
+carts push, and the impulse is fixed by the masses, the velocities and $e$,
+which is why collision rules can ignore the contact. The slight rise with `k` is
+probably the Euler error growing with $\omega\,\mathrm{dt}$. A stiffer contact
+needs a smaller `dt`: the table above had $\omega\,\mathrm{dt} = 0.08$ at
+`dt = 10^-3` and an 18 percent energy error, against 1.6 percent at 0.008.
 
 ### Collisions that lose energy
 
@@ -555,10 +550,9 @@ Real bumpers lose energy. A simple model makes the spring *stiffer on the way
 out*: the loading stiffness is $k$, and while separating it is
 $k_\text{out} = k/e^2$. The force then reaches zero before the squeeze does,
 and this gives a **coefficient of restitution** $e$, the ratio of separation
-speed to approach speed, between $0$ and $1$. (This is a model that loses
-energy, not a derivation of real bumpers. And $e = 0$ is not allowed: $k/e^2$
-is infinite, and the run returns infinite velocities.) The paper gives, for a
-collision with restitution $e$,
+speed to approach speed, between $0$ and $1$. (This is a model, not a
+derivation of real bumpers, and $e = 0$ is not allowed since $k/e^2$ would be
+infinite.) The paper gives, for restitution $e$,
 
 $$
 v_1' = \frac{(m_1 - e\,m_2)v_1 + (1 + e)\,m_2 v_2}{M}, \qquad
@@ -568,15 +562,14 @@ $$
 and a kinetic energy loss of $\tfrac12\mu v_\text{rel}^2(1 - e^2)$.
 
 The new `collide` has one extra keyword, `e`, with default value 1. Its force
-has three branches. The new Julia is the full `if / elseif / else`: Julia checks
-the conditions in order and runs the first branch whose condition is true.
-With no overlap there is no force. If the carts are still closing (`v1 > v2`)
+has three branches in an `if / elseif / else`, where Julia checks the
+conditions in order and runs the first branch whose condition is true. With no
+overlap there is no force. If the carts are still closing (`v1 > v2`)
 we are on the loading branch, with stiffness `k`, and we remember the deepest
 squeeze so far. Otherwise they are separating, and the force is
 `k_out * (squeeze - squeeze_0)`, which vanishes at the squeeze
-`squeeze_0 = squeeze_max * (1 - k / k_out)` and is never negative. Defining
-`collide` again replaces the old function. First we check that `e = 1` gives
-back exactly the old arrays.
+`squeeze_0 = squeeze_max * (1 - k / k_out)` and is never negative. This replaces
+the old `collide`, so first we check that `e = 1` gives the old arrays.
 
 ```{julia}
 function collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax, e = 1.0)
@@ -640,10 +633,9 @@ println("measured restitution: ", round((v2_in[end] - v1_in[end]) / v_rel; digit
 ```
 
 Momentum is still conserved, because the force is still equal and opposite,
-while the energy loss is 0.0862 J, close to the paper's 0.0864 J. Figure
-@fig-energy shows where it goes. The energy tolerance is 0.5 percent of the
-initial energy, the same as before, and the restitution tolerance of 0.01 is
-about ten times the 0.001 we see.
+while the energy loss is 0.0862 J, close to the paper's 0.0864 J (Figure
+@fig-energy). The tolerances are as before, with 0.01 on the restitution, ten
+times what we see.
 
 ```{julia}
 #| label: fig-energy
@@ -667,9 +659,9 @@ fig
 Both runs fall together to a common minimum, which equals the centre-of-mass
 energy $\tfrac12 M v_\text{cm}^2$: at maximum compression the carts move
 together, and that part of the energy can never go into the spring. The
-remainder is the paper's peak spring energy, 0.135 J. Then the elastic run
-climbs back to the starting value, and the $e = 0.6$ run stops rising at a
-lower level. The difference is the energy lost.
+remainder is the paper's peak spring energy, 0.135 J. The elastic run then
+climbs back to the starting value and the $e = 0.6$ run stops at a lower level.
+The difference is the energy lost.
 
 ### Billiards in two dimensions
 
@@ -683,13 +675,14 @@ at rest, the two outgoing velocities are 90 degrees apart.
 
 The positions and velocities are now $2 \times (N+1)$ matrices, whose columns
 we fill as in chapter 2. New here are `using LinearAlgebra`, which gives us
-`norm` (the length of a vector) and `dot` (the dot product), and the
-function `acosd`, which is arccos in degrees. The Euler update is the same as before.
+`norm` (the length of a vector) and `dot` (the dot product), and `acosd`, the
+arccos in degrees. The Euler update is the same as before.
 
 ```{julia}
 using LinearAlgebra
 function collide2d(r1_0, v1_0, r2_0, v2_0; m, k, d0, dt, tmax)
     N = round(Int, tmax / dt)
+    Fn = zeros(N + 1)                           # N, size of the contact force
     r1 = zeros(2, N + 1)
     r2 = zeros(2, N + 1)
     v1 = zeros(2, N + 1)
@@ -702,21 +695,23 @@ function collide2d(r1_0, v1_0, r2_0, v2_0; m, k, d0, dt, tmax)
         sep = r2[:, i] - r1[:, i]                   # m, from ball 1 to ball 2
         dist = norm(sep)
         F = k * max(0.0, d0 - dist) * sep / dist    # N, force on ball 2, along the line of centres
+        Fn[i] = norm(F)
         v1[:, i+1] = v1[:, i] - F / m * dt
         v2[:, i+1] = v2[:, i] + F / m * dt
         r1[:, i+1] = r1[:, i] + v1[:, i] * dt
         r2[:, i+1] = r2[:, i] + v2[:, i] * dt
     end
-    return r1, r2, v1, v2
+    return r1, r2, v1, v2, Fn
 end
 
 m_ball = 0.17            # kg
 R_ball = 0.0286          # m, ball radius
 k_ball = 1e6             # N/m, contact stiffness
 b = 0.03                 # m, how far ball 2 is off ball 1's line of motion
-dt_ball = 5e-7           # s
-r1, r2, u1, u2 = collide2d([0.0, 0.0], [2.0, 0.0], [0.15, b], [0.0, 0.0];
-                           m = m_ball, k = k_ball, d0 = 2 * R_ball, dt = dt_ball, tmax = 0.1)
+dt_ball = 5e-7           # s, about 1800 steps across the contact
+d_ball = 2 * R_ball      # m, centre distance at touching
+r1, r2, u1, u2, Fn = collide2d([0.0, 0.0], [2.0, 0.0], [0.15, b], [0.0, 0.0];
+                           m = m_ball, k = k_ball, d0 = d_ball, dt = dt_ball, tmax = 0.1)
 a1, a2 = u1[:, end], u2[:, end]
 angle_between = acosd(dot(a1, a2) / (norm(a1) * norm(a2)))
 p_vec = m_ball * (a1 + a2) - m_ball * [2.0, 0.0]
@@ -735,12 +730,40 @@ The angle is within a fraction of a degree of 90, the momentum change is at
 rounding level in both components (the $y$ component is exercised, since ball 2
 is struck off-centre), and the energy gain is 0.19 percent, a similar Euler gain
 as in one dimension. The tolerances are 0.5 degrees and 0.5 percent. These
-checks catch a force pointing the wrong way, but not one of the wrong strength.
-(When we made the force much stronger on purpose, they still passed.) In
-Figure @fig-billiards ball 2 leaves along the line of centres at contact, and
-ball 1 leaves perpendicular to it. Two more plotting details: `aspect =
-DataAspect()` makes a metre the same length on both axes, which the 90 degrees
-needs in order to look like 90 degrees, and `scatter!` marks the starting points.
+checks catch a force pointing the wrong way, but they are blind to the strength
+of the contact: an elastic collision gives the same final velocities whatever
+`k` is, as we saw in one dimension. So we also compare the contact with the
+paper: the duration $\pi/\omega$, and the peak force $\mu v_n \omega$ with
+$v_n = 2\cos\theta$ the closing speed along the line of centres at first touch,
+$\sin\theta = b/d_0$ (approximate, since that line turns a little).
+
+```{julia}
+μ_b = m_ball / 2                       # kg, reduced mass of two equal balls
+ω_b = sqrt(k_ball / μ_b)               # rad/s
+contact = findall(Fn .> 0)
+duration_b = (contact[end] - contact[1] + 1) * dt_ball
+v_n = 2.0 * sqrt(1 - (b / d_ball)^2)   # m/s
+println("ω dt = ", round(ω_b * dt_ball; sigdigits = 2), "; contact duration ", round(1000 * duration_b; digits = 3),
+        " ms (paper ", round(1000 * π / ω_b; digits = 3), "), peak force ", round(maximum(Fn); digits = 1),
+        " N (paper ", round(μ_b * v_n * ω_b; digits = 1), ")")
+@assert abs(duration_b - π / ω_b) < 0.02 * π / ω_b
+@assert abs(maximum(Fn) - μ_b * v_n * ω_b) < 0.02 * μ_b * v_n * ω_b
+```
+
+At the same `dt`, a contact 100 times stiffer is not resolved:
+
+```{julia}
+_, _, w1, w2, _ = collide2d([0.0, 0.0], [2.0, 0.0], [0.15, b], [0.0, 0.0];
+                            m = m_ball, k = 100 * k_ball, d0 = d_ball, dt = dt_ball, tmax = 0.1)
+c1, c2 = w1[:, end], w2[:, end]
+println("100 times stiffer: energy change ", round(100 * (0.5 * m_ball * (norm(c1)^2 + norm(c2)^2) - K0_ball) / K0_ball; digits = 1),
+        " percent, angle ", round(acosd(dot(c1, c2) / (norm(c1) * norm(c2))); digits = 1), " degrees")
+```
+
+In Figure @fig-billiards ball 2 leaves along the line of centres at contact, and
+ball 1 leaves perpendicular to it. Two plotting details: `aspect = DataAspect()` makes a metre the same length on
+both axes, so 90 degrees looks like 90 degrees, and `scatter!` marks the
+starting points.
 
 ```{julia}
 #| label: fig-billiards
@@ -759,12 +782,11 @@ fig
 Quadrature approximates an integral by adding up weighted samples of the
 integrand. The left sum treats the integrand as constant across each interval,
 the trapezoid rule as a straight line, and Simpson's rule as a parabola through
-each pair of intervals. (The Euler update of a velocity is itself a left sum of
-the acceleration.) For a smooth integrand their errors shrink like $h$, $h^2$
-and $h^4$ as the spacing $h$ is reduced, but not where the integrand has a
-kink, as the contact force does at first touch. Test a rule on an integral you
-know exactly before trusting it on one you do not, and keep the error of the
-data apart from the error of the sum.
+each pair of intervals. (An Euler velocity update is itself a left sum.) For a
+smooth integrand their errors shrink like $h$, $h^2$ and $h^4$ as the spacing
+$h$ is reduced, but not where the integrand has a kink, as the contact force
+does at first touch. Test a rule on an integral you know exactly, and keep the
+error of the data apart from the error of the sum.
 :::
 
 ## Problems
@@ -805,69 +827,50 @@ data apart from the error of the sum.
 
 ### Reflection
 
-What did the simulated collision tell you that the conservation laws did not?
-And what did the quadrature experiments tell you about trusting an order of
+What did the simulated collision tell you that the conservation laws did not,
+and what did the quadrature experiments tell you about trusting an order of
 accuracy? Answer in a short paragraph.
 
 ::: {.callout-tip collapse="true" title="Solutions"}
 
-**Predict 1.** From $\pi\sqrt{\mu/k}$ and $v_\text{rel}\sqrt{k\mu}$, the duration
-halves and the peak force doubles. The impulse is nearly unchanged. The
-stiffness loop gives, from 2000 to 8000 N/m, 40.6 to 20.3 ms, 23.3 to 46.5 N,
-and 0.6004 to 0.6007 N s.
+**Predict 1.** The duration halves and the peak force doubles, and the impulse
+is nearly unchanged. The stiffness loop gives, from 2000 to 8000 N/m, 40.6 to
+20.3 ms, 23.3 to 46.5 N, and 0.6004 to 0.6007 N s.
 
 **Predict 2.** Here $\mu = 0.25$ kg, so the lost fraction is
 $(\mu/m_1)(1 - e^2) = 0.5 \times 0.64 = 0.32$. The velocities are
 $v_1' = 0.18$ and $v_2' = 0.72$ m/s, which conserves the 0.45 kg m/s.
 
-```julia
-_, _, _, w1, w2, _ = collide(; m1 = 0.5, m2 = 0.5, v1_0, v2_0, k, d0, x2_0, dt, tmax = 0.6, e = 0.6)
-K_b = 0.5 * 0.5 * v1_0^2
-K_a = 0.5 * 0.5 * w1[end]^2 + 0.5 * 0.5 * w2[end]^2
-println("v1 = ", round(w1[end]; digits = 4), ", v2 = ", round(w2[end]; digits = 4), ", fraction lost = ", round((K_b - K_a) / K_b; digits = 4))
-```
-
-The output is `v1 = 0.1795, v2 = 0.7205, fraction lost = 0.3193`.
+Calling `collide` with `m1 = 0.5, m2 = 0.5` and `e = 0.6`, the other arguments
+as before, gives `v1 = 0.1795`, `v2 = 0.7205`, and a lost fraction of 0.3193.
 
 **Predict 3.** The area is $0.2 + 0.8 + 0.2 = 1.2$ N s, so the speed is
 $1.2/0.60 = 2.0$ m/s.
 
 ```julia
-t_pts = [0.0, 0.010, 0.030, 0.040]       # s
-F_pts = [0.0, 40.0, 40.0, 0.0]           # N
+t_pts, F_pts = [0.0, 0.010, 0.030, 0.040], [0.0, 40.0, 40.0, 0.0]    # s, N
 J = sum(diff(t_pts) .* (F_pts[1:end-1] .+ F_pts[2:end]) ./ 2)
 println("impulse = ", round(J; digits = 4), " N s; final speed of a 0.60 kg cart from rest = ", round(J / 0.60; digits = 3), " m/s")
 ```
 
-The output is `impulse = 1.2 N s; final speed of a 0.60 kg cart from rest = 2.0 m/s`.
+This prints 1.2 N s and 2.0 m/s.
 
-**Modify 1.** Copy `collide`, rename the keyword `k` to `kh`, drop `e`, and
-replace the force line by `F[i] = kh * squeeze^1.5`. Calling it with
-`kh = 1.0e5` and the other arguments as before gives a contact of 21.2 ms
-(against 40.6), a peak force of 52.2 N (against 23.3) and an impulse of
+**Modify 1.** Copy `collide`, rename `k` to `kh`, drop `e`, and replace the force
+line by `F[i] = kh * squeeze^1.5`. With `kh = 1.0e5` this gives a contact of
+21.2 ms (against 40.6), a peak force of 52.2 N (against 23.3) and an impulse of
 0.6008 N s (against 0.6004), with final velocities $-0.3016$ and 0.6008 m/s.
-The duration and the peak depend on the contact law. The impulse and the final
-velocities hardly do. (This is only a different curve shape and is not fitted
-to any real material.)
+The duration and peak depend on the contact law, the impulse and velocities hardly.
 
-**Modify 2.** Put the velocity updates before the position updates:
-
-```julia
-v1[i+1] = v1[i] - F[i] / m1 * dt
-v2[i+1] = v2[i] + F[i] / m2 * dt
-x1[i+1] = x1[i] + v1[i+1] * dt
-x2[i+1] = x2[i] + v2[i+1] * dt
-```
-
-The relative energy change of the elastic collision at `dt = 1e-5` s falls from
-$+1.62\times10^{-3}$ to $-4.91\times10^{-8}$, and the momentum change stays at
-rounding level (about $10^{-15}$ kg m/s), since the force pairs are untouched.
-The order of the updates matters for the energy and not for momentum.
+**Modify 2.** Put the two velocity updates before the two position updates,
+and use `v1[i+1]` and `v2[i+1]` in the position lines. The relative energy
+change of the elastic collision at `dt = 1e-5` s falls from $+1.62\times10^{-3}$
+to $-4.91\times10^{-8}$, and the momentum change stays at rounding level (about
+$10^{-15}$ kg m/s), since the force pairs are untouched.
 
 **Modify 3.** The paper formula gives $v_1' = -0.891$ m/s. The simulation gives
 $v_1 = -0.8919$ and $v_2 = 0.009$ m/s: the light cart bounces back at nearly
-its incoming speed and the heavy cart barely moves, but cart 2 still takes
-about 0.9 N s of impulse (0.896 from $m_2 v_2$).
+its incoming speed and the heavy cart barely moves, yet it takes 0.896 N s of
+impulse ($m_2 v_2$).
 
 **Build 1.**
 
@@ -889,19 +892,9 @@ slope_odd = (log(abs(errs_odd[end])) - log(abs(errs_odd[1]))) / (log(1 / ns_odd[
 println("observed order: ", round(slope_odd; digits = 2))
 ```
 
-```
-n = 5: error -0.0007523748469905334
-n = 9: error -0.00013102520949037633
-n = 17: error -1.9586448067210327e-5
-n = 33: error -2.687168098314263e-6
-n = 65: error -3.522395412569601e-7
-observed order: 2.99
-```
-
-The observed order is about 3, one lower than for even `n`. The usual
-argument is that one trapezoid interval has a local error of order $h^3$,
+The errors fall from $-7.5\times10^{-4}$ at `n = 5` to $-3.5\times10^{-7}$ at
+`n = 65`, and the observed order is 2.99, one lower than for even `n`. The
+usual argument is that one trapezoid interval has a local error of order $h^3$,
 which then dominates. (We have measured the order, not proved that reason.)
-A plain `simpson(F[1:end-1], dt)` call stops with the message "Simpson's rule
-needs an even number of intervals".
 
 :::
