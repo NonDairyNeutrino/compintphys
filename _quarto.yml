@@ -9,6 +9,9 @@ book:
   subtitle: "Physics first, computation from day one"
   author: "Nat Chapman"
   date: today
+  site-url: https://nondairyneutrino.github.io/compintphys/
+  repo-url: https://github.com/NonDairyNeutrino/compintphys
+  repo-actions: [edit, issue]
   chapters:
     - index.qmd
   appendices:

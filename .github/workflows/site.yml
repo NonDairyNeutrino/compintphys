@@ -1,0 +1,78 @@
+name: Build and deploy site
+
+on:
+  push:
+    branches: [trunk]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+
+      # Julia kernel for the exported notebooks (global env, not the book project).
+      - name: Install IJulia
+        run: julia -e 'using Pkg; Pkg.add("IJulia")'
+
+      # `quarto convert` needs a Python with jupyter_client.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Jupyter
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install jupyter
+          echo "QUARTO_PYTHON=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+
+      - uses: quarto-dev/quarto-actions/setup@v2
+
+      - name: Export notebooks
+        run: scripts/export_notebooks.sh
+
+      - name: Render site
+        run: quarto render --to html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _book
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/trunk'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

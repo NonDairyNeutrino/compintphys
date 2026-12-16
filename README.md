@@ -77,6 +77,15 @@ Then launch Jupyter from the repository root (`@.` resolves to the project of
 the working directory) and select the "Julia (compintphys)" kernel. Or open
 the notebook in VS Code with the Julia extension, from the repository root.
 
+## Website
+
+The site is built and deployed by GitHub Actions
+(`.github/workflows/site.yml`): every push and pull request runs the
+`Plumbing` tests and builds the site and notebooks; pushes to `trunk`
+deploy to GitHub Pages at <https://nondairyneutrino.github.io/compintphys/>.
+One-time setup: in the repository's **Settings → Pages**, set **Source** to
+**GitHub Actions**.
+
 ## Starting a chapter
 
 Copy `chapters/_template.qmd` to `chapters/NN-slug.qmd`, set the notebook
