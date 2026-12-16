@@ -125,6 +125,114 @@ energy(3.0), energy([3.0, 4.0])
 You rarely need to write your own dispatch, but knowing it exists explains
 Julia's error messages (`MethodError: no method matching …`).
 
+## Several values at once
+
+A tuple groups values. A function can return one, and we unpack it into
+separate names:
+
+```{julia}
+function position_velocity(t, g)
+    return 0.5 * g * t^2, g * t
+end
+
+pv = position_velocity(2.0, 9.8)
+x, v = position_velocity(2.0, 9.8)
+pv, x, v
+```
+
+The same syntax assigns several names in one line, which is how we set
+initial conditions:
+
+```{julia}
+x0, v0 = 0.0, 0.0
+x0, v0
+```
+
+## Making decisions
+
+`if`, `elseif` and `else` choose between branches. The ternary `cond ? a : b`
+is the one-line form:
+
+```{julia}
+speed = 12.0
+if speed > 20
+    regime = "fast"
+elseif speed > 5
+    regime = "moderate"
+else
+    regime = "slow"
+end
+label = speed > 5 ? "above 5" : "at most 5"
+regime, label
+```
+
+`&&` and `||` combine conditions and stop as soon as the answer is known, so
+the second test below is never evaluated:
+
+```{julia}
+d = 0.0
+d != 0 && 1 / d > 2, d == 0 || 1 / d > 2
+```
+
+To stop on bad input, call `error`; `@assert` does the same for a condition
+that should always hold:
+
+```{julia}
+function check_mass(m)
+    m > 0 || error("mass must be positive, got $m")
+    return m
+end
+
+@assert check_mass(2.0) == 2.0
+try
+    check_mass(-1.0)
+catch e
+    e.msg
+end
+```
+
+## Finding things
+
+Comparisons broadcast and give a boolean array. `.&` and `.|` combine two of
+them element by element:
+
+```{julia}
+vals = [3.0, -1.0, 4.0, -1.5, 9.0, 2.0]
+big = vals .> 2.5
+positive = vals .> 0
+big .& positive, big .| .!positive
+```
+
+Then `findfirst` and `findall` return indices, `any` and `all` ask yes/no
+questions, and `sum` counts the `true` values:
+
+```{julia}
+findfirst(vals .< 0), findall(big), any(big), all(positive), sum(big)
+```
+
+`maximum` gives the largest value and `argmax` its index:
+
+```{julia}
+maximum(vals), argmax(vals)
+```
+
+## Numbers
+
+Scientific notation is a literal: `1e-4` and `250e3` are floats. Dividing a
+float by zero gives `Inf` rather than an error, and undefined results give
+`NaN`:
+
+```{julia}
+1e-4, 250e3, 1 / 0, -1 / 0, 0 / 0
+```
+
+Common functions are built in; `round(Int, x)` rounds and converts to an
+integer, and `floor` rounds down:
+
+```{julia}
+round(Int, 2.7), floor(2.7), sqrt(16.0), exp(1.0), log(exp(2.0)), abs(-3), min(2, 5), max(2, 5), π
+```
+
 ## Plotting
 
 The book uses CairoMakie. Load it with `using CairoMakie`. The setup cell at
@@ -142,6 +250,38 @@ scatter!(ax, t[1:10:end], @. 0.5 * g * t[1:10:end]^2; label = "samples")
 axislegend(ax; position = :lt)
 fig
 ```
+
+A few more plotting helpers. `scatterlines!` draws markers joined by a line,
+`hlines!` and `vlines!` draw reference lines, `xlims!` and `ylims!` set the
+visible range, and `xscale = log10` makes an axis logarithmic:
+
+```{julia}
+n = [1, 2, 5, 10, 20, 50, 100]
+fig = Figure()
+ax = Axis(fig[1, 1]; xlabel = "steps n", ylabel = "error", xscale = log10, yscale = log10)
+scatterlines!(ax, n, 1 ./ n .^ 2; label = "1/n²")
+hlines!(ax, [1e-3]; linestyle = :dash, label = "tolerance")
+vlines!(ax, [10]; linestyle = :dot)
+xlims!(ax, 1, 100)
+ylims!(ax, 1e-5, 2)
+axislegend(ax; position = :lb)
+fig
+```
+
+## Packages
+
+Standard-library packages ship with Julia, so `using` just loads them:
+
+```{julia}
+using Statistics
+
+mean([1.0, 2.0, 6.0])
+```
+
+A third-party package such as FFTW must be installed once (`Pkg.add("FFTW")`)
+before `using FFTW` works. You will not have to do this for the book's
+notebooks: each downloaded notebook starts with a setup cell that creates a
+temporary environment and installs the packages the notebook uses.
 
 ## Where to go next
 
