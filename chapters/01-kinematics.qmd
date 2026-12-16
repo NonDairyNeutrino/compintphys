@@ -518,9 +518,10 @@ end
 ```
 
 At `dt = 0.5` s and `dt = 0.1` s the two cars finish at the same instant:
-the code reports a tie. That is not a statement about the cars. Each car's true
-finish falls somewhere inside the same time step, and `finish_time` can only
-report the end of that step. At `dt = 0.05` s the code does see a gap, but it
+the code reports a tie. That is not a statement about the cars. Both
+simulated cars first reach the line, meaning they are first at or past it, at
+the same instant on the grid, and `finish_time` can only report that
+instant. At `dt = 0.05` s the code does see a gap, but it
 reports 0.05 s, which is one whole step and not a real measurement. By
 `dt = 0.01` s the gap is 0.04 s, and at `dt = 0.001` s it settles at 0.042 s.
 
@@ -549,9 +550,12 @@ for t_launch in [0.0, 0.02, 0.04, 0.06]
 end
 ```
 
-B still wins with a delay of 0.04 s, though only barely (11.252 s against
-11.254 s), and loses at 0.06 s. The race is decided by a launch delay of about
-0.04 s, less than half the time it takes a person to blink (roughly 0.1 s).
+B wins with no delay, and with 0.02 s. At 0.04 s the code still gives B the
+win, but by 0.002 s (11.252 s against 11.254 s), which is only two steps of our
+`dt = 0.001` s grid. That is inside the resolution we warned about, so we do not
+call it a clean win. At 0.06 s, B loses clearly. The flip happens at a delay of
+about 0.04 s, to the resolution of our step, which is less than half the time
+it takes a person to blink (roughly 0.1 s).
 
 Figure @fig-photo-finish shows the gap in position between the two cars around
 the finish, computed at three time steps. The window runs from 10.8 s to
@@ -560,7 +564,7 @@ the finish, computed at three time steps. The window runs from 10.8 s to
 ```{julia}
 #| label: fig-photo-finish
 #| fig-cap: "Distance by which Car B is ahead of Car C between t = 10.8 s and t = 11.6 s, computed at three time steps. The dashed gray line marks zero, where the cars would be level."
-#| fig-alt: "Three lines of the gap in position between Car B and Car C against time, for time steps of 0.1, 0.01 and 0.001 seconds, with a dashed gray horizontal line at zero. All three lines stay above zero and climb from about 1.4 to 1.7 meters at 10.8 seconds to about 3.4 meters at 11.6 seconds. The lines for 0.01 and 0.001 seconds nearly coincide; the 0.1 second line is about 0.2 meters higher at the start and slightly lower at the end."
+#| fig-alt: "Three lines of the gap in position between Car B and Car C against time, for time steps of 0.1, 0.01 and 0.001 seconds, with a dashed gray horizontal line at zero. All three lines stay above zero and climb from about 1.4 to 1.7 meters at the left edge to about 3.4 meters at 11.6 seconds. The lines for 0.01 and 0.001 seconds nearly coincide; the 0.1 second line starts a little later, at 10.9 seconds, and runs slightly below the others. The legend sits in the empty upper left corner, clear of the lines."
 fig = Figure(size = (640, 400))
 ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x_B - x_C (m)")
 for dt in [0.1, 0.01, 0.001]
@@ -570,24 +574,23 @@ for dt in [0.1, 0.01, 0.001]
     lines!(ax, tB[window], xB[window] .- xC[window]; label = "dt = $dt s")
 end
 hlines!(ax, [0]; color = :gray, linestyle = :dash)
-axislegend(ax; position = :rt)
+axislegend(ax; position = :lt)
 fig
 ```
 
 B is ahead by roughly 1.4 m to 3.5 m throughout this window. A 0.04 s margin
 looks large in meters because both cars are moving at nearly 60 m/s, so 0.04 s
-is more than 2 m of track. The `dt = 0.1` s curve is visibly off, by about
-0.2 m at the start of the window, and the `dt = 0.01` s curve is already close to the
-`dt = 0.001` s curve, which we take as the reference.
+is more than 2 m of track. The `dt = 0.1` s curve starts a step late, at 10.9 s, and runs slightly below
+the others, and the `dt = 0.01` s curve is already close to the `dt = 0.001` s
+curve, which we take as the reference.
 
-### What only the code can do
+### A switch the loop handles for free
 
-So far the loop has told us things we could have worked out on paper, with
-effort. Here is a question that is easy for the loop. At what moment does
-Car C stop being limited by its tires and start being limited by its engine?
-That happens where the two terms in `min` are equal, which is at the speed
-$v = P/(m \mu g)$. We compute that speed, then ask the simulation when the car
-first reaches it.
+Here is a question about Car C. At what moment does it stop being limited by
+its tires and start being limited by its engine? That happens where the two
+terms in `min` are equal, which is at the speed $v = P/(m \mu g)$. The
+formula gives the switch speed directly. We compute it, then ask the
+simulation when the car first reaches it.
 
 ```{julia}
 v_switch = P / (m * μ * g)
@@ -597,11 +600,14 @@ println("Car C switches from grip-limited to power-limited at t = ",
         round(tC[k]; digits = 2), " s, v = ", round(vC[k]; digits = 1), " m/s")
 ```
 
-Car C changes regime at 2.14 s, when it is going 18.9 m/s. Notice what this
-took: no new mathematics, only the loop we already had and one `findfirst`. A
-car whose acceleration switches from one rule to another is awkward to handle
-with a single formula. The loop does not care, because it only ever asks what
-the acceleration is right now.
+Car C changes regime at 2.14 s, when it is going 18.9 m/s. We could have found
+this on paper too: the car accelerates at $\mu g = 8.83$ m/s² until it reaches
+18.9 m/s, which takes about 2.14 s. So here the loop confirms the formula. What
+matters more is what the loop did after the switch. It carried the car through
+the power-limited phase, where the acceleration $P/(mv)$ keeps changing, with no
+extra work, because it only ever asks what the acceleration is right now. The
+same loop would handle any acceleration function we cared to write, including
+ones with no pleasant formula for the switch or for the motion afterwards.
 
 ::: {#nte-euler .callout-note title="Computational idea: the Euler method and the time step"}
 The Euler method advances a quantity by its current rate of change times the
@@ -660,6 +666,9 @@ gives errors of 1.372 m and 2.759 m, a ratio of 2.01.
 In the speed plot of Figure @fig-race, A's line is still below the other two
 at 5 s. C is ahead of B because its acceleration stays near
 $\mu g \approx 8.8$ m/s² until 18.9 m/s, while B's fades from the start.
+"C is fastest" holds only up to a point, though. C's speed lead over B is
+2.0 m/s at 3 s, shrinks to 0.8 m/s at 5 s, and reverses at about 6 s, when both
+are going about 40.5 m/s. After that B is faster.
 
 **Predict 3.** Yes. The switch speed is $P/(m\mu g) = 18.9$ m/s, and since the
 acceleration is $\mu g = 8.83$ m/s² until then, we expect about
@@ -667,8 +676,8 @@ $18.9/8.83 \approx 2.14$ s, which is what the simulation gives (2.14 s, 18.9 m/s
 
 **Modify 1.** Car D finishes in about 10.167 s at `dt = 0.001` s, which is more
 than a second ahead of Car B (11.212 s). Its top speed is almost the same as
-B's, but at middling speeds it keeps accelerating harder, so it builds
-speed faster.
+B's (about 90.45 m/s against 90 m/s), but D's acceleration is higher than B's at
+every speed below the top speed, so it builds speed faster all the way.
 
 ```julia
 c = 0.0011
@@ -678,16 +687,21 @@ finish_time(tD, xD, L)
 ```
 
 **Modify 2.** With `dt = 2.0`, Car A finishes at 14.0 s (the exact answer is
-11.58 s) and Cars B and C both finish at exactly 12.0 s, a tie. The first symptom
-is that the finish times come out as whole multiples of the step and cars that
-are really 0.04 s apart become indistinguishable. Each car's position is also
-still 0 after the first step, since the car starts from rest.
+11.58 s) and Cars B and C both finish at exactly 12.0 s, a tie. The useful symptoms are that
+A's time is wrong by more than two seconds, and that B and C, which are really
+0.04 s apart, tie. (The times are also whole multiples of the step, but that is
+true of every run.) Each car's position is also still 0 after the first step,
+since the car starts from rest.
 
 **Modify 3.** Yes. Passing `L / 2` to `finish_time` and running at `dt = 0.001`
 gives 6.936 s for D, 7.413 s for C, 7.523 s for B and 8.190 s for A. Over the
-quarter mile B beats C, but over the eighth mile C beats B, because B's
-acceleration fades from the first instant, while C holds about 8.8 m/s² until
-it reaches 18.9 m/s. C is ahead early, and B needs the longer run to overtake it.
+quarter mile B beats C, but over the eighth mile (201 m) C beats B. C is ahead
+early, by up to about 6 m near 6 s, because it holds about 8.8 m/s² until it
+reaches 18.9 m/s while B's acceleration fades from the first instant. Above
+about 26 m/s, though, C's power-limited acceleration $P/(mv)$ falls below B's,
+so B closes the gap. C's lead lasts until about 343 m (t about 10.2 s), so at
+the eighth mile C is still ahead, and by the quarter mile the lead has flipped.
+The order of finish at an eighth of a mile is D, C, B, A.
 
 **Build 1.**
 
