@@ -56,6 +56,13 @@ jobs:
           .venv/bin/pip install jupyter
           echo "QUARTO_PYTHON=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
 
+      # Register the Julia kernel explicitly, now that Jupyter exists, so
+      # `quarto convert` can find it. Print the list so a failure is diagnosable.
+      - name: Register Julia kernel
+        run: |
+          julia -e 'using IJulia; installkernel("Julia")'
+          .venv/bin/jupyter kernelspec list
+
       - uses: quarto-dev/quarto-actions/setup@v2
 
       - name: Export notebooks
