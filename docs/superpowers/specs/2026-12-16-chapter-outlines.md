@@ -61,7 +61,7 @@ supersedes for chapter order and titles.
 
 ## Part I: Newton's laws
 
-### 1. Kinematics, Drag Races, and Euler Evolution  (Knight 1-4)
+### 1. Kinematics, Drag Races, and Euler Evolution  (Knight 1-2; vectors and 2D motion are deferred to chapter 2)
 - **Question:** Two dragsters have different acceleration profiles over a quarter mile. Who wins, and by how much?
 - **Paper:** Constant-acceleration kinematics; graphs of x, v, a; the integral relationship between them.
 - **Code:** Arrays and loops in Julia; position/velocity update `x += v*dt`, `v += a*dt` (Euler) for accelerations that depend on speed, such as `a = a0 (1 - v/v_max)`.
@@ -70,7 +70,7 @@ supersedes for chapter order and titles.
 - **Idea:** The Euler method and the time step.
 - **Problems:** Predict how the finish time changes when `dt` is doubled, then run it / change the car's profile / build a three-car race with lane results.
 
-### 2. Force, Projectile Motion, and Numerical Error  (Knight 5-8)
+### 2. Force, Projectile Motion, and Numerical Error  (Knight 3-8)
 - **Question:** How far does a ball fly with air resistance, and does the launch angle for maximum range change?
 - **Paper:** Newton's laws; free projectile range formula; terminal velocity; forces on blocks and ramps; action-reaction pairs.
 - **Code:** State `(x, y, vx, vy)`; force function returning acceleration; linear and quadratic drag.
