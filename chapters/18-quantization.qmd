@@ -82,7 +82,7 @@ For a trial energy $E$ the equation is an initial-value problem, just like Chapt
 $$\psi' = \phi, \qquad \phi' = \frac{V - E}{\hbar^2/2m}\,\psi.$$
 We start at the left wall with $\psi = 0$ and slope 1. Any nonzero slope will do: the equation is linear, so the slope only sets the overall size, and normalization comes later. The one number that matters is $\psi$ at the right wall. If it is zero, $E$ is an allowed energy.
 
-The Euler step and the RK4 step are the formulas of Chapters 1 and 7, marching in space. Note the argument order is new: `f(x, y)` and step `h`. The function `shoot` has three Julia ideas. `rhs(x, y)` is defined *inside* `shoot` and uses `E` and `V` from around it; a function remembers the variables of the function that defined it (a *closure*). The keyword `step = rk4_step` has a function as its default value, so the same code can march with either step. And a bare name after the semicolon, as in `shoot(E, V; x0, x1, n)`, passes the variable of the same name (Chapter 8).
+The Euler step and the RK4 step are the formulas of Chapters 1 and 7, marching in space. Note the argument order differs from Chapter 7: there the step was `(accel, u, t, dt)`, here it is `step(f, y, x, h)`, and the right-hand side is called `f(x, y)`. The function `shoot` has three Julia ideas. `rhs(x, y)` is defined *inside* `shoot` and uses `E` and `V` from around it; a function remembers the variables of the function that defined it (a *closure*). The keyword `step = rk4_step` has a function as its default value, so the same code can march with either step. And a bare name after the semicolon, as in `shoot(E, V; x0, x1, n)`, passes the variable of the same name (Chapter 8).
 
 ```{julia}
 #| label: shoot
@@ -164,9 +164,11 @@ for n in eachindex(E_shoot)
 end
 @assert length(E_shoot) == 4
 @assert all(abs.(E_shoot .- E_exact.(1:4)) .< 1e-6)
+E_euler1 = shooting_levels(V_free; x0 = 0.0, x1 = L, n = 1000, Emin = 0.05, Emax = 7.0, step = euler_step)[1]
+println("largest RK4 error ", round(maximum(abs.(E_shoot .- E_exact.(1:4))); sigdigits = 3), " eV; Euler steps miss the lowest level by ", round(abs(E_euler1 - E_exact(1)); sigdigits = 3), " eV")
 ```
 
-The tolerance is $10^{-6}$ eV: RK4 with 1000 steps and a bisection tolerance of $10^{-10}$ is far inside it (the error is below $3\times10^{-9}$ eV), while the same run with Euler steps misses the lowest level by $2.5\times10^{-6}$ eV and would fail.
+The tolerance is $10^{-6}$ eV: RK4 with 1000 steps and a bisection tolerance of $10^{-10}$ is far inside it (largest error printed above), while the same run with Euler steps misses the lowest level by more than the tolerance and would fail.
 
 ### The matrix method
 
@@ -174,7 +176,7 @@ Now the other route. Replace $\psi(x)$ by the list of its values at $N$ interior
 $$H_{jj} = \frac{2\hbar^2/2m}{h^2} + V(x_j), \qquad H_{j,j\pm1} = -\frac{\hbar^2/2m}{h^2}.$$
 Compare Chapters 11 and 12, which solved $A\mathbf{x} = \mathbf{b}$: one right-hand side, one answer. Here we want $A\mathbf{x} = \lambda\mathbf{x}$. A matrix times a vector gives another vector, and most vectors change direction; an *eigenvector* keeps its direction and is only stretched, by its *eigenvalue*. An eigenvalue of $H$ is an allowed energy, and its eigenvector is the wave function sampled on the grid.
 
-New Julia, after `using LinearAlgebra` (Chapters 4 and 12). `SymTridiagonal(d, e)` is a symmetric matrix with only a diagonal `d` and one off-diagonal `e` stored, which is all we have: 199 numbers instead of $199\times199$. Symmetric matters because it guarantees real eigenvalues, eigenvectors at right angles to each other, and a fast algorithm. `eigen(A, 1:nev)` returns only the eigenpairs with indices 1 to `nev`, the lowest energies; `F.values` and `F.vectors` hold the answer, one eigenvector per column. `Matrix(S)` shows the full matrix; we use it on a $4\times4$ case to see the pattern.
+New Julia, after `using LinearAlgebra` (Chapters 4 and 12). `SymTridiagonal(d, e)` is a symmetric matrix with only a diagonal `d` and one off-diagonal `e` stored, which is all we have: $199 + 198 = 397$ numbers instead of $199\times199$. Symmetric matters because it guarantees real eigenvalues, eigenvectors at right angles to each other, and a fast algorithm. `eigen(A, 1:nev)` returns only the eigenpairs with indices 1 to `nev`; eigenvalues come in ascending order, so these are the lowest energies; `F.values` and `F.vectors` hold the answer, one eigenvector per column. `Matrix(S)` shows the full matrix; we use it on a $4\times4$ case to see the pattern.
 
 The columns of `F.vectors` have a sum of squares of 1. The physical normalization is $\sum\psi^2h = 1$, so we divide by $\sqrt h$.
 
@@ -210,7 +212,7 @@ println("predicted  ", round.(pred; sigdigits = 4))
 @assert all(0 .< err .< 3e-3)
 ```
 
-The tolerance is 2 percent of the prediction, since the prediction drops higher-order terms and the observed agreement is far better. The second assertion says the error is positive (the matrix level lies below the exact one) and under $3\times10^{-3}$ eV, just above the largest observed error, 0.002 at $n = 4$. This is a real test of the matrix assembly and indexing. It does not test `hbar2_2m`, because the prediction uses it too.
+The tolerance is 2 percent of the prediction, since the prediction drops higher-order terms and the observed agreement is far better. The second assertion says the error is positive (the matrix level lies below the exact one) and under $3\times10^{-3}$ eV, a loose bound compared with the largest observed error, 0.002 at $n = 4$. This is a real test of the matrix assembly and indexing. It does not test `hbar2_2m`, because the prediction uses it too.
 
 Which method when? Shooting needs a scan and one bisection per level, but integrates accurately and gives $\psi$ at any $x$. The matrix gives every level at once, at second-order accuracy, and is the only one of the two that is not tied to one dimension.
 
@@ -233,23 +235,29 @@ println("overlap with sqrt(2/L) sin(n pi x / L): ", round.(overlap; digits = 6))
 @assert all(abs.(overlap) .> 0.99999)
 ```
 
-The overlap of $-1.0$ for $n = 3$ is the arbitrary sign. 
+The overlaps may come out as $+1$ or $-1$, because the sign of an eigenvector is arbitrary and depends on the library (here $n = 3$ printed $-1.0$). The check is on the absolute value.
 
 ### Convergence
 
-We halve the step $h$ and watch the error in $E_1$. The slope of the error in a log-log plot is the order of the method. `loglog_slope` is the slope between the first and last points, as in Chapter 3. The bisection tolerance here is $10^{-13}$, so that the error of the bisection itself is negligible. (With $10^{-10}$ the RK4 error at the smallest step reads $6.9\times10^{-11}$ instead of $5.8\times10^{-11}$ and the slope 3.94 instead of 3.99, which we measured separately.)
+We halve the step $h$ and watch the error in $E_1$. The slope of the error in a log-log plot is the order of the method. `loglog_slope` is the slope between the first and last points, as in Chapter 3. The bisection tolerance here is $10^{-13}$, so that the error of the bisection itself is negligible; the cell also prints the RK4 result with the looser $10^{-10}$ for comparison.
 
 ```{julia}
 #| label: convergence
 hs = [0.1, 0.05, 0.025, 0.0125, 0.00625, 0.003125]
 err_matrix = [abs(box_levels(V_free, 0.0, L; h = hh)[3][1] - E_exact(1)) for hh in hs]
-shoot_err(step) = [abs(shooting_levels(V_free; x0 = 0.0, x1 = L, n = round(Int, L / hh), Emin = 0.05, Emax = 1.0, tol = 1e-13, step)[1] - E_exact(1)) for hh in hs]
+shoot_err(step; tol = 1e-13) = [abs(shooting_levels(V_free; x0 = 0.0, x1 = L, n = round(Int, L / hh), Emin = 0.05, Emax = 1.0, tol, step)[1] - E_exact(1)) for hh in hs]
 err_euler = shoot_err(euler_step)
 err_rk4 = shoot_err(rk4_step)
 loglog_slope(err, h) = (log(err[end]) - log(err[1])) / (log(h[end]) - log(h[1]))
 slope_matrix, slope_euler, slope_rk4 = loglog_slope(err_matrix, hs), loglog_slope(err_euler, hs), loglog_slope(err_rk4, hs)
 println("slopes: matrix ", round(slope_matrix; digits = 2), ", Euler shooting ", round(slope_euler; digits = 2), ", RK4 shooting ", round(slope_rk4; digits = 2))
 println("error at h = 0.003125: matrix ", round(err_matrix[end]; sigdigits = 3), ", Euler ", round(err_euler[end]; sigdigits = 3), ", RK4 ", round(err_rk4[end]; sigdigits = 3), " eV")
+err_loose = shoot_err(rk4_step; tol = 1e-10)
+println("RK4 with bisection tol 1e-10: error at h = 0.003125 ", round(err_loose[end]; sigdigits = 3), " eV, slope ", round(loglog_slope(err_loose, hs); digits = 2))
+hmin = hs[end]
+euler_pred = hbar2_2m * (tan(pi * hmin / L) / hmin)^2 - E_exact(1)     # Euler recursion for V = 0, solved exactly
+println("Euler error predicted for V = 0 at h = 0.003125: ", round(euler_pred; sigdigits = 5), " eV, measured ", round(err_euler[end]; sigdigits = 5), " eV")
+@assert abs(euler_pred / err_euler[end] - 1) < 1e-3
 @assert abs(slope_matrix - 2) < 0.1
 @assert abs(slope_euler - 2) < 0.1
 @assert abs(slope_rk4 - 4) < 0.15
@@ -269,7 +277,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-@fig-convergence shows the slopes 2.0 (matrix), 2.02 (Euler shooting) and 3.99 (RK4 shooting). The Euler slope is a surprise. Chapter 1 said Euler is first order, and for a trajectory it is. Here we are not asking for the solution at the end but for where it crosses zero, which depends on the *phase* of the oscillation, not its amplitude. One reading of the measured 2.02: an Euler step rotates the phase by $\arctan(kh)$ instead of $kh$ and also inflates the amplitude. The phase error per step is of order $h^3$ (total $h^2$), and the amplitude error does not move the zero. We state this as an explanation of the measured slope and have not proved it. It is why we measure the slope rather than trust "Euler is first order". Euler is still far worse than the others at the same step: at $h = 0.003125$ nm its error is $2.4\times10^{-5}$ eV, the matrix's is $3.0\times10^{-6}$ and RK4's is $5.8\times10^{-11}$.
+@fig-convergence shows the slopes 2.0 (matrix), 2.02 (Euler shooting) and 3.99 (RK4 shooting). The Euler slope is a surprise. Chapter 1 said Euler is first order, and for a trajectory it is. Here we are not asking for the solution at the end but for where it crosses zero, which depends on the *phase* of the oscillation, not its amplitude. For $V = 0$ we can say why. With $k = \sqrt{E/(\hbar^2/2m)}$ the Euler step is a rotation by the angle $\arctan(kh)$ (instead of $kh$) combined with a growth of the amplitude, and the growth does not move a zero. The wave function reaches zero at $x = L$ after $L/h$ steps when $\arctan(kh) = \pi h/L$, so $k = \tan(\pi h/L)/h$ and the energy is too high by the relative amount $\tfrac23(\pi h/L)^2$, second order in $h$. The cell above evaluates this exact condition and matches the measured error. We checked this only for $V = 0$; for other potentials the slope is simply what we measured. It is why we measure the slope rather than trust "Euler is first order". Euler is still far worse than the others at the same step: at $h = 0.003125$ nm its error is $2.4\times10^{-5}$ eV, the matrix's is $3.0\times10^{-6}$ and RK4's is $5.8\times10^{-11}$.
 
 ### Uncertainty
 
@@ -284,23 +292,26 @@ function spreads(x, psi, h)
     dk = sqrt(sum(slope .^ 2) * h)
     return dx, dk
 end
+devs = Float64[]
 for n in 1:4
     dx, dk = spreads(x, psi[:, n], h)
     dx_exact = L * sqrt(1/12 - 1 / (2 * n^2 * pi^2))
     prod_exact = dx_exact * n * pi / L
     println("n = ", n, ": dx = ", round(dx; digits = 4), " nm, dk = ", round(dk; digits = 3), " /nm, dx dk = ", round(dx * dk; digits = 4), " (exact ", round(prod_exact; digits = 4), ")")
+    push!(devs, abs(dx * dk / prod_exact - 1))
     @assert dx * dk > 0.5
     @assert abs(dx * dk / prod_exact - 1) < 1e-3
 end
+println("largest relative deviation from the exact product: ", round(100 * maximum(devs); sigdigits = 2), " percent")
 ```
 
-The tolerance is 0.1 percent of the exact product, with an observed deviation below 0.02 percent. For $n = 1$ the product is 0.568, only 14 percent above the minimum $1/2$, and it grows with $n$. Squeezing the particle into the well gives it momentum.
+The tolerance is 0.1 percent of the exact product, with the largest observed deviation printed above (`push!(list, v)` appends `v` to a list). For $n = 1$ the product is 0.568, only 14 percent above the minimum $1/2$, and it grows with $n$. Squeezing the particle into the well gives it momentum.
 
 ### The finite well
 
 Now the check the question asked for. The transcendental equations use the matching conditions and know nothing about grids or integration; the matrix and shooting use only $V(x)$ and the differential equation. Three different routes. We scan and bisect (with the same `find_root`) on the pole-free forms, with `roots_between` as the scan of `shooting_levels`, but for a function instead of a shot.
 
-The step potential needs care. We put the well's edges *on grid points* and set the potential to $V_0/2$ at the edge point: the helper `inside(x, lo, hi)` returns 1 inside, 0.5 at an edge, 0 outside. The matrix then sees exactly the potential we mean; the box-truncation cell below shows what a misplaced edge does. The box `X = 2.5` is a numerical choice too: $\psi$ must be negligible at the box walls, and the levels above $V_0$ in the matrix spectrum are not bound states.
+The step potential needs care. We put the well's edges *on grid points* and set the potential to $V_0/2$ at the edge point: the helper `inside(x, lo, hi)` returns 1 inside, 0.5 at an edge, 0 outside (`cond && return v` returns `v` early when `cond` is true). The matrix then sees exactly the potential we mean; the box-truncation cell below shows what a misplaced edge does. The box `X = 2.5` is a numerical choice too: $\psi$ must be negligible at the box walls, and the levels above $V_0$ in the matrix spectrum are not bound states.
 
 New Julia: a chained comparison `lo < x < hi` reads like algebra, and `@assert a == b == c` asserts that all three are equal.
 
@@ -308,7 +319,12 @@ New Julia: a chained comparison `lo < x < hi` reads like algebra, and `@assert a
 #| label: finite
 a = 0.5          # nm, half-width of the well
 V0 = 4.0         # eV, depth of the well
-inside(x, lo, hi) = lo + 1e-9 < x < hi - 1e-9 ? 1.0 : (abs(x - lo) < 1e-9 || abs(x - hi) < 1e-9 ? 0.5 : 0.0)
+function inside(x, lo, hi)
+    tol = 1e-9                                       # grid points are floats: allow a rounding margin
+    lo + tol < x < hi - tol && return 1.0            # strictly inside
+    (abs(x - lo) < tol || abs(x - hi) < tol) && return 0.5    # on an edge
+    return 0.0
+end
 V_well(x) = V0 * (1 - inside(x, -a, a))
 z0 = a * sqrt(V0 / hbar2_2m)
 println("z0 = ", round(z0; digits = 3), ", so ", ceil(Int, 2z0 / pi), " bound states")
@@ -330,15 +346,15 @@ println("n   infinite well   transcendental   matrix    shooting")
 for n in 1:4
     println(n, "   ", round(E_exact(n); digits = 4), "          ", round(E_trans[n]; digits = 5), "          ", round(E_well[n]; digits = 5), "   ", round(E_well_shoot[n]; digits = 5))
 end
-println("levels below V0 in the matrix spectrum: ", count(<(V0), E_well))
+println("levels below V0 in the matrix spectrum: ", sum(E_well .< V0))
 println("probability outside the well: ", round.([sum(psi_well[abs.(xw) .> a, n] .^ 2) * hw for n in 1:4]; digits = 3))
-@assert count(<(V0), E_well) == ceil(Int, 2z0 / pi) == length(E_trans)
+@assert sum(E_well .< V0) == ceil(Int, 2z0 / pi) == length(E_trans)
 @assert all(E_trans .< E_exact.(1:4))
 @assert all(abs.(E_well[1:4] .- E_trans) .< 1e-3)
 @assert all(abs.(E_well_shoot .- E_trans) .< 1e-4)
 ```
 
-The four levels all lie below the infinite-well values, because the wave function leaks into the walls and a longer wavelength means a lower energy. The probability outside the well grows from 0.010 for $n = 1$ to 0.408 for $n = 4$: the top level is mostly *outside* the well. The tolerances are looser than for the infinite well: $10^{-3}$ eV for the matrix (observed error up to $3.5\times10^{-4}$ eV, second order but with a large constant because $\psi''$ jumps at the edges), and $10^{-4}$ eV for shooting. The shooting error at $n = 4$ ($1.6\times10^{-5}$ eV, printed below) is box truncation, not integration: the next cell shows it shrinks when the box is widened. It also shows the matrix errors when the well edges are *not* on grid points (box edges at $\pm2.503$ nm): they change sign and reach $1.3\times10^{-3}$ eV, against $3.5\times10^{-4}$ eV with the edges on the grid.
+The four levels all lie below the infinite-well values, because the wave function leaks into the walls and a longer wavelength means a lower energy. The probability outside the well grows from 0.010 for $n = 1$ to 0.408 for $n = 4$: the top level is mostly *outside* the well. The tolerances are looser than for the infinite well: $10^{-3}$ eV for the matrix (observed error up to $3.5\times10^{-4}$ eV; we did not test why it is larger than for the infinite well, but $\psi''$ jumps at the edges, which the second difference represents less well) and $10^{-4}$ eV for shooting. The shooting error at $n = 4$ ($1.6\times10^{-5}$ eV, printed below) is box truncation, not integration: the next cell shows it shrinks when the box is widened. It also shows the matrix errors when the well edges are *not* on grid points. We moved the box edges to $\pm2.503$ nm, which shifts the grid and also changes the box width slightly, so the two effects are not separated. The four errors are all negative and grow to $1.3\times10^{-3}$ eV, above the $10^{-3}$ eV tolerance, against at most $3.5\times10^{-4}$ eV with the edges on the grid.
 
 ```{julia}
 #| label: box-truncation
@@ -360,6 +376,8 @@ hbar_omega = 0.5                         # eV
 omega = hbar_omega * eV / hbar           # rad/s
 k_spring = m_e * omega^2                 # N/m
 V_ho(x) = 0.5 * k_spring * (x * 1e-9)^2 / eV     # eV, for x in nm
+ell = sqrt(hbar2_2m / (hbar_omega / 2))      # nm, classical turning point of the ground state
+@assert abs(V_ho(ell) - hbar_omega / 2) < 1e-9     # ties k_spring to omega: the spring constant puts the turning point where E = V; tolerance: double-precision rounding
 println("omega = ", round(omega / 1e14; digits = 3), "e14 rad/s, period ", round(2pi / omega * 1e15; digits = 2), " fs, k = ", round(k_spring; digits = 3), " N/m")
 xo, ho, E_ho, psi_ho = box_levels(V_ho, -3.0, 3.0; h = 0.005, nev = 8)
 E_ho_shoot = shooting_levels(V_ho; x0 = -3.0, x1 = 3.0, n = 1200, Emin = 0.05, Emax = 4.2)
@@ -377,17 +395,18 @@ for n in (1, 2, 3, 6)
     println("n = ", n - 1, ": dx dk = ", round(dx * dk; digits = 4))
     @assert abs(dx * dk - (n - 1/2)) < 1e-3
 end
-ell = sqrt(hbar2_2m / (hbar_omega / 2))      # nm, classical turning point of the ground state
 println("turning point ", round(ell; digits = 3), " nm; probability beyond it for n = 0: ", round(sum(psi_ho[abs.(xo) .> ell, 1] .^ 2) * ho; digits = 3))
 ```
 
-The ladder is evenly spaced by 0.5 eV with a zero-point energy of 0.25 eV. The matrix error grows with $n$ (largest 0.00029 eV at $n=7$, tolerance $10^{-3}$) as the $h^2E_n^2$ estimate suggests; the shooting error is below $2\times10^{-7}$ (tolerance $10^{-6}$). The oscillator ground state has $\Delta x\,\Delta k = 0.5$, the minimum the uncertainty relation allows, and the other states have $n + \tfrac12$; the tolerance is $10^{-3}$. This product is dimensionless, so it would *not* catch a wrong `hbar2_2m`, but a wrong second derivative would fail it. The ground state also has probability 0.155 of being found beyond the classical turning point (0.390 nm), where a classical oscillator with the same energy could never be. Only levels below the box limit are meaningful: the nodes 0 to 7 confirm none was skipped.
+The ladder is evenly spaced by 0.5 eV with a zero-point energy of 0.25 eV. The matrix error grows with $n$ (largest 0.00029 eV at $n=7$, tolerance $10^{-3}$) as the $h^2E_n^2$ estimate suggests; the shooting error is below $2\times10^{-7}$ (tolerance $10^{-6}$). The oscillator ground state has $\Delta x\,\Delta k = 0.5$, the minimum the uncertainty relation allows, and the other states have $n + \tfrac12$; the tolerance is $10^{-3}$. This product is dimensionless, so it would *not* catch a wrong `hbar2_2m`, but a wrong second derivative would fail it. The ground state also has probability 0.155 of being found beyond the classical turning point (0.390 nm), where a classical oscillator with the same energy could never be. The nodes 0 to 7 confirm that no level was skipped; the $n = 7$ turning point is $0.39\sqrt{15} \approx 1.5$ nm (the turning point grows as $\sqrt{2n+1}$), well inside the $\pm3$ nm box.
 
 ```{julia}
 #| label: fig-levels
 #| fig-cap: "Energy levels and wave functions (offset by their energies) for an infinite well, a finite well and a harmonic oscillator. Dashed lines mark the energies. The vertical scale of psi is arbitrary and the signs are fixed for display."
 #| fig-alt: "Three panels. Left, an infinite well from 0 to 1 nm with vertical walls: four curves at 0.376, 1.50, 3.38 and 6.02 eV with 0, 1, 2 and 3 interior nodes, each returning to its own level at the walls. Middle, a finite well 1 nm wide and 4 eV deep: four curves at 0.26, 1.04, 2.27 and 3.75 eV that leak into the walls, the top one with long tails outside the well. Right, a parabola with five curves evenly spaced at 0.25, 0.75, 1.25, 1.75 and 2.25 eV, each extending slightly beyond where the parabola reaches its level."
-flip(p) = p .* sign(p[findfirst(abs.(p) .> 0.1 * maximum(abs.(p)))])   # fix the arbitrary sign
+# findfirst(cond) gives the first index where cond is true; sign gives +1 or -1.
+# Multiplying by the sign of the first clearly nonzero value fixes the arbitrary sign.
+flip(p) = p .* sign(p[findfirst(abs.(p) .> 0.1 * maximum(abs.(p)))])
 function ladder!(ax, x, psi, E, V, nlev; scale)
     lines!(ax, x, V.(x); color = :black)
     for n in 1:nlev
@@ -450,13 +469,13 @@ println("wrong starting slope, first level found: ", round(find_root(shoot_cosin
 @assert !ok(lowest_two(free_ends = true)[1])
 ```
 
-The doubled kinetic term gives exactly $2E_1 = 0.752$ eV: not subtle. The spacing mistake gives 0.3723 eV, a 1 percent error that only a tight tolerance catches: with a tolerance of $10^{-2}$ eV it would pass. Free ends allow the constant function, so $E_1 = 0$ (it prints as $-0.0$, a rounded tiny negative number). The wrong shooting start finds 0.094 eV, which is $(\pi/2)^2\hbar^2/2m$: a quarter wave, the level of a box with one wall and one mirror. The boundary condition *is* the physics of quantization.
+The doubled kinetic term gives exactly $2E_1 = 0.752$ eV: not subtle. The spacing mistake gives 0.3723 eV, a 1 percent error that only a tight tolerance catches: with a tolerance of $10^{-2}$ eV it would pass. Free ends allow the constant function, so $E_1 = 0$ (it prints as $-0.0$, a rounded tiny negative number). The wrong shooting start finds 0.094 eV, which is $(\pi/2)^2\hbar^2/2m$: a quarter wave, the lowest level of a box with one wall and one free (zero-slope) end. The boundary condition *is* the physics of quantization.
 
 ## Exploration
 
 ### How the number of levels grows with depth
 
-Vary $V_0$ from 0.5 to 14 eV at fixed width and count the levels below $V_0$ (a `do` block is a function written after the call: `map(V0s) do v ... end` runs its body for each `v`).
+Vary $V_0$ from 0.5 to 14 eV at fixed width and count the levels below $V_0$ (a `do` block is a function written after the call: `map(V0s) do v ... end` runs its body for each `v`; `zip(A, B)` later walks two lists in step).
 
 ```{julia}
 #| label: fan
@@ -507,7 +526,8 @@ splitting = [E[2] - E[1] for E in doublets]
 Ebar = [(E[1] + E[2]) / 2 for E in doublets]
 kap = sqrt((4.0 - Ebar[end]) / hbar2_2m)
 println("splitting (eV) for b = 0.1 ... 1.0 nm: ", round.(splitting; sigdigits = 3))
-println("ratio of successive splittings (last four): ", round.(splitting[end-3:end] ./ splitting[end-4:end-1]; digits = 4), ", exp(-kappa * 0.1) = ", round(exp(-kap * 0.1); digits = 4))
+println("ratio of successive splittings (last four): ", round.(splitting[end-3:end] ./ splitting[end-4:end-1]; digits = 4), ", exp(-kappa * 0.1) = ", round(exp(-kap * 0.1); digits = 4), ", exp(-2 kappa * 0.1) = ", round(exp(-2kap * 0.1); digits = 3))
+println("deviation of the last ratio from exp(-kappa * 0.1): ", round(abs(splitting[end] / splitting[end-1] / exp(-kap * 0.1) - 1); sigdigits = 2))
 @assert abs(splitting[end] / splitting[end-1] / exp(-kap * 0.1) - 1) < 0.02
 ```
 
@@ -551,7 +571,6 @@ We ran the chapter's checks against deliberately broken versions of the code (on
 | kinetic term doubled inside `box_levels` | the matrix-error check (the error no longer matches the prediction) |
 | sign of the potential flipped inside `box_levels` | the finite-well bound-state count (the infinite well has $V = 0$ and cannot see it) |
 | spacing in the wrong place (`h^2` multiplying instead of dividing) or $h = L/N$ in place of $L/(N+1)$ | the matrix-error check |
-| "free ends" (derivative-zero boundary) put into `box_levels` | the matrix-error check; the mutants cell shows it separately for the infinite well |
 | eigenvectors not divided by $\sqrt h$ | the overlap with the sine (normalization itself would pass any test that rescales it) |
 | well edge point given $V_0$ instead of $V_0/2$ | the finite-well matrix tolerance |
 | well half-width $2a$ in place of $a$ | the bound-state count |
@@ -560,7 +579,7 @@ We ran the chapter's checks against deliberately broken versions of the code (on
 | sign of the right-hand side of the equation reversed | the count of shooting levels |
 | start with $\psi = 1$, $\psi' = 0$ | the shooting tolerance |
 | `diff(psi)` without the wall segments in `spreads` | the product $\Delta x\,\Delta k$ against its exact value |
-| `k_spring = m_e * omega` | the oscillator cell (it stops with a size mismatch, since the levels found change in number) |
+| `k_spring = m_e * omega` | the turning-point assert in the oscillator cell, which ties `k_spring` to $\omega$ (without it the run crashed with a size mismatch, a crash and not an assert, because the changed spectrum alters the level count) |
 | $e^{-2\kappa b}$ in place of $e^{-\kappa b}$ in the double-well ratio | the 2 percent ratio check |
 | orthonormality of the eigenvectors | nothing, by design: it holds for any symmetric matrix |
 
@@ -593,7 +612,7 @@ We ran each change one at a time on the extracted chapter code and each one stop
 ```julia
 V_wide(x) = V0 * (1 - inside(x, -1.0, 1.0))
 Ev = box_levels(V_wide, -4.0, 4.0; h = 0.01, nev = 12)[3]
-println(count(<(V0), Ev))
+println(sum(Ev .< V0))
 ```
 
 **Problem 2.** The energy scales as $1/m$: $0.376\text{ eV}/1836.15 = 0.2048$ meV. The run gives 0.20479 meV. A heavier particle has lower, more closely spaced levels, which is why quantization is invisible for everyday objects.
