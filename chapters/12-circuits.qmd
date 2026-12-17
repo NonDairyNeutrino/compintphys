@@ -239,8 +239,8 @@ Two nodes tied together and only weakly grounded have enormous potentials (hundr
 megavolts) but a difference of 0.5 V. That difference is right to about nine
 digits, not sixteen, and `cond` of $2\times10^9$ warned us. The floating network
 raises the exception, which is physics speaking: we must choose a reference.
-For a grid with a million unknowns, as in Chapter 11, $N^3/3$ is about
-$3\times10^{17}$ operations, which is why Chapter 11 iterated. For the handful of
+A dense solve with $N$ unknowns costs about $N^3/3$ operations. The grid matrix of
+Chapter 11 is mostly zeros, and iterating exploits that. For the handful of
 unknowns here the direct solve is the right tool.
 
 ### Charging a capacitor
@@ -459,7 +459,9 @@ real test is the one in the cell `bridge-power`: the battery power equals the su
 $I^2R$ (54.4453 mW both). This is energy conservation, in the form that the
 battery's power equals the total dissipated, a result that holds for any network.
 It is a real check because the currents come from Ohm's law with the true resistor
-values. We assert it, and the junction sums, now.
+values. It cannot catch a matrix that describes the wrong *topology* consistently
+(the balanced-bridge and series-parallel checks below do that). We assert it, and
+the junction sums, now.
 
 ```{julia}
 #| label: check-power
@@ -518,10 +520,9 @@ end
 println("N = 50: ", ladder_req(50; R = R_lad), " Ω;  N = 2: ", ladder_req(2; R = R_lad), " Ω")
 ```
 
-The golden-ratio test and the small-$N$ tests are not equal. Suppose the last
-diagonal entry is wrong, `3/R` instead of `2/R`. The golden-ratio check at $N = 50$
-*still passes*, to 15 digits, because an error at the far end of a ladder dies away
-geometrically with the depth into it. The small-$N$ values ($2R$, $5R/3$, $13R/8$)
+The golden-ratio test and the small-$N$ tests are not equal. If the last diagonal
+entry is wrong (`3/R` for `2/R`), the golden-ratio check at $N = 50$ *still passes*
+to 15 digits, since an error at the far end dies away geometrically with depth. The small-$N$ values ($2R$, $5R/3$, $13R/8$)
 are the ones that catch it: with `3/R` the values for $N = 1, 2, 3$ come out as 1500, 1600 and 1615.4 Ω instead
 of 2000, 1666.7 and 1625 Ω, while $N = 50$ gives 1618.0339887498947 Ω, within
 $3\times10^{-13}$ Ω of the golden-ratio value. We keep both tests. Tolerances of
@@ -549,8 +550,8 @@ println("slope = ", round(slope_rc; digits = 3))
 @assert errs_rc[end] < 0.03
 ```
 
-The ratios (2.09, 2.04, 2.02) are tending to 2 and the slope is 1.04. We set the
-slope tolerance of 0.05 from this measured value, not from theory. The first-order estimate of the largest error is
+The ratios (2.09, 2.04, 2.02) tend to 2 from above, so the slope tends to 1 from
+above (1.04 here), and the tolerance 0.05 gives margin. The first-order estimate of the largest error is
 $V_s\,\mathrm{dt}/(2e\tau) = 0.023$ V at $\mathrm{dt} = 2.5$ ms, and we measured
 0.0232, so the bound 0.03 holds with a little room; a step twice as large (0.047)
 fails it.
@@ -568,13 +569,19 @@ E_R = sum(i_rc .^ 2 .* R_rc) * dt                  # J, heat in the resistor
 E_C = 0.5 * C_rc * vc[end]^2                       # J, stored in the capacitor
 E_batt = V_s * sum(i_rc) * dt                      # J, work done by the source
 println("heat ", round(1e3 * E_R; digits = 4), " mJ, stored ", round(1e3 * E_C; digits = 4), " mJ, source ", round(1e3 * E_batt; digits = 4), " mJ")
-println("heat / (C V²/2) = ", round(E_R / (0.5 * C_rc * V_s^2); digits = 4))
+h = dt / τ
+println("heat / (C V²/2) = ", round(E_R / (0.5 * C_rc * V_s^2); digits = 4), ";  1 / (1 - h/2) = ", round(1 / (1 - h / 2); digits = 4))
+println("Euler current below the exact one at every step: ", all(i_rc .<= V_s / R_rc .* exp.(-t_rc ./ τ)))
 @assert abs(E_R / (0.5 * C_rc * V_s^2) - 1) < 0.01
 ```
 
-The heat is 0.5% high, because Euler overestimates the early current by about the
-relative amount $\mathrm{dt}/(2\tau) = 0.005$. The tolerance 1% is twice that. A
-step of 10 ms would give about 5% and fail.
+The heat is 0.5% high, yet the Euler current is below the exact one at every step
+(`all(...)` is true when every test in a list is). With $h = \mathrm{dt}/\tau$ the Euler current is $(V_s/R)(1-h)^n$ and
+the sum is $\sum_n(1-h)^{2n}\mathrm{dt} = \tau/(2-h)$, so the heat is
+$\tfrac12CV_s^2/(1-h/2)$, which is the printed 1.005. The sum of left-hand
+rectangles overestimates the integral by about $h$, and Euler's faster decay
+removes about $h/2$. A step of 10 ms would give $1/(1-0.05) = 1.053$ and fail the
+1% tolerance.
 
 ### The stability limit, by experiment
 
@@ -592,6 +599,7 @@ end
 amp = abs(1 + 1.01 * dt_crit * λ[1])
 println("per-step factor at 1.01 × limit: ", round(amp; digits = 4), ";  over ", round(Int, 5.0 / (1.01 * dt_crit)), " steps: ", round(amp^round(Int, 5.0 / (1.01 * dt_crit)); sigdigits = 3))
 t_s, u_s = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.5 / abs(λ[1]), tmax = 0.02)
+println("first step of v_a at 0.99 × limit, dt × s = ", round(0.99 * dt_crit * s[1]; digits = 2), " V")
 println("dt = 0.75 × limit, first values of v_a: ", round.(u_s[1, 1:8]; digits = 3))
 t_h, u_h = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.5 * dt_crit, tmax = 5.0)
 println("explicit at 0.5 × limit, error at 5 s: ", round.(abs.(u_h[:, end] - exact_two(5.0)); sigdigits = 2), " V")
@@ -603,13 +611,12 @@ println("explicit at 0.5 × limit, error at 5 s: ", round.(abs.(u_h[:, end] - ex
 At 0.5 times the limit the explicit run is also *correct*: it ends within $8.4\times10^{-5}$ V
 of the exact curve at 5 s, and we assert $10^{-3}$ V, since stability alone says nothing about
 correctness (a sign error in the step, or in `exact_two`, fails this assertion). Up to 0.99 times the limit the largest voltage is at most 9.8 V, an overshoot but
-bounded. At 1.01 times it is $1.6\times10^{22}$ V, and at 1.1 times $2.6\times10^{182}$ V.
+bounded (it is the first step, $\mathrm{dt}\,s_1 = 9.80$ V, and it scales with the step). At 1.01 times it is $1.6\times10^{22}$ V, and at 1.1 times $2.6\times10^{182}$ V.
 The per-step factor 1.02 explains the growth: $1.02^{2500}\approx3\times10^{21}$,
 times a few volts of excitation. The bracket between 0.99 and 1.01 is 2% wide, so
 the formula $2/|\lambda|$ is confirmed to about 1%, but note that only those two
-step sizes are asserted. Also notice the 0.75 line: the formula says $\mathrm{dt}$ between
-$1/|\lambda|$ and $2/|\lambda|$ is stable, and indeed the fast mode, for which the factor
-is negative, decays while it alternates in sign. *Stable* does not mean *accurate*.
+step sizes are asserted. In the 0.75 line the fast mode alternates in sign but
+decays (factor $-0.5$ per step). *Stable* does not mean *accurate*.
 
 **Implicit order.** We compare implicit Euler with the exact $v_b(2\text{ s})$ at
 four steps, all far above the explicit limit. First order means a slope of 1.
@@ -648,26 +655,34 @@ fs = 250.0:25.0:1000.0
 I_sim = zeros(length(fs))
 φ_sim = zeros(length(fs))
 power_gap = zeros(length(fs))
+P_src_all = zeros(length(fs))
 for (k, f) in enumerate(fs)
-    I_sim[k], φ_sim[k], P_loss, P_src = steady_state(2π * f)
-    power_gap[k] = abs(P_loss - P_src) / P_loss
+    I_sim[k], φ_sim[k], P_loss, P_src_all[k] = steady_state(2π * f)
+    power_gap[k] = abs(P_loss - P_src_all[k]) / P_loss
 end
+P_formula = 0.5 .* V_amp .* I_sim .* cos.(φ_sim)       # W, (1/2) V I cos φ from the simulated I and φ
+formula_gap = maximum(abs.(P_formula .- P_src_all) ./ P_src_all)
 I_exact = V_amp ./ abs.(Z.(2π .* fs))
 φ_exact = angle.(Z.(2π .* fs))
 println("largest relative difference of I from V/|Z|: ", maximum(abs.(I_sim .- I_exact) ./ I_exact))
 println("largest phase difference: ", maximum(abs.(φ_sim .- φ_exact)), " rad")
 println("largest relative gap between source power and resistor loss: ", maximum(power_gap))
+println("largest relative gap between source power and (1/2) V I cos φ: ", formula_gap)
 @assert maximum(abs.(I_sim .- I_exact) ./ I_exact) < 1e-6
-@assert maximum(abs.(φ_sim .- φ_exact)) < 1e-5
+@assert maximum(abs.(φ_sim .- φ_exact)) < 1e-6
 @assert maximum(power_gap) < 1e-6
+@assert formula_gap < 1e-10
 ```
 
-The three differences are about $10^{-8}$. The tolerances ($10^{-6}$ for amplitude
-and power, $10^{-5}$ rad for phase) are 90 to 800 times the observed values, yet
-tight enough to fail runs with too few steps. We ran broken versions. With 100 steps
-per period the amplitude and the power are off by $1.5\times10^{-6}$ and
-$2.0\times10^{-6}$ and their assertions fail (the looser phase assertion does not
-notice). Stopping at 20 ms, only five decay times, leaves 3% in the amplitude and 14%
+The three differences are $1.1\times10^{-8}$, $1.3\times10^{-8}$ rad
+and $3.8\times10^{-8}$. The tolerances ($10^{-6}$ for amplitude, phase and power)
+are 26 to 90 times the observed values, yet tight enough to fail runs with too few
+steps. The formula $\tfrac12V_\text{amp}I\cos\varphi$ agrees with the source
+power to $4\times10^{-15}$, nearly an identity since both come from the same
+projection, so its tolerance $10^{-10}$ only guards the factor and the $\cos$
+(with $\sin$ in its place it fails). We ran broken versions. With 100 steps
+per period the amplitude, phase and power are off by $1.5\times10^{-6}$,
+$1.6\times10^{-6}$ and $2.0\times10^{-6}$ and all three assertions fail. Stopping at 20 ms, only five decay times, leaves 3% in the amplitude and 14%
 in the power. With the sign of $1/(\omega C)$ in $Z$ reversed, or the sign of the
 phase in the projection flipped, the amplitude or phase assertion fails at once.
 
@@ -685,8 +700,9 @@ function crossing(x, y, level, k)                 # linear interpolation between
     return x[k] + (level - y[k]) / (y[k+1] - y[k]) * (x[k+1] - x[k])
 end
 k_peak = argmax(I2)
-k_lo = findlast(I2[1:k_peak] .< half)
-k_hi = k_peak - 1 + findfirst(I2[k_peak:end] .< half)
+k_lo = findlast(I2[1:k_peak] .< half)             # last sample below half before the peak; the crossing is between k_lo and k_lo + 1
+j = findfirst(I2[k_peak:end] .< half)             # first sample below half, counted from the peak
+k_hi = k_peak - 1 + j                             # the same sample, counted from the start; the crossing is between k_hi - 1 and k_hi
 f_lo = crossing(fs2, I2, half, k_lo)
 f_hi = crossing(fs2, I2, half, k_hi - 1)
 Q_sim = f_res / (f_hi - f_lo)
@@ -711,7 +727,7 @@ explicit Euler at 0.99 and 1.01 times the limit on a logarithmic axis.
 ```{julia}
 #| label: fig-stiff
 #| fig-cap: "Top: voltages on the two capacitors, charged from rest through the circuit of this section, by implicit Euler at dt = 0.05 s (dots) and exactly (black lines). Bottom: |v_a| on a logarithmic axis for explicit Euler at 0.99 and 1.01 times the stability limit 2/|λ_fast| = 1.98 ms."
-#| fig-alt: "Two stacked panels. Top, voltage in volts against time from 0 to 5 seconds: orange dots for the second capacitor rise smoothly from 0 and approach 5 V by the end, lying on a dashed black curve; blue dots for the first capacitor sit at about 5 V from the second point onward, on a solid black line that jumps from 0 to about 5 V at t = 0, with the first blue dot (at 0.05 s) slightly lower, near 4.9 V. Legend at lower right. Bottom, magnitude of the first voltage on a logarithmic axis from 0 to 2 seconds: a blue line for the step 1.01 times the limit starts near 10 volts and climbs as a straight line to about 1e9 volts at 2 s; an orange line for 0.99 times the limit starts at similar size, shows a dense band of oscillation in the first few tenths of a second, and then runs flat at about 5 volts. Legend at upper left."
+#| fig-alt: "Two stacked panels. Top, voltage in volts against time from 0 to 5 seconds: orange dots for the second capacitor rise smoothly from 0 and approach 5 V by the end, lying on a dashed black curve; blue dots for the first capacitor sit at about 5 V from the second point onward, on a solid black line that jumps from 0 to about 5 V at t = 0; the second blue dot (at 0.05 s, 4.857 V) is slightly below the line, and the first blue dot (t = 0, 0 V) is hidden under the first orange one. Legend at lower right. Bottom, magnitude of the first voltage on a logarithmic axis from 0 to 2 seconds: a blue line for the step 1.01 times the limit starts near 10 volts and climbs as a straight line to about 1e9 volts at 2 s; an orange line for 0.99 times the limit starts at similar size, shows a dense band of oscillation in the first few tenths of a second, and then runs flat at about 5 volts. Legend at upper left."
 t_e, u_e = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.99 * dt_crit, tmax = 2.0)
 t_b, u_b = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.01 * dt_crit, tmax = 2.0)
 t_ref = 0:0.001:5
@@ -734,9 +750,8 @@ circuit is just a slow RC with $\tau\approx1$ s. The explicit method nevertheles
 has to keep taking steps shorter than the *dead* mode's time scale. That is
 stiffness: the step is dictated by stability, not by accuracy. The implicit step is
 stable for any `dt`, so we choose it by the accuracy we want on the slow mode. The
-cost per step is a linear solve, which for two unknowns is cheap. The saving here
-is 100 steps against about 2500. Stiff does not mean "changing fast". It is the
-opposite: the solution is smooth and a stiff method is needed to take big steps.
+saving here is 100 steps against about 2500. Stiff does not mean "changing fast":
+the solution is smooth, and a stiff method lets us take big steps.
 
 ### Resonance, pictured
 
@@ -745,14 +760,14 @@ opposite: the solution is smooth and a stiff method is needed to take big steps.
 
 ```{julia}
 #| label: fig-resonance
-#| fig-cap: "Steady-state current amplitude (top) and phase of the current behind the source voltage (bottom) of the series RLC circuit, from the formula V₀/|Z| and arg Z (lines) and from RK4 simulation (dots), at 31 frequencies. The dashed line marks f₀ = 503 Hz."
+#| fig-cap: "Steady-state current amplitude (top) and phase of the current behind the source voltage (bottom) of the series RLC circuit, from the formula V_amp/|Z| and arg Z (lines) and from RK4 simulation (dots), at 31 frequencies. The dashed line marks f₀ = 503 Hz."
 #| fig-alt: "Two stacked panels sharing the horizontal axis, frequency from 250 to 1000 hertz. Top: a blue curve of current amplitude rises from about 0.1 A at 250 Hz to a sharp peak of 1.0 A at a dashed vertical gray line near 503 Hz, then falls, more slowly on the high side, to about 0.1 A at 1000 Hz; 31 orange dots lie on the curve. Legend at upper right. Bottom: phase in radians rises from about minus 1.47 at 250 Hz, steepest where it crosses zero at the dashed line (a dotted horizontal line marks zero), to about plus 1.46 at 1000 Hz; the orange dots lie on the curve."
 f_fine = 250.0:5.0:1000.0
 I_fine = V_amp ./ abs.(Z.(2π .* f_fine))
 φ_fine = angle.(Z.(2π .* f_fine))
 fig = Figure(size = (640, 600))
 ax1 = Axis(fig[1, 1]; ylabel = "current amplitude (A)")
-lines!(ax1, f_fine, I_fine; label = "V₀/|Z|")
+lines!(ax1, f_fine, I_fine; label = "V_amp/|Z|")
 scatter!(ax1, fs, I_sim; color = :darkorange, label = "simulation")
 vlines!(ax1, [f_res]; color = :gray, linestyle = :dash)
 axislegend(ax1; position = :rt)
@@ -776,7 +791,7 @@ current, peaks at $\omega_0$. Problem 6 uses a more damped circuit to show the g
 A network of resistors is a set of linear equations, $Gv = i$, one row per node,
 and one call, `G \ i`, solves it: Gaussian elimination, exact up to rounding. The
 residual only certifies the solver, so check the answer against something
-physical, such as power balance. A circuit with two very different time scales is
+physical, such as power balance, and against an independent paper result. A circuit with two very different time scales is
 stiff: explicit Euler is stable only for $\mathrm{dt} < 2/|\lambda_\text{fast}|$,
 even after the fast mode has died, and beyond that limit it explodes. Implicit
 Euler, $(I - \mathrm{dt}\,M)u_\text{new} = u + \mathrm{dt}\,s$, is stable for any
@@ -818,7 +833,8 @@ the accuracy needed for the slow part.
 
 8. **A network solver.** Write `solve_network(edges, n_nodes; V0)` for any resistor
    network given as a list of `(node_a, node_b, R)`, with node 0 ground and node 1
-   the battery's positive terminal. Return the potentials and the battery current.
+   the battery's positive terminal. `n_nodes` is the highest node number (the bridge
+   has nodes 0 to 3, so `n_nodes = 3`; ground is not counted). Return the potentials and the battery current.
    Test it on the bridge and on the ladder.
 9. **AC by complex impedance.** Give each element an admittance, $1/R$ for a resistor
    and $i\omega C$ for a capacitor, and solve the *complex* system with the same `\`
@@ -861,6 +877,8 @@ Euler at 0.9 times the limit stays below 4.97 V and at 1.1 times reaches
 $7\times10^{69}$ V within 0.5 s. Implicit Euler at 10 ms, 20 times the limit,
 has a worst-node error of 0.029 V at 0.5 s.
 
+`extrema(list)` returns the smallest and largest entries as a pair.
+
 ```julia
 RC20 = 1.0e3 * 1.0e-6
 Mn = zeros(20, 20)
@@ -887,7 +905,9 @@ $\mathrm{dt} = 0.1$ ms gives 0.6415 A (1.5% high, first order again) and with 1 
 it gives 0.75 A. The call is
 `integrate(explicit_step, fill(-R_rlc / L_rlc, 1, 1), [V_amp / L_rlc], [0.0]; dt = 1e-4, tmax = L_rlc / R_rlc)`.
 
-**Build 8.**
+**Build 8.** New constructs, for the solution only: `for (a, b, R) in edges`
+unpacks each tuple into three names; `[0.0; V0; G \ rhs]` stacks numbers and a
+vector into one column (the semicolon means "below").
 
 ```julia
 function solve_network(edges, n_nodes; V0)
