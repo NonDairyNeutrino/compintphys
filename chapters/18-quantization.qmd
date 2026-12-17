@@ -430,6 +430,8 @@ ylims!(ax3, -0.2, 3.5)
 fig
 ```
 
+@fig-levels draws the three sets of levels and wave functions, so the node counts and the even spacing of the oscillator can be seen directly.
+
 ### Break it on purpose
 
 Which mistakes can the infinite-well check see? We rebuild the matrix with `lowest_two`, which has the same body as `box_levels` for $V = 0$ but with switches, and call a result good if $E_1$ is within $10^{-3}$ eV of the exact value (the correct code is off by $7.7\times10^{-6}$). The mutants: the kinetic term doubled; the spacing $L/N$ instead of $L/(N+1)$ (forgetting that the walls are points of the grid too: an off-by-one in the box edge); and "free ends", where the first and last diagonal entries lose their $2\to1$ neighbour (a derivative-zero boundary instead of $\psi = 0$). One shooting mutant starts with $\psi = 1$, $\psi' = 0$ instead of $0$ and $1$. New Julia: `rpad(name, 28)` pads a string with spaces to 28 characters so that columns line up.
@@ -509,6 +511,8 @@ vlines!(ax, E_exact.(1:5); color = :red, linestyle = :dot)
 fig
 ```
 
+@fig-fan plots these energies against $V_0$: each new level enters at the dotted line of the corresponding infinite-well energy.
+
 ### A molecule-like double well
 
 Two wells of width 0.5 nm and depth 4 eV, separated by a barrier of width $b$. The lowest two levels form a pair. How does their splitting depend on $b$? Paper says it should go as $e^{-\kappa b}$ with $\kappa = \sqrt{(V_0 - E)/(\hbar^2/2m)}$ (the *probability* to tunnel goes as the square, $e^{-2\kappa b}$). We compute the splitting for $b = 0.1$ to 1.0 nm. The edges are on grid points again.
@@ -556,6 +560,8 @@ lines!(ax2, collect(bs), splitting[end] .* exp.(kap .* (bs[end] .- bs)); color =
 axislegend(ax2; position = :rt)
 fig
 ```
+
+@fig-double shows the two states, symmetric and antisymmetric, on the left and the splitting against barrier width on the right.
 
 ::: {#nte-quantization .callout-note title="Computational idea: eigenvalue problems"}
 Many physical questions ask not for a solution of an equation but for the special values of a parameter at which a solution with the right boundary behaviour exists. Such an equation is an *eigenvalue problem*. We attacked it two ways. Shooting treats the energy as a knob: integrate across the well and find, by bisection, the energies at which the far boundary condition is met. Diagonalization puts the equation on a grid, turns the second derivative into a matrix, and asks a library routine for all its eigenvalues at once. Agreement between the two, plus node counts and known limits, is the check.

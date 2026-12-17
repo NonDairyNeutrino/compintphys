@@ -524,6 +524,8 @@ axislegend(ax; position = :rb)
 fig
 ```
 
+@fig-binding plots the formula against the nine tabulated nuclei, and shows how flat the curve is near its peak.
+
 ## Checking the result
 
 The checks live next to the code that they test; here is what they can and cannot see.

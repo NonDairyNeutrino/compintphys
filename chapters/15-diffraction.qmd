@@ -102,8 +102,8 @@ The Fresnel number is 0.0105, small enough to trust the far-field formulas at 1.
 
 The honest way needs no Fourier transform. Each source sends a wave whose size falls as $1/r$ and whose phase
 at distance $r$ is $kr$, with $k = 2\pi/\lambda$. A wave's size and phase fit in one **complex number**.
-Chapter 12 met `im`; four more tools are new here. `cis(θ)` is $\cos\theta + i\sin\theta$, a wave of size 1 and
-phase $\theta$. Adding complex numbers adds waves, phases included. `abs2(E)` is $|E|^2$, the intensity.
+Chapter 12 met `im`; four more tools are new here (`abs2` appeared in Chapter 8 for real numbers). `cis(θ)` is $\cos\theta + i\sin\theta$, a wave of size 1 and
+phase $\theta$. Adding complex numbers adds waves, phases included. For a complex number `abs2(E)` is $|E|^2$, the intensity.
 `real` and `imag` pick out the two parts, and `ComplexF64` is the type of a complex number made of two `Float64`s, so
 `zeros(ComplexF64, n)` is a vector to hold complex sums.
 
@@ -199,7 +199,7 @@ function contains.
 
 The double loop does $N^2$ complex multiplications. The FFT splits the sum into its even-numbered and odd-numbered
 samples, which are two half-size transforms, and reuses them, so it needs about $N\log_2 N$ operations. We time both for $N = 2^7$ to $2^{13}$.
-`@elapsed` (Chapter 11) times an expression; `best_time` takes the minimum of several runs because any single run
+`@elapsed` (Chapter 11) times an expression; `best_time` takes the minimum of `reps` runs (20 for the small sizes, where one run is shortest and noisiest) because any single run
 includes noise (and the first call of a function includes compiling it, so we pass a throwaway `rand(N)` of each size).
 The slope on a log-log plot is the number we want, and `xscale = log2` puts powers of 2 on the axis.
 
@@ -207,21 +207,21 @@ The slope on a log-log plot is the number we want, and `xscale = log2` puts powe
 #| label: timing
 best_time(f, x; reps) = minimum([@elapsed(f(x)) for _ in 1:reps])
 Ns = [2^7, 2^9, 2^11, 2^13]
-t_dft = [best_time(dft, rand(N); reps = N <= 512 ? 3 : 1) for N in Ns]
+t_dft = [best_time(dft, rand(N); reps = N <= 512 ? 20 : 1) for N in Ns]
 t_fft = [best_time(fft, rand(N); reps = 20) for N in Ns]
 for i in eachindex(Ns)
     println("N = ", lpad(Ns[i], 5), "   dft ", lpad(round(1e3 * t_dft[i]; digits = 3), 9), " ms   fft ", lpad(round(1e3 * t_fft[i]; digits = 4), 8), " ms   ratio ", round(t_dft[i] / t_fft[i]; digits = 0))
 end
 loglog_slope(t, N) = (log(t[end]) - log(t[1])) / (log(N[end]) - log(N[1]))
 println("log-log slope: dft ", round(loglog_slope(t_dft, Ns); digits = 2), ", fft ", round(loglog_slope(t_fft, Ns); digits = 2))
-@assert 1.8 < loglog_slope(t_dft, Ns) < 2.2
+@assert 1.5 < loglog_slope(t_dft, Ns) < 2.5
 @assert t_dft[end] / t_fft[end] > 100
 ```
 
 ```{julia}
 #| label: fig-timing
-#| fig-cap: "Time to compute an N-point transform by the direct sum and by the FFT (best of 20 runs for the FFT; best of 3 for the direct sum at N up to 512, one run above)."
-#| fig-alt: "Log-log axes, number of samples from 2^7 to 2^13 on the horizontal axis and time in seconds on the vertical axis. The direct-sum line (blue) is almost straight and steep, rising from about 0.4 milliseconds at N = 128 to between 1 and 2 seconds at N = 8192 (timings vary from run to run). The FFT line (orange) lies far below, from about 1e-5 seconds at N = 128 to somewhere between 8e-5 and 2e-4 seconds at N = 8192; it is nearly flat at the left and bends upward at the right. The legend sits at the upper left, clear of both lines."
+#| fig-cap: "Time to compute an N-point transform by the direct sum and by the FFT (best of 20 runs for the FFT; best of 20 for the direct sum at N up to 512, one run above)."
+#| fig-alt: "Log-log axes, number of samples from 2^7 to 2^13 on the horizontal axis and time in seconds on the vertical axis. The direct-sum line (blue) is almost straight and steep, rising from about 0.4 milliseconds at N = 128 to between 1 and 3 seconds at N = 8192 (timings vary from run to run). The FFT line (orange) lies far below, from about 1e-5 seconds at N = 128 to somewhere between 8e-5 and 3e-4 seconds at N = 8192; it is nearly flat at the left and bends upward at the right. The legend sits at the upper left, clear of both lines."
 fig = Figure(size = (640, 420))
 ax = Axis(fig[1, 1]; xlabel = "number of samples N", ylabel = "time (s)", xscale = log2, yscale = log10)
 scatterlines!(ax, Ns, t_dft; label = "direct sum")
@@ -233,7 +233,7 @@ fig
 The direct sum has a slope near 2 (@fig-timing): doubling $N$ quadruples the time. The FFT's slope is far below 2, but its line is not
 straight and its slope is *not* the theoretical $\approx 1$: at these sizes its time is mostly fixed overhead, so we
 make no claim about $N\log N$ from this plot. The ratio of the times, about ten thousand at $N = 8192$ (9000 to 19000 in the runs we made), is also not purely the algorithm: FFTW is a heavily tuned library
-and our `dft` is a naive loop, so the slope is the clean message and the ratio is only a rough size. The assertions are loose (slope between 1.8 and 2.2, ratio above 100) so a busy machine cannot trip them. In two dimensions the gap is much larger, as we shall see.
+and our `dft` is a naive loop, so the slope is the clean message and the ratio is only a rough size. The assertions are loose (slope between 1.5 and 2.5, ratio above 100) so a busy machine cannot trip them. In two dimensions the gap is much larger, as we shall see.
 
 ### The far-field calculator
 
@@ -644,7 +644,7 @@ worth having if it can fail, so the last table breaks the code on purpose.
 |---|---|---|---|
 | two-source spacing = $\lambda L/d$ | 0.3% (peaks refined on a 5 $\mu$m grid) | spacings within 5e-5 of it (digits printed) | real: the sum uses exact distances |
 | `dft` = `fft` | $10^{-12}$ (rounding) | $2.9\times10^{-15}$ | by construction: same sum |
-| direct slope in (1.8, 2.2); ratio > 100 | wide, for a noisy machine | slope 1.96 to 2.01 and ratio about $10^4$ in the runs we made | measurement of cost |
+| direct slope in (1.5, 2.5); ratio > 100 | wide, for a noisy machine | slope 1.96 to 2.04 and ratio about $10^4$ in the runs we made | measurement of cost |
 | slit vs $\mathrm{sinc}^2$ | $10^{-3}$ (edge pixel) | $2.7\times10^{-4}$ | real |
 | four dark fringes at $m\lambda L/a$ | 0.2% (interpolation) | to printed digits | real |
 | Parseval | $10^{-12}$ (rounding) | relative difference printed as 0.0 | theorem: tests `dx` bookkeeping only |

@@ -534,6 +534,8 @@ axislegend(ax; position = :lt)
 fig
 ```
 
+@fig-kepler3 shows the same numbers: the five measured points fall on the dashed line of slope $3/2$.
+
 The `ratio` column compares each measured $T^2/a^3$ with $4\pi^2/GM$, so it is the
 real test of the third law and of the code. It is 0.99965 for Mercury and
 within $3\times10^{-5}$ of 1 for the others, and the fitted exponent is 1.5001.
@@ -625,7 +627,7 @@ video_html(path; alt = "A blue planet circles a gold Sun on an eccentric orbit, 
 ```
 
 **What the animation shows.** (The page does not need the video to be
-understood.) The gray outline is the elliptical orbit, with the Sun at the
+understood.) In @fig-areas the gray outline is the elliptical orbit, with the Sun at the
 focus on the right and the orbit stretching to about 3.2 AU to the left of it.
 The planet runs counter-clockwise. Near the Sun the wedge is short and wide; far
 from the Sun it is long and thin. The text in the corner of every frame reads

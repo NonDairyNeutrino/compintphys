@@ -773,7 +773,7 @@ $1/(f_b - f_a)$ to 2 percent, and the quietest power is below 1 percent of the
 loudest.
 
 In the code, `argmin` is the position of the smallest entry, and
-`lo .<= t .<= hi` is true where `t` lies between `lo` and `hi`.
+`lo .<= t .<= hi` is true where `t` lies between `lo` and `hi`. `abs2(z)` is $|z|^2$ (for a real number just the square), so `sum(abs2, v)` adds the squares of the entries of `v`.
 
 ```{julia}
 #| label: beats

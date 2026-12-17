@@ -571,6 +571,8 @@ end
 fig
 ```
 
+@fig-telescope draws the traced rays: the parallel bundle leaves nearly parallel, and the tilted bundle crosses at an intermediate image and leaves sloping the other way, with the angular magnification of about $-5$ printed above.
+
 ::: {#nte-root-finding .callout-note title="Computational idea: root finding and minimization"}
 Many questions in physics ask for the point where some quantity is zero, or where it is smallest. Bisection halves a bracket that contains a sign change: it is slow, one bit per step, but it cannot fail. Newton's method replaces the function by its tangent line and jumps to where the tangent crosses zero: it roughly doubles the number of correct digits per step, but it needs a good starting guess and, as Problem 6 shows, can diverge from far away. A minimum is a root of the derivative, which is how Fermat's principle (light takes the quickest path) became a computation that reproduced Snell's law without using it.
 :::

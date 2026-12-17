@@ -617,6 +617,8 @@ Legend(fig[2, 2], ax2; orientation = :horizontal)
 fig
 ```
 
+@fig-biot-savart shows both comparisons: the polygon sum on the axis against the closed form on the left, and the error at the centre falling as $1/N^2$ on the right.
+
 ### What the checks can and cannot see
 
 A check that cannot fail teaches nothing, so we mutated the Boris step to see which
