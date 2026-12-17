@@ -19,6 +19,7 @@ in the order they appear, with a link to the box where each is explained.
 14. **Staggered grids (Yee/FDTD)** (Chapter 14): @nte-fdtd. Leapfrog in space and time, a conserved discrete energy, the Courant limit again, numerical dispersion on a grid.
 15. **The FFT as a diffraction calculator** (Chapter 15): @nte-fft-diffraction. Direct sum versus FFT cost, sampling, zero padding, the Nyquist limit and aliasing.
 16. **Root finding and minimization** (Chapter 16): @nte-root-finding. Bisection on a sign change, Newton's method, and a minimum as the root of the derivative (Fermat's principle).
+17. **Dimensionless variables and limiting-case checks** (Chapter 17): @nte-dimensionless. Choosing the problem's own units so the numbers stay of order one, and testing a new formula against its old limit at several small values of the parameter.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->

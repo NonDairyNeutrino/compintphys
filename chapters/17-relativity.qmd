@@ -1,0 +1,706 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/17-relativity.ipynb
+---
+
+# Special Relativity and Fast Particles {#sec-relativity}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Two questions, before any physics.
+
+A muon made high in the atmosphere lives, on average, 2.2 microseconds before it decays. Even at the speed of light that is only 660 m, yet muons made about 15 km up reach the ground in numbers. How?
+
+An electron sits in a field of 1 MV/m, a field of the order used in accelerating cavities. Newton's second law says its speed grows without limit, and after 1.7 ns it would be going faster than light. What does it really do?
+
+The same two postulates answer both. This chapter is also the book's lesson in **dimensionless variables**: we will set $c = 1$ and write speeds as $\beta = v/c$, so the numbers stay of order one and the physics shows up in what multiplies what. Its second theme is a kind of test. A relativistic formula must turn into its Newtonian cousin when $\beta$ is small, and we can run that test in code.
+
+## The pen-and-paper model
+
+Knight Chapter 36 has the full treatment. We need a recap, with no derivations.
+
+**Postulates.** The laws of physics are the same in every inertial frame, and light travels at $c$ in every inertial frame. Let S' move at velocity $+v$ along $x$ relative to S, and write
+$$\beta = \frac{v}{c}, \qquad \gamma = \frac{1}{\sqrt{1-\beta^2}}.$$
+We measure time as the length $ct$, so $c$ disappears from the formulas. An event with coordinates $(x, ct)$ in S has coordinates
+$$x' = \gamma\,(x - \beta\,ct), \qquad ct' = \gamma\,(ct - \beta\,x)$$
+in S'. The inverse is the same with $\beta \to -\beta$. This map keeps $(ct)^2 - x^2$ unchanged, a fact we will test.
+
+**Light clock and rod.** A clock is a light pulse bouncing between mirrors a distance $L_0$ apart, ticking every $L_0/c$ when at rest. A lab that sees the clock move at speed $v$ sees the light follow a diagonal, longer path at the same speed $c$, so the tick takes $\gamma$ times longer: $\Delta t = \gamma\,\Delta t_0$. A rod of **proper length** $L_0$ (its length in its own rest frame; likewise **proper time** is time on a clock that travels with the thing) measured by reading both ends at the same time in the lab has length $L_0/\gamma$.
+
+**Velocity addition.** A particle moving at $\beta_2$ in S', with S' moving at $\beta_1$ in S, moves in S at
+$$\beta = \frac{\beta_1 + \beta_2}{1 + \beta_1\beta_2}.$$
+
+**Momentum and energy.** $p = \gamma m v$, $E = \gamma m c^2$, kinetic energy $(\gamma-1)mc^2$, and $E^2 = (pc)^2 + (mc^2)^2$. Newton's second law keeps its form, $\mathrm{d}p/\mathrm{d}t = F$, with the new $p$. Solving for the speed gives $v = c\,p/\sqrt{m^2c^2 + p^2}$. Measure momentum in units of $mc$ and this is
+$$\beta = \frac{p}{\sqrt{1+p^2}}.$$
+The kinetic energy $\tfrac12 mv^2$ of Chapters 1 and 3 is the first term of $(\gamma-1)mc^2$ when $\beta$ is small.
+
+**A constant force** gives $p = Ft$ exactly. With $\tau = Ft/(mc)$,
+$$\beta = \frac{\tau}{\sqrt{1+\tau^2}}, \qquad x = \frac{mc^2}{F}\left(\sqrt{1+\tau^2} - 1\right),$$
+where Newton says $\beta = \tau$. The speed approaches 1 and never reaches it.
+
+## The computational model
+
+### Constants, gamma, and the Lorentz transformation
+
+Chapters 13 and 14 computed the speed of light from $\mu_0$ and $\epsilon_0$ and called it `c_light`. We keep that name, but give it its defined value: the SI metre is defined from this number, so it is exact. Rest energy in MeV is $m c^2/q_e/10^6$.
+
+```{julia}
+#| label: constants
+c_light = 299_792_458.0  # m/s, speed of light (exact in SI)
+m_e = 9.1093837015e-31   # kg, electron mass
+q_e = 1.602176634e-19    # C, elementary charge
+mc2_MeV = m_e * c_light^2 / q_e / 1e6    # MeV, electron rest energy
+println("electron rest energy = ", round(mc2_MeV; digits = 4), " MeV")
+```
+
+Greek letters stand for physical quantities in this chapter, so $\beta$ and $\gamma$ are `β` and `γ` in the code (type `\beta` then Tab in a notebook). Here is $\gamma$ over the range of speeds we will meet.
+
+```{julia}
+#| label: gamma-table
+gamma_of(β) = 1 / sqrt(1 - β^2)
+for β in [0.1, 0.5, 0.6, 0.9, 0.98, 0.99, 0.998]
+    println("β = ", β, "   γ = ", round(gamma_of(β); digits = 4))
+end
+```
+
+At $\beta = 0.5$ $\gamma$ is still only 1.15, and above 0.9 it grows fast.
+
+The transformation is `boost(x, ct; β)`. The **convention**, stated once: it takes the coordinates $(x, ct)$ of an event in a frame S and returns that event's coordinates in a frame S' that moves at velocity $+\beta c$ relative to S. To go the other way, pass `-β`. The example is worked by hand. S' moves at $0.6c$, so $\gamma = 1.25$. The event $(x, ct) = (3, 5)$ lies on the worldline of S''s origin, since $x = 0.6 \times 5$. So S' sees it at $x' = 0$, and $ct' = 1.25\,(5 - 0.6 \times 3) = 4$.
+
+```{julia}
+#| label: boost
+function boost(x, ct; β)
+    γ = gamma_of(β)
+    return γ * (x - β * ct), γ * (ct - β * x)
+end
+x_p, ct_p = boost(3.0, 5.0; β = 0.6)
+println("event (x, ct) = (3, 5) in S is (", x_p, ", ", ct_p, ") in S'")
+@assert abs(x_p) < 1e-12 && isapprox(ct_p, 4.0; rtol = 1e-12)     # the hand result
+```
+
+The numbers match the hand arithmetic (`isapprox(a, b; rtol = r)` asks whether $a$ and $b$ agree to relative precision $r$; `atol` is the absolute version). A wrong sign or a swapped $\gamma$ would break this at once.
+
+@fig-spacetime is a picture of the transformation, not a calculation. The page axes are S, in units of $L_0$. The gray grid is S': lines of constant $x'$ (steep) and of constant $ct'$ (shallow). Three things to read off. The solid black line is the worldline of a clock at rest in S'; its first tick, the blue dot, is at $ct = 1.25$, not 1. The dotted line is the far end of a rod at rest in S' and 1 unit long; where it crosses $ct = 0$ the rod's far end is at 0.8, the red segment. And the dashed gold light lines sit at 45 degrees, just as they would on S''s grid: the grid is slanted symmetrically about them.
+
+```{julia}
+#| label: fig-spacetime
+#| fig-cap: "Spacetime diagram of one transformation. The page axes are frame S; the gray grid is frame S', moving at β = 0.6, drawn as lines of constant x' and constant ct'. The solid black line is the worldline of a clock at rest in S' and the blue dots mark its ticks at ct' = 0 and 1. The dotted line is the far end of a 1-unit rod at rest in S', and the red segment is the rod as measured in S at ct = 0. Dashed gold lines are light."
+#| fig-alt: "A spacetime diagram with x from -1 to 3 and c t from -0.5 to 3 on equal scales. A gray grid of slanted lines: one family steeply rising to the right, the other shallowly rising to the right. Two gold dashed lines cross at the origin at 45 degrees, one rising and one falling to the right. A thick black line rises steeply from the origin to the right, passing a blue dot at x about 0.75, c t 1.25 labelled c t = 1.25; a second blue dot is at the origin. A black dotted line parallel to it starts at the lower middle, crosses c t = 0 at x = 0.8 and meets the rising gold line. A thick red segment lies along c t = 0 from x = 0 to 0.8. The legend is at the lower right."
+β_s = 0.6
+u = [-6.0, 8.0]
+fig = Figure(size = (640, 560))
+ax = Axis(fig[1, 1]; xlabel = "x (units of L0)", ylabel = "c t (units of L0)", aspect = DataAspect())
+for n in -1:3
+    xa, ta = boost(n, u[1]; β = -β_s)      # a line of constant x' = n
+    xb, tb = boost(n, u[2]; β = -β_s)
+    lines!(ax, [xa, xb], [ta, tb]; color = (:gray, 0.6), linewidth = 1)
+    xa, ta = boost(u[1], n; β = -β_s)      # a line of constant ct' = n
+    xb, tb = boost(u[2], n; β = -β_s)
+    lines!(ax, [xa, xb], [ta, tb]; color = (:gray, 0.6), linewidth = 1)
+end
+lines!(ax, [-1, 3], [-1, 3]; color = :goldenrod, linestyle = :dash, label = "light")
+lines!(ax, [-1, 3], [1, -3]; color = :goldenrod, linestyle = :dash)
+xa, ta = boost(0.0, 3.0; β = -β_s)
+lines!(ax, [0, xa], [0, ta]; color = :black, linewidth = 2.5, label = "worldline x' = 0")
+xa, ta = boost(1.0, -1.0; β = -β_s)
+xb, tb = boost(1.0, 3.0; β = -β_s)
+lines!(ax, [xa, xb], [ta, tb]; color = :black, linewidth = 2.5, linestyle = :dot, label = "worldline x' = 1")
+lines!(ax, [0, 0.8], [0, 0]; color = :crimson, linewidth = 4, label = "rod in S: 0.8")
+xt, tt = boost(0.0, 1.0; β = -β_s)
+scatter!(ax, [0, xt], [0, tt]; color = :blue, markersize = 12, label = "clock ticks")
+text!(ax, xt - 0.55, tt + 0.1; text = "ct = 1.25")
+xlims!(ax, -1.0, 3.0)
+ylims!(ax, -0.5, 3.0)
+axislegend(ax; position = :rb)
+fig
+```
+
+### Velocity addition
+
+The surprising thing about the addition formula is the number it gives. Two speeds of $0.9c$ do not make $1.8c$.
+
+```{julia}
+#| label: velocity-addition
+add_beta(β1, β2) = (β1 + β2) / (1 + β1 * β2)
+println("Newton: ", 0.9 + 0.9, "   Einstein: ", add_beta(0.9, 0.9))
+println("with light: ", add_beta(0.9, 1.0), "   slow: ", add_beta(0.001, 0.001))
+```
+
+Adding light to anything gives light, exactly, and two slow speeds add almost as Newton said.
+
+### Dimensionless variables
+
+In SI units the formulas carry $c = 3\times10^8$ and $m = 9.1\times10^{-31}$, and powers of ten multiply each other so that a bug can hide. We follow a recipe. (1) Choose a natural unit for each quantity from the problem's own parameters; here a time unit $mc/F$, a length unit $mc^2/F$ and a momentum unit $mc$. (2) Write the equations in them, so that $m$, $c$ and $F$ are all 1. (3) Integrate. (4) Convert the answer at the end. For the electron in 1 MV/m the two units are printed below, so that "5 time units" can be read as nanoseconds and metres.
+
+### Why momentum is the state variable
+
+The relativistic equation can be written for the speed instead: differentiating $p = \gamma m v$ (Knight shows it) gives $\mathrm{d}v/\mathrm{d}t = F/(\gamma^3 m)$, which in our units is $\mathrm{d}\beta/\mathrm{d}\tau = (1-\beta^2)^{3/2}$. That looks like Chapter 1's problem and we could step it by Euler's method. It works in a loose sense: $\beta$ creeps up toward 1. But nothing stops a step from landing at or beyond $\beta = 1$, where $\gamma$ is infinite or the root of a negative number.
+
+The fix is to step $p$ instead. $\mathrm{d}p/\mathrm{d}\tau = F$ is exactly the form of Newton's second law that we stepped in Chapter 1, and $\beta = p/\sqrt{1+p^2}$ is below 1 for every value of $p$, so no step size can break the speed limit. That is a structural guarantee, not an accuracy result. We write three integrators with the same call pattern. `euler_beta` steps $\beta$ (the wrong form). `euler_p` is Euler's method in $p$, moving the position with the old speed. `evolve_p` is Chapter 6's kick-drift-kick with $p$ as the kicked variable: half a kick, $p \to p + F\,\mathrm{d}\tau/2$; a drift at the half-kicked speed, $x \to x + \beta(p)\,\mathrm{d}\tau$; half a kick. The force is a function of position, `force(x)`, so the same code later runs a spring. In these cells time is $\tau$ and `dt` is a step in $\tau$ (the formulas above write it $\mathrm{d}\tau$). `evolve_p` also takes a keyword `speed`, the function turning momentum into speed; it defaults to `beta_of_p`, and `speed = p -> p` turns it into Newton's $v = p/m$. (`p -> p` is a function written inline, as in Chapter 5; a keyword may default to any function defined earlier.)
+
+```{julia}
+#| label: dimensionless-dynamics
+E0 = 1e6                      # V/m, electric field
+F0 = q_e * E0                 # N, force on the electron
+t_unit = m_e * c_light / F0   # s, time unit
+x_unit = m_e * c_light^2 / F0 # m, length unit
+println("time unit = ", round(t_unit * 1e9; digits = 3), " ns, length unit = ", round(x_unit; digits = 4), " m")
+
+beta_of_p(p) = p / sqrt(1 + p^2)     # speed over c, from momentum over mc
+
+function evolve_p(force, x0, p0; dt, tmax, speed = beta_of_p)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    p = zeros(N + 1)
+    x[1], p[1] = x0, p0
+    for i in 1:N
+        p_half = p[i] + force(x[i]) * dt / 2
+        x[i+1] = x[i] + speed(p_half) * dt
+        p[i+1] = p_half + force(x[i+1]) * dt / 2
+        t[i+1] = t[i] + dt
+    end
+    return t, x, p
+end
+
+function euler_p(force, x0, p0; dt, tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    p = zeros(N + 1)
+    x[1], p[1] = x0, p0
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        x[i+1] = x[i] + beta_of_p(p[i]) * dt
+        p[i+1] = p[i] + force(x[i]) * dt
+    end
+    return t, x, p
+end
+
+function euler_beta(x0, β0; dt, tmax)       # the wrong form: steps the speed itself
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    β = zeros(N + 1)
+    x[1], β[1] = x0, β0
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        x[i+1] = x[i] + β[i] * dt
+        β[i+1] = β[i] + (1 - β[i]^2)^1.5 * dt
+    end
+    return t, x, β
+end
+
+push_const(x) = 1.0     # constant force, in units of F
+tau_end = 5.0           # time, in units of m c / F
+beta_exact = beta_of_p(tau_end)
+x_exact = sqrt(1 + tau_end^2) - 1
+println("exact at τ = 5: β = ", round(beta_exact; digits = 5), ", x = ", round(x_exact; digits = 5))
+println("in SI: t = ", round(tau_end * t_unit * 1e9; digits = 2), " ns, x = ", round(x_exact * x_unit; digits = 3), " m")
+```
+
+So after 8.5 ns the electron has moved 2.1 m and is going at $0.981c$. Newton would say $\beta = 5$. How the step size can break the wrong form:
+
+```{julia}
+#| label: wrong-form
+_, _, β_big = euler_beta(0.0, 0.0; dt = 1.0, tmax = 4.0)
+println("stepping β with dt = 1:  ", β_big)
+_, _, p_big = euler_p(push_const, 0.0, 0.0; dt = 2.0, tmax = 10.0)
+println("stepping p with dt = 2, β = ", round.(beta_of_p.(p_big); digits = 4))
+@assert all(abs.(beta_of_p.(p_big)) .< 1)
+```
+
+One step of size 1 lands on $\beta = 1.0$ and stays, where $\gamma$ is infinite. With $\mathrm{d}\tau = 2$ the first step reaches $\beta = 2.0$ and the second raises $1 - 4 = -3$ to the power $1.5$, which is an error in Julia (we did not put it in a cell). Stepping $p$ at the same large step stays below 1 by construction, and the assert says so.
+
+## Checking the result
+
+We have two kinds of check. **Invariants** are things that must not change when we change frame or time step. **Limits** compare with the Newtonian answer as $\beta \to 0$. We also say, for each, whether it can fail.
+
+### The interval, the light clock, and the rod
+
+The interval $(ct)^2 - x^2$ should be the same in both frames: 25 - 9 = 16 in S and $16 - 0 = 16$ in S'. This is an identity of the algebra of `boost`, so it checks the code (signs, factors) and not relativity. The light clock is the same kind of test: transform "the light reaches the top mirror", the event $(x', ct') = (0, L_0)$ in the clock's frame, into the lab with $\beta \to -\beta$, and check that the lab photon travelled $\sqrt{x^2 + L_0^2} = ct$ and that $ct/L_0 = \gamma$. The rod: the far end $(L_0, -\beta L_0)$ in S' is the event "far end at $ct = 0$ in S"; we read $x$ in S.
+
+```{julia}
+#| label: checks-interval
+@assert isapprox(ct_p^2 - x_p^2, 5.0^2 - 3.0^2; rtol = 1e-12)
+
+L0 = 0.3                 # m, separation of the clock's mirrors
+β_clock = 0.6
+x_up, ct_up = boost(0.0, L0; β = -β_clock)      # S' back to S
+path = sqrt(x_up^2 + L0^2)
+println("lab frame: x = ", round(x_up; digits = 4), " m, c t = ", round(ct_up; digits = 4),
+        " m, photon path = ", round(path; digits = 4), " m, γ = ", gamma_of(β_clock))
+@assert isapprox(path, ct_up; rtol = 1e-12)
+@assert isapprox(ct_up / L0, gamma_of(β_clock); rtol = 1e-12)
+@assert x_up > 0                                # the clock has moved in the +x direction
+
+L_rod = 1.0              # m, proper length
+x_end, ct_end = boost(L_rod, -β_clock * L_rod; β = -β_clock)
+println("rod in S: far end at x = ", x_end, " m when c t = ", ct_end)
+@assert isapprox(x_end, L_rod / gamma_of(β_clock); rtol = 1e-12)
+@assert abs(ct_end) < 1e-12
+```
+
+The tolerance $10^{-12}$ is a few operations of rounding on numbers of order 1. The photon's path is the 3-4-5 triangle $0.225, 0.3, 0.375$ m, so the tick is $\gamma = 1.25$ times longer. This is a test of our code against the postulate: the clock result uses `gamma_of` on both sides, so what it can catch is a wrong `boost`, not a wrong `gamma_of`.
+
+The clock gets one more, independent, test. Simulate a photon in the lab, without `boost` or `gamma_of`, using only the second postulate: the photon moves along $x$ with the clock, at $\beta c$, and its speed is $c$, so its vertical speed is $c\sqrt{1-\beta^2}$. Bounce it between mirrors a distance 1 apart, in units where $c = 1$, step it in time, and count the steps for 20 ticks.
+
+```{julia}
+#| label: checks-clock-simulation
+function lab_tick_time(β; ticks, dt)     # lab time per tick (units: c = 1, mirror gap = 1)
+    vy = sqrt(1 - β^2)                   # the photon's speed is 1, and its x speed is β
+    y, direction, hits, steps = 0.0, 1, 0, 0
+    while hits < ticks
+        y += direction * vy * dt
+        steps += 1
+        if y >= 1 || y <= 0              # reached a mirror: reverse
+            direction = -direction
+            hits += 1
+        end
+    end
+    return steps * dt / ticks
+end
+tick = lab_tick_time(0.6; ticks = 20, dt = 1e-4)
+println("simulated tick = ", round(tick; digits = 4), " lab units of 1/c;  γ = ", gamma_of(0.6))
+@assert isapprox(tick, gamma_of(0.6); rtol = 1e-3)
+```
+
+The loop can gain a step or two per bounce (a mirror is detected only after the photon has gone through it, so the count is rounded up to whole steps of $\mathrm{d}t = 10^{-4}$), which is a few parts in $10^{4}$ of a tick of 1.25, and we allow $10^{-3}$. This does test time dilation: the simulation's only relativity is the speed limit.
+
+### Velocity addition from two boosts
+
+A particle that moves at $0.9c$ in S' ($x' = 0.9\,s$, $ct' = s$) is boosted into S by passing $\beta = -0.9$ and its velocity is $x/ct$. The formula and the function were written separately, but both are algebra, so agreement means the two agree, not that nature does. The independent number is the hand arithmetic $1.8/1.81 = 0.99448$.
+
+```{julia}
+#| label: checks-velocity-addition
+s_param = 2.0
+xS, ctS = boost(0.9 * s_param, s_param; β = -0.9)
+println("velocity from two boosts: ", xS / ctS, "   formula: ", add_beta(0.9, 0.9))
+@assert isapprox(xS / ctS, add_beta(0.9, 0.9); rtol = 1e-12)
+@assert isapprox(add_beta(0.9, 0.9), 0.99448; atol = 1e-5)
+```
+
+### Limiting cases
+
+This is the central test of the chapter. For small $\beta$ each relativistic quantity should differ from its Newtonian version by a known multiple of $\beta^2$: the kinetic energy $(\gamma-1)$ against $\beta^2/2$ by $\tfrac34\beta^2$, the momentum $\gamma\beta$ against $\beta$ by $\tfrac12\beta^2$, the velocity sum against $2\beta$ by $-\beta^2$. We compute the relative differences at five speeds. The kinetic energy is computed two ways, and the reason is below the table: `ke_naive` is $\gamma - 1$ as written, `ke_stable` is the algebraically identical $\beta^2/\big(\sqrt{1-\beta^2}\,(1+\sqrt{1-\beta^2})\big)$, got by multiplying $\gamma - 1$ by $(\gamma+1)/(\gamma+1)$.
+
+```{julia}
+#| label: checks-limiting
+ke_newton(β) = β^2 / 2
+ke_naive(β) = gamma_of(β) - 1
+ke_stable(β) = β^2 / (sqrt(1 - β^2) * (1 + sqrt(1 - β^2)))
+
+betas = [1e-4, 1e-3, 1e-2, 1e-1, 0.5]
+d_ke = ke_stable.(betas) ./ ke_newton.(betas) .- 1
+d_ke_naive = ke_naive.(betas) ./ ke_newton.(betas) .- 1
+d_p = gamma_of.(betas) .- 1
+d_add = add_beta.(betas, betas) ./ (2 .* betas) .- 1
+println("   β      KE (naive)   KE (stable)   momentum   addition")
+for k in eachindex(betas)
+    println(rpad(betas[k], 8), join(lpad.(round.([d_ke_naive[k], d_ke[k], d_p[k], d_add[k]]; sigdigits = 3), 13)))
+end
+println("difference / β²:  KE ", round.(d_ke ./ betas .^ 2; digits = 4))
+for k in 1:4
+    @assert isapprox(d_ke[k] / betas[k]^2, 0.75; rtol = 0.02)
+    @assert isapprox(d_p[k] / betas[k]^2, 0.5; rtol = 0.02)
+    @assert isapprox(d_add[k] / betas[k]^2, -1.0; rtol = 0.02)
+end
+```
+
+The stable column divided by $\beta^2$ is 0.75 at the first three speeds and 0.7563 at $\beta = 0.1$. We assert the coefficients at the four smallest $\beta$ to 2 percent, because the next term is of relative order $\beta^2$ (0.8 percent at $\beta = 0.1$, so inside the tolerance). At $\beta = 0.5$ the ratio is 0.95, outside the limit, which is why that row is excluded: a limit test only holds near the limit. A wrong coefficient, say $\tfrac38$ for $\tfrac34$, fails this at once, because the test checks the number and not just the trend.
+
+Now the naive column. At $\beta = 10^{-4}$ it gives $3.83\times10^{-8}$ where the true value is $7.5\times10^{-9}$: $\gamma$ is within $5\times10^{-9}$ of 1, and double precision keeps about $10^{-16}$ of it, so the subtraction $\gamma - 1$ keeps only a few digits. The test of the formula failed because its arithmetic is unstable at small $\beta$. @fig-limits shows all of it on log axes: the three corrections fall as $\beta^2$, and the naive kinetic energy scatters below $\beta \approx 2\times10^{-4}$.
+
+```{julia}
+#| label: fig-limits
+#| fig-cap: "Relative difference from the Newtonian value against β = v/c, on logarithmic axes, for the kinetic energy (stable form), the momentum and the velocity addition. The dashed reference has slope 2. The gray dots are the kinetic energy computed naively as γ - 1."
+#| fig-alt: "Log-log plot of relative difference from Newtonian against beta from 1e-4 to about 0.5. Three straight lines of slope 2 rise from the lower left to the upper right, from about 1e-8 at beta 1e-4 to about 0.3 at the right: the velocity-addition and kinetic-energy lines nearly coincide at the top, the momentum line is below them, and a black dashed reference line of slope 2 is the lowest. Gray dots lie on the kinetic-energy line from beta about 2e-4 upward; at the three leftmost points they miss it: one is about five times above the line and two are roughly five to ten times below it. The legend is at the lower right."
+bs = 10 .^ range(-4, -0.3, length = 60)
+fig = Figure(size = (640, 440))
+ax = Axis(fig[1, 1]; xlabel = "β = v/c", ylabel = "relative difference from Newtonian",
+          xscale = log10, yscale = log10)
+scatter!(ax, bs, abs.(ke_naive.(bs) ./ ke_newton.(bs) .- 1); color = (:gray, 0.8), markersize = 6,
+         label = "KE, γ - 1 computed naively")
+lines!(ax, bs, ke_stable.(bs) ./ ke_newton.(bs) .- 1; label = "KE, stable form")
+lines!(ax, bs, gamma_of.(bs) .- 1; label = "momentum, p/(mv) - 1")
+lines!(ax, bs, abs.(add_beta.(bs, bs) ./ (2 .* bs) .- 1); label = "velocity addition")
+lines!(ax, bs, 0.3 .* bs .^ 2; color = :black, linestyle = :dash, label = "slope 2 reference")
+ylims!(ax, 1e-9, 1)
+axislegend(ax; position = :rb)
+fig
+```
+
+### Energy and momentum in SI units
+
+Electrons through 1 kV, 100 kV, 1 MV and 10 MV: the kinetic energy is $q_eV$, the total energy $E = KE + mc^2$, $\gamma = E/mc^2$, and the table compares $E^2$ with $(pc)^2 + (mc^2)^2$. The last column is what the Newtonian formula $\sqrt{2\,KE/mc^2}$ would say for the speed. Bertozzi measured exactly this kind of table in 1964: the speed of electrons of known energy, which Newton gets wrong.
+
+```{julia}
+#| label: checks-potentials
+println("   V (volts)   γ         β        KE (keV)   β Newton   (E² - (pc)² - (mc²)²) / E²")
+for V in [1e3, 1e5, 1e6, 1e7]
+    KE = q_e * V
+    E = KE + m_e * c_light^2
+    γ = E / (m_e * c_light^2)
+    β = sqrt(1 - 1 / γ^2)
+    p = γ * m_e * β * c_light
+    resid = (E^2 - (p * c_light)^2 - (m_e * c_light^2)^2) / E^2
+    β_newton = sqrt(2 * KE / (m_e * c_light^2))
+    println(rpad(V, 10), lpad(round(γ; digits = 5), 10), lpad(round(β; digits = 5), 10),
+            lpad(round(KE / q_e / 1e3; digits = 1), 10), lpad(round(β_newton; digits = 3), 10),
+            "      ", resid)
+    @assert abs(resid) < 1e-12
+end
+```
+
+The assertion allows $10^{-12}$ relative to $E^2$; the printed residuals are $10^{-16}$, rounding. This is honestly the same identity written twice, because $E$ comes from the energy and $p$ from $\gamma m\beta c$. What it can catch is a mistake in the formulas or the units, for instance $c$ where $c^2$ belongs. It is not an independent test of $E^2 = (pc)^2 + (mc^2)^2$; the next one is. Newton would call the 1 MV electron $1.98c$ and the 10 MV electron $6.26c$ (his formula does not know about the limit). The electron at 1 MV is at $0.941c$, and the energy $qV$ of Chapter 11 is still the kinetic energy gained even though $v = \sqrt{2qV/m}$ does not follow.
+
+### Work and energy against momentum, and the order of accuracy
+
+Here is the independent test. In the dimensionless run the particle's total energy is $1 + x$, its rest energy plus the work $Fx$ done on it, which uses only the position the integrator produced. Its momentum is $p$, which uses only the momentum. Then $(1+x)^2 - p^2 - 1$ should vanish, and it comes from two different lines of the integrator, not an identity. We also measure the order of the error in $x(5)$ from the last two of six halvings of $\mathrm{d}t$, as in Chapter 2.
+
+```{julia}
+#| label: checks-dynamics
+dts = [0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625]
+err_beta = zeros(length(dts))
+err_p = zeros(length(dts))
+err_kdk = zeros(length(dts))
+err_work = zeros(length(dts))
+for (k, h) in enumerate(dts)
+    _, x_eb, _ = euler_beta(0.0, 0.0; dt = h, tmax = tau_end)
+    _, x_ep, _ = euler_p(push_const, 0.0, 0.0; dt = h, tmax = tau_end)
+    _, x_kdk, p_kdk = evolve_p(push_const, 0.0, 0.0; dt = h, tmax = tau_end)
+    err_beta[k] = abs(x_eb[end] - x_exact)
+    err_p[k] = abs(x_ep[end] - x_exact)
+    err_kdk[k] = abs(x_kdk[end] - x_exact)
+    err_work[k] = maximum(abs.((1 .+ x_kdk) .^ 2 .- p_kdk .^ 2 .- 1))
+end
+order(e) = (log(e[end]) - log(e[end-1])) / (log(dts[end]) - log(dts[end-1]))
+println("order of the error in x:  Euler in β ", round(order(err_beta); digits = 2),
+        ",  Euler in p ", round(order(err_p); digits = 2),
+        ",  kick-drift-kick ", round(order(err_kdk); digits = 2))
+println("work-energy residual at dt = ", dts[end], ": ", err_work[end], ", order ", round(order(err_work); digits = 2))
+@assert abs(order(err_kdk) - 2) < 0.1
+@assert abs(order(err_p) - 1) < 0.1
+@assert abs(order(err_work) - 2) < 0.1
+@assert err_work[end] < 1e-3
+
+_, _, p_run = evolve_p(push_const, 0.0, 0.0; dt = 0.5, tmax = tau_end)
+println("momentum error after ", length(p_run) - 1, " steps: ", abs(p_run[end] - tau_end))
+```
+
+We assert orders to within 0.1 of the ideal, because a slope from two points a factor 2 apart is good to about 0.02 here, and the residual below $10^{-3}$, ten times what we see. The momentum error is exactly 0.0, but that is **by construction**: a constant force adds $F\,\mathrm{d}\tau$ every step, and no method that adds $F\,\mathrm{d}\tau$ per step could spoil it. We therefore do not count it as evidence for the method, and that is why the work-energy residual is the check. The positions say the rest: Euler in $p$ is first order, so stepping $p$ buys the speed limit and not accuracy in $x$; kick-drift-kick is second order.
+
+The same run now with Newton's $p = mv$, by `speed = p -> p`, is the failure we are guarding against. We assert both that it breaks the speed limit and that the work-energy test notices.
+
+```{julia}
+#| label: checks-newton
+_, x_nt, p_nt = evolve_p(push_const, 0.0, 0.0; dt = 0.0625, tmax = tau_end, speed = p -> p)
+_, x_rl, p_rl = evolve_p(push_const, 0.0, 0.0; dt = 0.0625, tmax = tau_end)
+println("largest speed:  Newton ", maximum(p_nt), " c,  relativistic ", round(maximum(beta_of_p.(p_rl)); digits = 5), " c")
+println("work-energy residual at the end:  Newton ", abs((1 + x_nt[end])^2 - p_nt[end]^2 - 1), ",  relativistic ", abs((1 + x_rl[end])^2 - p_rl[end]^2 - 1))
+@assert maximum(p_nt) > 1 && maximum(beta_of_p.(p_rl)) < 1
+@assert abs((1 + x_nt[end])^2 - p_nt[end]^2 - 1) > 1
+```
+
+@fig-constant-force shows the two stories. On the left Newton's $\beta = \tau$ crosses the speed of light at $\tau = 1$; the relativistic curve bends over toward 1 and is 0.981 at $\tau = 5$. The circles are `evolve_p` at the coarse $\mathrm{d}\tau = 0.5$. The triangles, from `euler_beta` at the same step, lie above the curve at the early times and stay below 1: at $\mathrm{d}\tau = 0.5$ the wrong form is not yet dangerous, it breaks only at $\mathrm{d}\tau \ge 1$. On the right are the three errors in $x(5)$ against $\mathrm{d}t$.
+
+```{julia}
+#| label: fig-constant-force
+#| fig-cap: "Left: speed against dimensionless time for a constant force. Newton's β = τ (dashed) passes the speed of light at τ = 1; the relativistic solution (solid) bends over toward 1. Circles: stepping the momentum with dt = 0.5; triangles: stepping the speed itself. Right: the error in the position at τ = 5 against dt, on log axes, for three schemes; the dashed line has slope 2."
+#| fig-alt: "Two panels and a legend below. Left: a dashed gray straight line rises from 0 and leaves the top of the plot at beta 1.6, crossing a horizontal black line at beta 1 at tau 1. A blue curve rises and flattens toward 0.98 at tau 5, with blue circles on it. Orange triangles lie above the curve at every point after the first and come closer to it later; none is above 1. Right: three roughly straight lines falling to the left on log axes. The two Euler lines are parallel to each other with slope 1, with the Euler in p line (orange) above the Euler in beta line (blue). A green kick-drift-kick line of steeper slope 2 lies on a black dashed reference line and ends near 1e-5."
+tau = 0:0.01:tau_end
+tb, xb, bb = euler_beta(0.0, 0.0; dt = 0.5, tmax = tau_end)
+tp, xp, pp = evolve_p(push_const, 0.0, 0.0; dt = 0.5, tmax = tau_end)
+fig = Figure(size = (720, 460))
+ax1 = Axis(fig[1, 1]; xlabel = "τ = F t / (m c)", ylabel = "β = v/c")
+lines!(ax1, tau, tau; color = :gray, linestyle = :dash, label = "Newtonian β = τ")
+lines!(ax1, tau, beta_of_p.(tau); label = "exact")
+scatter!(ax1, tp, beta_of_p.(pp); label = "step in p, dt = 0.5")
+scatter!(ax1, tb, bb; marker = :utriangle, label = "step in β, dt = 0.5")
+hlines!(ax1, [1.0]; color = :black, linewidth = 1)
+ylims!(ax1, 0, 1.6)
+axislegend(ax1; position = :rb)
+ax2 = Axis(fig[1, 2]; xlabel = "dt", ylabel = "|error in x(5)|", xscale = log10, yscale = log10)
+scatterlines!(ax2, dts, err_beta; label = "Euler in β")
+scatterlines!(ax2, dts, err_p; label = "Euler in p")
+scatterlines!(ax2, dts, err_kdk; label = "kick-drift-kick in p")
+lines!(ax2, dts, err_kdk[1] .* (dts ./ dts[1]) .^ 2; color = :black, linestyle = :dash, label = "slope 2")
+Legend(fig[2, 1:2], ax2; orientation = :horizontal, tellheight = true)
+fig
+```
+
+`Legend(fig[2, 1:2], ax2; ...)` puts one legend in row 2 across columns 1 and 2, under both panels.
+
+## Exploration
+
+### The floating-point catch near $\beta = 1$
+
+Particle physicists describe a beam by $\gamma$, not $\beta$. The four values below are a 7 TeV proton ($\gamma = 7461$), a 104.5 GeV electron ($2.045\times10^5$), and two round numbers. For each we compute $\beta = \sqrt{1 - 1/\gamma^2}$, then $\gamma$ again from the stored $\beta$, then $\gamma = \sqrt{1+p^2}$ from the momentum $p = \sqrt{\gamma^2-1}$ (units $mc$).
+
+```{julia}
+#| label: floating-point
+println("   γ         β (as stored)         1 - β      γ from β        rel. error   γ from p")
+for γ in [7461.0, 2.045e5, 1e7, 1e8]
+    β = sqrt(1 - 1 / γ^2)
+    γ_back = 1 / sqrt(1 - β^2)
+    p = sqrt(γ^2 - 1)
+    println(rpad(γ, 10), rpad(β, 22), rpad(round(1 - β; sigdigits = 3), 11), lpad(round(γ_back; sigdigits = 8), 14),
+            lpad(round(abs(γ_back - γ) / γ; sigdigits = 2), 12), lpad(abs(sqrt(1 + p^2) - γ) / γ, 12))
+end
+```
+
+At $\gamma = 10^8$ the stored $\beta$ is `0.9999999999999999`, one rounding step below 1, and $\gamma$ comes back as $6.7\times10^7$, a third off. All the information about $\gamma$ lives in $1 - \beta = 1/(2\gamma^2)$, which at $\gamma = 10^8$ is $5\times10^{-17}$, below the $1.1\times10^{-16}$ at which a number near 1 can be stored. The loss is in storing $\beta$, not in the square root. Carrying $p$ loses nothing, which is partly by construction, since $p$ here comes from the same $\gamma$; the point is that no information is lost in $p$. **Rule:** carry $p/mc$ (or $\gamma$) as the variable and compute $\beta$ only when needed. This is also why the integrator above steps $p$.
+
+### Muons
+
+Back to the first question, in the idealised form of one speed ($\beta = 0.98$) and one height (15 km). The muon's proper lifetime is $\tau_0 = 2.197\ \mu\mathrm{s}$, the time on its own clock, and $c\tau_0 = 659$ m. Without relativity a muon at $0.98c$ needs $15\,\mathrm{km}/(0.98c)$ to get down, which the cell below prints in microseconds and in lifetimes. There are two ways to tell the story, and one event, "the muon reaches the ground", with Earth-frame coordinates $(x, ct) = (15\,\mathrm{km}, 15\,\mathrm{km}/\beta)$.
+
+In the Earth's picture the muon's clock runs slow, so its lifetime is $\gamma\tau_0$ and the surviving fraction is $\exp(-t/\gamma\tau_0)$. In the muon's picture we `boost` the event with $\beta = +0.98$: $x' = 0$, because the muon is at rest at its own origin, and $ct'$ is the proper time of the trip, with no dilation, just a shorter trip, since the 15 km of atmosphere is contracted to $15\,\mathrm{km}/\gamma$. The two routes share only `gamma_of`.
+
+```{julia}
+#| label: muons-two-pictures
+tau0 = 2.197e-6          # s, muon proper lifetime
+height = 15e3            # m, altitude where the muons are made
+β_mu = 0.98
+γ_mu = gamma_of(β_mu)
+println("Earth-frame trip at β = 0.98: ", round(height / (0.98 * c_light) * 1e6; digits = 1), " µs = ", round(height / (0.98 * c_light) / tau0; digits = 1), " lifetimes")
+println("c τ0 = ", round(c_light * tau0; digits = 1), " m,  γ = ", round(γ_mu; digits = 3), ",  height in muon frame = ", round(height / γ_mu; digits = 1), " m")
+x_ground, ct_ground = height, height / β_mu          # the event "muon reaches the ground", Earth frame
+x_mu, ct_mu = boost(x_ground, ct_ground; β = β_mu)
+tau_trip = ct_mu / c_light                           # time on the muon's own clock
+println("muon frame: x' = ", x_mu, ", trip takes ", round(tau_trip * 1e6; digits = 3), " µs = ",
+        round(tau_trip / tau0; digits = 3), " lifetimes")
+f_earth = exp(-(ct_ground / c_light) / (γ_mu * tau0))   # Earth: clock runs slow
+f_muon = exp(-tau_trip / tau0)                        # muon: no dilation, shorter trip
+f_none = exp(-(ct_ground / c_light) / tau0)           # no relativity at all
+println("fraction reaching the ground: Earth picture ", round(f_earth; sigdigits = 4),
+        ", muon picture ", round(f_muon; sigdigits = 4), ", no relativity ", f_none)
+@assert abs(x_mu) < 1e-6
+@assert isapprox(f_earth, f_muon; rtol = 1e-12)
+```
+
+The two pictures agree: about 1 percent, against $10^{-10}$ without relativity. That agreement checks the transformation code against the dilation formula, with tolerance $10^{-12}$, rounding. Neither frame is "really" right. They are the same fact told twice, as time dilation and as length contraction. Next, a Monte Carlo as in Chapter 9: draw $10^6$ proper lifetimes from the exponential decay law $-\tau_0\ln(u)$ for $u$ uniform on $(0, 1)$ (nothing relativistic in that), and count those longer than the proper trip time. The count of successes in $N$ trials has standard deviation $\sqrt{Nf(1-f)}$.
+
+```{julia}
+#| label: muons-monte-carlo
+using Random
+rng = Xoshiro(17)
+n_muons = 1_000_000
+proper_lifetimes = -tau0 .* log.(rand(rng, n_muons))       # exponential decay law
+n_ground = count(proper_lifetimes .> tau_trip)
+sigma = sqrt(n_muons * f_earth * (1 - f_earth))
+println(n_ground, " of ", n_muons, " reach the ground; expected ", round(n_muons * f_earth; digits = 1),
+        " ± ", round(sigma; digits = 1))
+@assert abs(n_ground - n_muons * f_earth) < 4 * sigma
+println("without dilation the expected count is ", n_muons * f_none)
+```
+
+The tolerance is 4 standard deviations, so that a good generator fails by chance about 6 times in $10^5$ runs; this run is well inside it. Without dilation we would expect $8\times10^{-5}$ survivors out of a million, which is the number that kills the Newtonian picture. This is a one-speed, one-height idealisation: real muons are made over a range of heights and energies, so only the order of magnitude (a percent against $10^{-10}$) is meaningful. Problem 6 puts in a spread of speeds. @fig-muons shows the two survival curves.
+
+```{julia}
+#| label: fig-muons
+#| fig-cap: "Fraction of muons still alive after travelling a given distance at β = 0.98, with and without time dilation, on a logarithmic vertical axis. The dashed line marks the dilated survival fraction at 15 km."
+#| fig-alt: "Semilog plot of surviving fraction against distance travelled from 0 to 15 km. Two straight lines both start at 1 at 0 km. The no-dilation line falls steeply to about 1e-10 at 15 km. The with-dilation line falls much more slowly, to about 1e-2 at 15 km, where it meets a horizontal gray dashed line. The no-dilation line crosses the dashed line near 3 km. The legend is at the lower left."
+d_km = range(0, 15, length = 200)
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "distance travelled (km)", ylabel = "surviving fraction", yscale = log10)
+lines!(ax, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * tau0)); label = "no time dilation")
+lines!(ax, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * γ_mu * tau0)); label = "with time dilation")
+hlines!(ax, [f_earth]; color = :gray, linestyle = :dash)
+ylims!(ax, 1e-12, 2)
+axislegend(ax; position = :lb)
+fig
+```
+
+### A relativistic oscillator
+
+A spring is the force $F = -x$ in units where $m = c = \omega = 1$ (the amplitude $A$ is then in units of $c/\omega$), and it needs no new code: `evolve_p` takes `force(x)`. Newton predicts a period of $2\pi$ for every amplitude and a largest speed equal to the amplitude, so $A = 2$ would reach $2c$. Here the speed cannot pass 1, and the particle must take longer to cross a long swing. The period comes from interpolated zero crossings, as in Chapter 6 (downward crossings here, re-defined). Two checks: the energy $\sqrt{1+p^2} + x^2/2$ should stay constant, and for small $A$ the period should follow the known first correction $T/2\pi \approx 1 + 3A^2/16$ (we quote it; Knight does not derive it). The last column of the table divides what is left over by that correction.
+
+```{julia}
+#| label: oscillator
+spring(x) = -x
+function period(t, x)                       # mean time between downward zero crossings
+    k = findall((x[1:end-1] .> 0) .& (x[2:end] .<= 0))
+    tc = [t[i] + x[i] / (x[i] - x[i+1]) * (t[i+1] - t[i]) for i in k]
+    return (tc[end] - tc[1]) / (length(tc) - 1)
+end
+println("   A    max β    energy drift   period / 2π   (period/2π - 1) / (3A²/16)")
+for A in [0.05, 0.1, 0.2, 0.5, 1.0, 2.0]
+    t_o, x_o, p_o = evolve_p(spring, A, 0.0; dt = 0.002, tmax = 100.0)
+    E_o = sqrt.(1 .+ p_o .^ 2) .+ x_o .^ 2 ./ 2
+    drift = maximum(abs.(E_o .- E_o[1])) / E_o[1]
+    ratio = period(t_o, x_o) / 2π
+    println(rpad(A, 6), rpad(round(maximum(beta_of_p.(p_o)); digits = 4), 10), rpad(round(drift; sigdigits = 2), 14),
+            rpad(round(ratio; digits = 5), 14), round((ratio - 1) / (3A^2 / 16); digits = 3))
+    @assert drift < 1e-5
+    A <= 0.2 && @assert isapprox((ratio - 1) / (3A^2 / 16), 1.0; rtol = 0.02)
+end
+```
+
+The largest speed is 0.9428 at $A = 2$ instead of 2, and the period grows with amplitude: 1.17 times $2\pi$ at $A = 1$ and 1.60 at $A = 2$. The limit test passes at the three smallest amplitudes, to 2 percent (the next term in $A^2$ is 0.3 percent at $A = 0.2$) and the ratio drifts to 0.797 at $A = 2$, outside the limit. The energy drift is bounded at $3\times10^{-7}$, tolerance $10^{-5}$ for a second-order method. The same effect ruins a fixed-frequency cyclotron, whose period also grows with $\gamma$ (Problem 7).
+
+::: {#nte-dimensionless .callout-note title="Computational idea: dimensionless variables and limiting-case checks"}
+Choose the units a problem supplies for itself, such as $mc/F$ for time and $mc^2/F$ for length, and write the equations in them. Then $m$, $c$ and $F$ all equal 1, the numbers stay of order one, and the physics shows up in what multiplies what instead of in powers of ten. Convert back to SI only at the end. The second half of the idea is a test: every new formula must reduce to the old one when a small parameter, here $\beta = v/c$, goes to zero, and the relative difference should fall as a known power of that parameter, here $\beta^2$. Assert it at several $\beta$. When the test fails, either the formula is wrong or, as with $\gamma - 1$, its arithmetic loses digits.
+:::
+
+## What each check can see
+
+We ran the chapter's checks against deliberately broken versions (the cells extracted, one line changed at a time).
+
+| mistake | what notices it |
+|---|---|
+| `x + β ct` in one line of `boost` only, or in both lines | the hand example $(3,5) \to (0,4)$. With that assert deleted: the interval check (one line), or `x_up > 0` in the light-clock check (both lines) |
+| the $\gamma$ factor on the wrong line (`(ct - β x) / γ`) | the hand example; without it, the interval check |
+| `gamma_of` without the square root | the hand example; without it, the interval check |
+| $ct$ replaced by $t$ (the muon event with `ct_ground / c_light`) | `abs(x_mu) < 1e-6`: the muon is no longer at rest at its own origin |
+| `1 - β1 β2` in `add_beta` | the two-boost check, and the hard-coded 0.99448 |
+| `beta_of_p(p) = p` (Newton's $p = mv$) | the speed-limit assert in the wrong-form cell (the step in $p$ now gives $\beta = 2$) |
+| `E = KE + m_e * c_light` ($c$ for $c^2$) | the SI table: it stops with a `DomainError`, since $E$ falls below $mc^2$ and $\gamma^2 < 1$ |
+| the naive $\gamma - 1$ in the limit test | the KE coefficient at $\beta = 10^{-4}$ (the ratio is 3.8 and not 0.75) |
+| the drift using the old momentum `p[i]`, or a full kick in place of the second half-kick | the order of `evolve_p` (the second-order assert) |
+| the photon's vertical speed set to 1 instead of $\sqrt{1-\beta^2}$ | the clock simulation |
+
+Two things the table does not show. The momentum error of 0.0 (by construction) cannot fail unless the force is wrong. And the interval, light-clock and two-boost checks test that `boost` and `add_beta` follow the algebra; none of them can say whether nature agrees. The muon fraction, the clock simulation and the work-energy residual come closest to independent tests, and we did not compare with measured data.
+
+## Problems
+
+### Predict, then run
+
+1. **A year at 1 g.** A constant force gives $9.80665\ \mathrm{m/s^2}$ at low speed and acts for one year (365.25 days) of lab time. Predict $\beta$ from Newton, then from the relativistic result, then compute both, and the distance travelled in light-years.
+2. **When Newton is 1 percent off.** At what $\beta$ does the relativistic kinetic energy exceed $\tfrac12mv^2$ by 1 percent? Predict from $\tfrac34\beta^2 = 0.01$, then find it on a grid with `findfirst`.
+3. **Muons at 0.9.** At $\beta = 0.9$, what fraction of muons from 15 km reach the ground? Predict the order of magnitude, then compute. What $\gamma$ gives exactly one half?
+
+### Modify the code
+
+4. **An accelerating gap.** Replace the constant force by one that acts only over the first 0.5 m (the gap of an electron gun). What $\beta$ does the electron leave with, and does it agree with $KE = eV$ for $V = 0.5$ MV?
+5. **Error in the speed.** For Euler in $\beta$ measure the error in $\beta$ (not $x$) at $\tau = 5$ for $\mathrm{d}t = 0.1$ and 0.01. How does it scale?
+6. **A spread of speeds.** Give the muons a spread of $\gamma$, uniform from 5 to 30, instead of one speed. What is the mean surviving fraction from 15 km, and how does it compare with $\beta = 0.98$?
+7. **A bigger swing.** Run the oscillator at amplitude 5. Predict first: more or fewer times $2\pi$ than at $A = 2$? Then read the period.
+
+### Build from scratch
+
+8. **A relativistic cyclotron.** Redefine Chapter 13's Boris step with the momentum as the state: the rotation angle uses $\gamma$ computed from the momentum. For a 100 MeV proton in 1 T, measure the gyration period and compare it with $\gamma$ times the non-relativistic $2\pi m/(qB)$.
+
+### Reflection
+
+9. Which of the three limits (kinetic energy, momentum, velocity addition) did you know before the table, and what would the code have to look like to discover a wrong coefficient, such as $\tfrac38$ for $\tfrac34$?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Problem 1.** $\tau = gT/c = 1.0323$. Newton says $\beta = 1.032$, faster than light. The relativistic result is $\beta = 0.7183$ with $\gamma = 1.437$, and the distance is $(c^2/g)(\gamma-1) = 0.4236$ light-years.
+
+```julia
+g_1g = 9.80665                          # m/s^2
+T_year = 365.25 * 86400                 # s
+τ_year = g_1g * T_year / c_light
+γ_year = sqrt(1 + τ_year^2)
+println(τ_year, " ", beta_of_p(τ_year), " ", γ_year, " ", (γ_year - 1) / τ_year)   # the last is in light-years
+```
+
+**Problem 2.** The prediction is $\beta = \sqrt{0.01/0.75} = 0.1155$. On a grid of step $10^{-4}$ the first $\beta$ with ratio at least 1.01 is 0.1149 (ratio 1.01001). The estimate is 0.5 percent high, because the next term in the series is positive.
+
+```julia
+bs2 = 0.001:0.0001:0.5
+k2 = findfirst((gamma_of.(bs2) .- 1) ./ (bs2 .^ 2 ./ 2) .>= 1.01)
+println(bs2[k2], " ", sqrt(0.01 / 0.75))
+```
+
+**Problem 3.** $\gamma = 2.294$ and the fraction is $1.62\times10^{-5}$. It falls from 0.0098 at $\beta = 0.98$ because the fraction depends on $\gamma\beta = p/mc$, which is 2.065 here against 4.925. One half needs $\gamma\beta = h/(c\tau_0\ln 2) = 32.86$, so $\gamma = 32.87$ and $\beta = 0.99954$; the fraction there is 0.5000.
+
+```julia
+println(gamma_of(0.9), " ", exp(-height / (gamma_of(0.9) * 0.9 * c_light * tau0)))
+γβ_half = height / (c_light * tau0 * log(2))
+γ_half = sqrt(1 + γβ_half^2)
+β_half = γβ_half / γ_half
+println(γβ_half, " ", γ_half, " ", β_half, " ", exp(-height / (γ_half * β_half * c_light * tau0)))
+```
+
+**Problem 4.** In units of $mc^2/F$ the gap is $0.5/x_\text{unit} = 0.9785$ long. The electron leaves with $\beta = 0.86291$. The energy argument gives $\gamma = 1 + 0.9785$ and $\beta = 0.86286$, so they agree to $5\times10^{-5}$ at $\mathrm{d}t = 0.001$. The difference changes sign as the gap's edge falls differently between steps, and was $-2\times10^{-5}$, $4.5\times10^{-5}$, $1.3\times10^{-5}$ and $-3.4\times10^{-6}$ for $\mathrm{d}t = 0.002$ down to 0.00025. So the leaving speed is that of a 0.5 MV electron, as the energy $qV$ of Chapter 11 says; compare 0.941 at 1 MV in the table.
+
+```julia
+Lgap = 0.5 / x_unit
+gap_force(x) = (0 <= x <= Lgap) ? 1.0 : 0.0
+_, _, p_gap = evolve_p(gap_force, 0.0, 0.0; dt = 0.001, tmax = 3.0)
+println(Lgap, " ", beta_of_p(p_gap[end]), " ", sqrt(1 - 1 / (1 + Lgap)^2))
+```
+
+**Problem 5.** The error in $\beta$ is $1.80\times10^{-3}$ at $\mathrm{d}t = 0.1$ and $1.84\times10^{-4}$ at 0.01: a ratio of 9.8, first order. Stepping $p$ gives the momentum, hence $\beta$, exactly (the checks printed a momentum error of 0.0), but that is by construction.
+
+```julia
+for h in [0.1, 0.01]
+    _, _, β_eb = euler_beta(0.0, 0.0; dt = h, tmax = tau_end)
+    println(h, ": ", abs(β_eb[end] - beta_exact))
+end
+```
+
+**Problem 6.** The mean is 0.256, which is 26 times the fraction at the single speed $\beta = 0.98$ (0.0098). The spread matters because the fraction depends so steeply on $\gamma$: 0.0096 at $\gamma = 5$ and 0.468 at $\gamma = 30$, and the fast end dominates the mean. This is a toy distribution, not a measured spectrum.
+
+```julia
+survive(γ) = exp(-height / (sqrt(γ^2 - 1) * c_light * tau0))     # γβ = sqrt(γ² - 1)
+γs = range(5, 30, length = 2001)
+println(sum(survive.(γs)) / length(γs), " ", survive(5), " ", survive(30), " ", survive(gamma_of(0.98)))
+```
+
+**Problem 7.** More: the period is 3.315 times $2\pi$ at $A = 5$ (20.83), against 1.597 at $A = 2$, because the speed is capped near 1 while the distance travelled grows with $A$. The largest $\beta$ is 0.9973.
+
+```julia
+t_o, x_o, p_o = evolve_p(spring, 5.0, 0.0; dt = 0.002, tmax = 100.0)
+println(period(t_o, x_o) / 2π, " ", period(t_o, x_o), " ", maximum(beta_of_p.(p_o)))
+```
+
+**Problem 8.** The measured period is 72.586 ns against $T_0 = 65.594$ ns, which is $1.10659\,T_0$, and $\gamma = 1.10658$, so the relative difference is $10^{-5}$ (a phase error of the Boris step). The momentum's magnitude is conserved to $1.2\times10^{-15}$. A fixed-frequency cyclotron would fall behind by $\gamma - 1 = 0.107$ of a turn on every turn, so the radio-frequency field has to be lowered as the protons gain energy.
+
+```julia
+using LinearAlgebra
+m_p = 1.67262192369e-27  # kg, proton mass
+B0 = 1.0                 # T
+
+function boris_rel(x, p, dt, q, m, E, B)
+    p = p + q * E * dt / 2
+    γ = sqrt(1 + dot(p, p) / (m * c_light)^2)
+    t = q * B * dt / (2 * γ * m)
+    s = 2t / (1 + dot(t, t))
+    p = p + cross(p + cross(p, t), s)
+    p = p + q * E * dt / 2
+    γ = sqrt(1 + dot(p, p) / (m * c_light)^2)
+    return x + p / (γ * m) * dt, p
+end
+
+function gyrate(p0; dt, nsteps)
+    x = [0.0, 0.0, 0.0]
+    p = [p0, 0.0, 0.0]
+    E_none = [0.0, 0.0, 0.0]
+    B_z = [0.0, 0.0, B0]
+    ys = zeros(nsteps + 1)
+    for i in 1:nsteps
+        x, p = boris_rel(x, p, dt, q_e, m_p, E_none, B_z)
+        ys[i+1] = x[2]
+    end
+    return ys, norm(p)
+end
+
+γ_p = 1 + 100e6 * q_e / (m_p * c_light^2)
+p0 = m_p * c_light * sqrt(γ_p^2 - 1)
+T0 = 2π * m_p / (q_e * B0)
+dt_cyc = γ_p * T0 / 400
+ys, p_end = gyrate(p0; dt = dt_cyc, nsteps = 400 * 20)
+k = findall((ys[1:end-1] .< 0) .& (ys[2:end] .>= 0))
+tc = [(i + (-ys[i]) / (ys[i+1] - ys[i])) * dt_cyc for i in k]
+T_measured = (tc[end] - tc[1]) / (length(tc) - 1)
+println(γ_p, " ", T0 * 1e9, " ", T_measured * 1e9, " ", T_measured / T0, " ", T_measured / (γ_p * T0) - 1, " ", abs(p_end / p0 - 1))
+```
+
+**Problem 9.** The algebra gives the $\tfrac34$ once; the code asks the same question of every formula at several $\beta$ in one table, and showed that a limit test also needs a computation that is itself stable at small $\beta$: the naive $\gamma - 1$ fails the test it was meant to pass.
+
+:::
