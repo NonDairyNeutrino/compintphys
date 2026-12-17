@@ -68,9 +68,24 @@ def detect_packages(nb):
     return sorted(found)
 
 
-def _setup_source(plumbing_src, packages=()):
+def manifest_versions(manifest_text):
+    """Map package name -> resolved version from the text of a Manifest.toml."""
+    import tomllib
+    deps = tomllib.loads(manifest_text).get("deps", {})
+    return {name: entries[0]["version"] for name, entries in deps.items()
+            if entries and "version" in entries[0]}
+
+
+def _setup_source(plumbing_src, packages=(), versions=None):
     names = ["CairoMakie"] + [p for p in packages if p != "CairoMakie"]
-    pkg_list = ", ".join(f'"{n}"' for n in names)
+    if versions is None:
+        pkg_list = ", ".join(f'"{n}"' for n in names)
+    else:
+        missing = [n for n in names if n not in versions]
+        if missing:
+            raise ValueError(f"no pinned version for {missing}; add them to Project.toml/Manifest.toml")
+        pkg_list = ", ".join(f'Pkg.PackageSpec(name = "{n}", version = "{versions[n]}")'
+                             for n in names)
     body = plumbing_src.rstrip("\n")
     text = (
         "#| label: setup\n"
@@ -96,14 +111,14 @@ def _localize_using(cell):
     cell["source"] = [_USING_LINE.sub(r"\1.Plumbing", l) for l in cell["source"]]
 
 
-def make_self_contained(nb, plumbing_src):
+def make_self_contained(nb, plumbing_src, versions=None):
     setup = next((c for c in nb["cells"] if _is_setup(c)), None)
     if setup is None:
         raise ValueError("no setup cell (a code cell with '#| label: setup')")
     packages = detect_packages(nb)
     for cell in nb["cells"]:
         if cell is setup:
-            cell["source"] = _setup_source(plumbing_src, packages)
+            cell["source"] = _setup_source(plumbing_src, packages, versions)
             cell["outputs"] = []
             cell["execution_count"] = None
         elif cell.get("cell_type") == "code":

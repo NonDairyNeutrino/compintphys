@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from selfcontained import make_self_contained, detect_packages
+from selfcontained import make_self_contained, detect_packages, manifest_versions
 
 PLUMBING = "module Plumbing\nexport set_physics_theme!\nend\n"
 
@@ -165,3 +165,39 @@ class TestSelfContained(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPinning(unittest.TestCase):
+    MANIFEST = (
+        '[[deps.CairoMakie]]\nuuid = "x"\nversion = "0.15.17"\n\n'
+        '[[deps.FFTW]]\nversion = "1.10.0"\n\n'
+        '[[deps.Printf]]\nuuid = "y"\n'          # stdlib: no version
+    )
+
+    def setup_line(self, *cells, versions=None):
+        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        nb = make_self_contained(nb_with(setup, *cells), PLUMBING, versions)
+        src = "".join(nb["cells"][0]["source"])
+        return next(l for l in src.split("\n") if l.startswith("Pkg.add("))
+
+    def test_manifest_versions(self):
+        v = manifest_versions(self.MANIFEST)
+        self.assertEqual(v, {"CairoMakie": "0.15.17", "FFTW": "1.10.0"})
+
+    def test_pinned_add_line(self):
+        v = manifest_versions(self.MANIFEST)
+        line = self.setup_line(code_cell("using FFTW"), versions=v)
+        self.assertEqual(
+            line,
+            'Pkg.add([Pkg.PackageSpec(name = "CairoMakie", version = "0.15.17"), '
+            'Pkg.PackageSpec(name = "FFTW", version = "1.10.0")])')
+
+    def test_missing_version_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.setup_line(code_cell("using Zeta"), versions={"CairoMakie": "0.15.17"})
+
+    def test_real_manifest_pins_the_book_packages(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        v = manifest_versions(open(os.path.join(root, "Manifest.toml")).read())
+        for name in ("CairoMakie", "FFTW"):
+            self.assertRegex(v[name], r"^\d+\.\d+\.\d+")
