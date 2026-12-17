@@ -1,0 +1,656 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/20-atoms-nuclei.ipynb
+---
+
+# Atoms, Nuclei, and Fitting Data to Models {#sec-atoms-nuclei}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Two questions, from two very different corners of physics. What energies can the electron in a hydrogen atom have, and does a computer reproduce the colours of the light the atom gives off? And a sample of unstable nuclei decays at random: how long must we watch before we know its half-life to a few percent?
+
+Behind both sits one habit, and it is the subject of this last chapter. The numbers we want (a Rydberg constant, a half-life, a work function) are never handed to us. We infer them by *fitting a model to data*, and the data are noisy. So every answer must come with an uncertainty, and we must learn what that uncertainty does and does not cover.
+
+Three concrete questions.
+
+1. What wavelength is the red line of hydrogen, H-alpha, and what Rydberg constant do six measured Balmer lines imply?
+2. How well can 1000 decaying nuclei fix a half-life, and does the obvious way of fitting do the job?
+3. Where does the binding energy per nucleon peak, and how far can a four-term formula be trusted?
+
+We do not promise exact answers. We promise answers with a stated uncertainty, and tests of whether the uncertainty is honest.
+
+## The pen-and-paper model
+
+Knight Chapters 41 and 42 have the full treatment of atoms and nuclei. We need only the recap.
+
+**Hydrogen.** The allowed energies are $E_n = -13.6\text{ eV}/n^2$, $n = 1, 2, 3, \dots$. A transition from level $i$ to a lower level $f$ emits a photon with $hc/\lambda = E_i - E_f$, which is the Rydberg form
+$$\frac{1}{\lambda} = R\left(\frac{1}{n_f^2} - \frac{1}{n_i^2}\right).$$
+The Balmer series ends on $n_f = 2$ and is the visible one; the Lyman series ends on $n_f = 1$.
+
+For the grid we need the equation behind these numbers. For a state with orbital angular momentum $l$ write the wave function as $\psi = \dfrac{u(r)}{r}\,Y_{lm}$, where $r$ is the distance from the proton and $Y_{lm}$ the angular part. The function $u(r) = rR(r)$, with $R$ the radial wave function, is the more convenient one: $\int u^2\,\mathrm{d}r = 1$ is the probability to be somewhere, and $u$ obeys what looks exactly like Chapter 18's one-dimensional equation,
+$$-\frac{\hbar^2}{2m}\,u'' + \left[\frac{\hbar^2\,l(l+1)}{2mr^2} - \frac{e^2}{4\pi\epsilon_0\,r}\right]u = E\,u, \qquad u(0) = 0,\quad u \to 0 \text{ as } r \to \infty.$$
+The bracket is an effective potential. The second term is Coulomb attraction. The first, the *centrifugal term*, is the kinetic energy of the sideways motion that a state with $l > 0$ must have; it is a repulsion that grows as $1/r^2$ and keeps those states away from the nucleus. For $l = 0$ it vanishes. The energies of a pure $1/r$ potential depend on $n$ only, so the $2s$ ($l=0$) and $2p$ ($l=1$) states have the same energy. We will see the grid reproduce that, and see a small change to the potential break it. (In real hydrogen, relativistic effects and the Lamb shift, not in this equation, split them slightly.) We also treat the proton as infinitely heavy.
+
+*Units.* This is the one place where we leave SI for something more convenient: electron-volts and nanometres, as in Chapter 18. In SI the energies would be $10^{-19}$ J and the lengths $10^{-10}$ m. With $\hbar^2/2m = 0.0381$ eV nm$^2$ and $e^2/4\pi\epsilon_0 = 1.44$ eV nm the numbers stay of order one.
+
+**Radioactive decay.** A nucleus does not age. In each short step $\mathrm{d}t$ it decays with the same probability $\lambda\,\mathrm{d}t$ whatever has happened before. So the number surviving is $N(t) = N_0e^{-\lambda t}$, the half-life is $T_{1/2} = \ln 2/\lambda$, and the activity is $\lambda N$. The number of decays seen in a time bin is random, with mean $m$ and standard deviation $\sqrt m$ (Poisson counting). We use the real half-life of the isotope Ba-137m, 2.552 min = 153.1 s (the isotope in the classroom "isotope generator"; value from the evaluated nuclear data file of the National Nuclear Data Center). But our sample is a *toy*: 1000 nuclei. A real sample has of order $10^{15}$, and its counts are limited by the detector, not by this noise. We pick the toy size so that the noise matters.
+
+**Binding energy.** The semi-empirical mass formula gives the total binding energy of a nucleus with $A$ nucleons and $Z$ protons (in MeV),
+$$B = a_VA - a_SA^{2/3} - a_C\frac{Z(Z-1)}{A^{1/3}} - a_A\frac{(A-2Z)^2}{A} + \delta,$$
+with $a_V = 15.8$, $a_S = 18.3$, $a_C = 0.714$, $a_A = 23.2$ and $\delta = \pm 12/\sqrt A$ for even-even and odd-odd nuclei, 0 otherwise. The terms: volume (each nucleon binds to its neighbours), surface (those at the surface have fewer neighbours), Coulomb repulsion of the protons, asymmetry (the Pauli principle prefers equal numbers of protons and neutrons) and pairing. Fusion releases energy below the peak of $B/A$, fission above it.
+
+**Least squares.** Suppose a model is *linear in its parameters*: $y = \sum_j p_j\varphi_j(x)$, for example $y = p_1x + p_2$. We have data $y_i$ at $x_i$, each with noise of size $\sigma_i$. The *design matrix* has entries $A_{ij} = \varphi_j(x_i)$, and the best parameters minimize
+$$\chi^2 = \sum_i\left(\frac{y_i - \sum_jA_{ij}p_j}{\sigma_i}\right)^2.$$
+This "chi-square" is the sum of the squared misses, each measured in units of its own noise. A miss of one $\sigma$ costs 1, a miss of three costs 9, and noisy points count for less. Setting the derivatives to zero gives the *normal equations* $(A^TWA)\,p = A^TWy$ with $W = \mathrm{diag}(1/\sigma_i^2)$, and when the $\sigma_i$ are the true noise sizes the parameters scatter from experiment to experiment with covariance $C = (A^TWA)^{-1}$. The square roots of its diagonal are the *standard errors*. With $N$ data points and $M$ parameters the *reduced chi-square* $\chi^2/(N-M)$ should be near 1 with a spread $\sqrt{2/(N-M)}$. Much smaller means the $\sigma_i$ were overestimated, much larger means the model or the $\sigma_i$ are wrong. If $\sigma$ is not known we can estimate one common value from the scatter of the residuals; that multiplies $C$ by the reduced chi-square.
+
+## The computational model
+
+### Fitting a straight line
+
+Our first example is a *synthetic* data set, and we say so plainly: nothing in it was measured. We imagine a photoelectric experiment (Knight Chapter 38): the stopping voltage is $V = (h/e)f - \phi$, a straight line in the light frequency $f$ with slope $h/e$ and intercept $-\phi$, the work function in volts. We generate ten voltages from known values $h/e = 0.41357$ V per $10^{14}$ Hz and $\phi = 2.30$ V, add Gaussian noise of 0.05 V, and ask the fit to recover them. Because we know the truth, we can ask whether the fit and its error bars are right. A real experiment does not offer that.
+
+The tools are small. The design matrix is a matrix literal: `[f ones(length(f))]` puts the list `f` and a column of ones side by side (a space separates columns, a semicolon separates rows). For a tall matrix, `A \ y` (the backslash of Chapter 12) cannot solve $Ap = y$ exactly, because there are more equations than unknowns. It returns the $p$ that minimizes the sum of squared residuals, using a matrix factorization (QR) and not the normal equations. To weight the points we divide each row of $A$ and each $y_i$ by $\sigma_i$, and the same backslash then minimizes $\chi^2$. The expression `A ./ σ` divides every entry when `σ` is one number, and row $i$ by `σ[i]` when `σ` is a vector with one entry per row. For the covariance, `A'` is the transpose, `inv` the matrix inverse and `diag` pulls out the diagonal (all from `LinearAlgebra`). The line `scale && (C = C * chi2 / dof)` multiplies `C` only when the keyword `scale` is true: `&&` runs its right side only if the left is true, as in Chapter 1.
+
+```{julia}
+#| label: wls
+using LinearAlgebra, Random, Statistics
+function wls(A, y, σ; scale = false)
+    Aw = A ./ σ                          # divide row i by σ_i
+    yw = y ./ σ
+    p = Aw \ yw                          # least squares: minimizes chi-square
+    chi2 = sum(abs2, yw .- Aw * p)
+    dof = length(y) - size(A, 2)         # data points minus parameters
+    C = inv(Aw' * Aw)                    # covariance when σ is the true noise
+    scale && (C = C * chi2 / dof)        # σ estimated from the scatter instead
+    return p, sqrt.(diag(C)), chi2 / dof
+end
+
+h_over_e = 0.41357       # V per 1e14 Hz, generating slope (h/e)
+φ_work = 2.30            # V, generating work function (φ/e)
+σV = 0.05                # V, noise of each voltage reading
+f = collect(range(5.5, 10.0; length = 10))   # 1e14 Hz
+function photo_experiment(seed)              # reads the globals defined above
+    rng = Xoshiro(seed)
+    V = h_over_e .* f .- φ_work .+ σV .* randn(rng, length(f))   # randn: Gaussian, mean 0, sd 1
+    return [f ones(length(f))], V
+end
+A_ph, V_ph = photo_experiment(3)
+p, se, chi2red = wls(A_ph, V_ph, σV)
+println("slope     = ", round(p[1]; digits = 4), " ± ", round(se[1]; digits = 4), "  (true ", h_over_e, ")")
+println("intercept = ", round(p[2]; digits = 3), " ± ", round(se[2]; digits = 3), "  (true ", -φ_work, ")")
+println("reduced chi-square = ", round(chi2red; digits = 2))
+@assert abs(p[1] - h_over_e) < 3 * se[1] && abs(p[2] + φ_work) < 3 * se[2]
+@assert 0.2 < chi2red < 2.5
+println("with a wrong σ of 0.15 V: reduced chi-square = ", round(wls(A_ph, V_ph, 0.15)[3]; digits = 2))
+```
+
+What does the standard error mean? If we repeated the whole experiment many times, the fitted slope would scatter around the truth with this standard deviation. It is a statement about the *procedure*, not about this one run, and it contains only the noise we put into `σ`. Here the slope is 1.2 standard errors from the truth and the intercept 1.1. The two assertions use three standard errors (a true value lies outside with probability 0.3 percent per parameter), and the seed is fixed, so they are deterministic. The reduced chi-square of 0.84 is within its expected spread of $\sqrt{2/8} = 0.5$ about 1, and the band `0.2 < chi2red < 2.5` is $-1.6$ to $+3$ spreads. The last line shows why it matters: with a wrong $\sigma$ the reduced chi-square is far from 1 (it scales as $1/\sigma^2$), which is how you notice that your error estimate is off.
+
+@fig-line shows the data and the line.
+
+```{julia}
+#| label: fig-line
+#| fig-cap: "Synthetic stopping-voltage data (ten points with 0.05 V error bars) and the least-squares line."
+#| fig-alt: "Ten points with small vertical error bars rise from about 0 V at 5.5 (10^14 Hz) to about 1.85 V at 10. A straight line runs through them, with the points scattered on both sides of it. The legend is in the upper left, clear of the data."
+fig = Figure(size = (640, 420))
+ax = Axis(fig[1, 1]; xlabel = "f (10^14 Hz)", ylabel = "stopping voltage (V)")
+errorbars!(ax, f, V_ph, fill(σV, length(f)))
+scatter!(ax, f, V_ph; label = "synthetic data")
+lines!(ax, f, A_ph * p; label = "least-squares line")
+axislegend(ax; position = :lt)
+fig
+```
+
+### Does the error bar mean what it says?
+
+Because the data are ours, we can test the error bar. We repeat the experiment for 4000 seeds, fit each, and count how often the true value lies within one standard error. The function `coverage` collects the hits and also each fit's reduced chi-square. A Gaussian lies within one standard deviation 68.3 percent of the time, so that is the target. A second version estimates a single $\sigma$ from the scatter of each fit (`scale = true`, with 8 degrees of freedom).
+
+```{julia}
+#| label: coverage
+function coverage(M; scale = false)
+    truth = [h_over_e, -φ_work]
+    hits = zeros(2)
+    chis = zeros(M)
+    for seed in 1:M
+        A, V = photo_experiment(seed)
+        p, se, chis[seed] = wls(A, V, scale ? 1.0 : σV; scale = scale)
+        hits .+= abs.(p .- truth) .< se
+    end
+    return hits ./ M, chis
+end
+M = 4000
+cov_known, chis = coverage(M)
+cov_scaled, _ = coverage(M; scale = true)
+println("known σ:        slope, intercept inside one standard error: ", cov_known)
+println("σ from scatter: slope, intercept inside one standard error: ", cov_scaled)
+println("reduced chi-square over ", M, " experiments: mean ", round(mean(chis); digits = 3), ", sd ", round(std(chis); digits = 3))
+rng = Xoshiro(0)               # coverage expected for σ estimated from 8 degrees of freedom: a Student t sample
+tt8 = randn(rng, 400_000) ./ sqrt.(vec(sum(abs2, randn(rng, 8, 400_000); dims = 1)) ./ 8)
+println("one-standard-error coverage of a Student t with 8 degrees of freedom (simulated): ", round(mean(abs.(tt8) .< 1); digits = 4))
+se_cov = sqrt(0.6827 * (1 - 0.6827) / M)     # standard error of a measured proportion
+@assert all(abs.(cov_known .- 0.6827) .< 3 * se_cov)
+@assert all(abs.(cov_scaled .- 0.653) .< 3 * se_cov)
+```
+
+With known $\sigma$ the coverage is 0.674 and 0.673, within about one standard error of a measured proportion (0.0074 for 4000 experiments) of 0.683. The reduced chi-square has mean and spread as advertised. This is a real test: the noise is generated independently of the fit, so coverage is not true by construction. Had we told the fit the wrong $\sigma$ the coverage would be far from 68 percent.
+
+With $\sigma$ estimated from only ten points the coverage drops to 0.6485 and 0.6585. That is a known effect, not a bug: with 8 degrees of freedom the estimated $\sigma$ itself fluctuates, and the correct intervals follow a Student $t$ distribution, whose one-standard-error coverage for 8 degrees of freedom is 0.653 (the cell above simulates it: a Gaussian divided by the square root of a chi-square over its 8 degrees of freedom). The second assertion encodes exactly that value; asserting 0.683 instead would fail. The lesson: "68 percent of the time" holds only when $\sigma$ is known, and intervals from small samples are less reliable than they look.
+
+### Hydrogen on a grid
+
+Now the atom. Put the radial equation on a grid as in Chapter 18. The unknown $u$ is a list of values at $r_j = jh$ for $j = 1, \dots, N$ with $h = R/(N+1)$. The point $r = 0$ is *not* in the list, which is the boundary condition $u(0) = 0$, and neither is $r = R$, where we also set $u = 0$: a box of radius $R$ large enough that a bound state has died away. The second derivative becomes the three-point formula, so the matrix is tridiagonal with
+$$H_{jj} = \frac{2\hbar^2/2m}{h^2} + \frac{\hbar^2}{2m}\frac{l(l+1)}{r_j^2} - \frac{e^2}{4\pi\epsilon_0\,r_j}, \qquad H_{j,j\pm1} = -\frac{\hbar^2/2m}{h^2}.$$
+Row $j$ is the Schrödinger equation at $r_j$. Everything is Chapter 18's matrix with the effective potential in place of $V$. New: `eigvals(S, 1:nlev)` returns just the lowest `nlev` eigenvalues (without the eigenvectors, so it is cheaper than `eigen`).
+
+First the constants, built from SI constants as in Chapter 18, with three assertions against well-known values (to the digits quoted) so that a slip in a conversion factor cannot hide.
+
+```{julia}
+#| label: units
+hbar = 1.054571817e-34     # J s, reduced Planck constant
+m_e = 9.1093837015e-31     # kg, electron mass
+eV = 1.602176634e-19       # J per electronvolt
+c_light = 299792458.0      # m/s
+eps0 = 8.8541878128e-12    # F/m
+hbar2_2m = hbar^2 / (2m_e) / eV * 1e18     # eV nm^2, hbar^2/(2 m_e)
+ke2 = eV / (4pi * eps0) * 1e9              # eV nm, e^2/(4 pi eps0)  (the electron charge in coulombs equals eV numerically)
+hc = 2pi * hbar * c_light / eV * 1e9       # eV nm
+E_R = 13.605693                            # eV, Rydberg energy: an independent reference value
+a0 = 2hbar2_2m / ke2                       # nm, the Bohr radius
+println("hbar^2/2m = ", round(hbar2_2m; digits = 6), " eV nm^2, e^2/4πε0 = ", round(ke2; digits = 5), " eV nm, hc = ", round(hc; digits = 3), " eV nm, a0 = ", round(a0; digits = 6), " nm")
+@assert abs(hbar2_2m - 0.0380998) < 1e-6 && abs(ke2 - 1.439964) < 1e-5 && abs(hc - 1239.842) < 1e-3 && abs(a0 - 0.0529177) < 1e-6
+```
+
+The Bohr radius $a_0 = (\hbar^2/m)/(e^2/4\pi\epsilon_0)$ follows from the two constants. Now the levels, the Coulomb problem for $l=0$, and the first $l=1$ state. The reference $-13.6057\text{ eV}/n^2$ is a literal that does not come from the cell's constants, so the comparison is a real test of both the constants and the matrix.
+
+```{julia}
+#| label: hydrogen
+function hydrogen_levels(; l = 0, R = 6.0, N = 2000, nlev = 3, kin = hbar2_2m)
+    h = R / (N + 1)                      # nm
+    r = h .* (1:N)                       # nm, r = h, 2h, ..., Nh: never r = 0
+    d = 2kin / h^2 .+ kin * l * (l + 1) ./ r .^ 2 .- ke2 ./ r     # diagonal
+    e = fill(-kin / h^2, N - 1)                                   # off-diagonal
+    return eigvals(SymTridiagonal(d, e), 1:nlev)
+end
+E = hydrogen_levels()
+for n in 1:3
+    println("n = ", n, ": E = ", round(E[n]; digits = 4), " eV, -13.6057/n^2 = ", round(-E_R / n^2; digits = 4))
+end
+E_l1 = hydrogen_levels(; l = 1, nlev = 2)
+println("2p (l=1): ", round(E_l1[1]; digits = 5), " eV;  2s (l=0): ", round(E[2]; digits = 5), " eV;  exact for both: ", round(-E_R / 4; digits = 5), " eV")
+@assert abs(E[1] + E_R) < 0.02 && abs(E[2] + E_R / 4) < 2e-3 && abs(E_l1[1] + E_R / 4) < 2e-3
+```
+
+The levels agree with $-13.6057/n^2$ to better than 0.012 eV, and the lowest $l=1$ level lands on the same energy as $n = 2$, $l=0$: the degeneracy of the Coulomb potential, produced by a grid that knows nothing about it. The tolerances (0.02 eV for $n=1$, $2\times10^{-3}$ eV for the others) are about twice the errors we observe, which we justify next. The three comparisons are separate on purpose: if both $2s$ and $2p$ were wrong by the same error, only the comparison with the independent reference would see it.
+
+### How good is the grid?
+
+Two numerical choices: the spacing $h$ and the box radius $R$. We vary each. For $h$ we halve it four times at $R = 6$ nm and look at the slope of the error of $E_1$ against $h$ on a log scale, as in Chapter 18. For $R$ we look at $n=3$, the level with the widest orbit, at a fixed $h = 0.001$ nm.
+
+```{julia}
+#| label: grid-error
+Ns = [500, 1000, 2000, 4000, 8000]
+errs = [abs(hydrogen_levels(; N = N)[1] + E_R) for N in Ns]
+hs = 6.0 ./ (Ns .+ 1)
+for (h, e) in zip(hs, errs)
+    println("h = ", round(h; digits = 5), " nm: error in E1 = ", round(e; sigdigits = 3), " eV")
+end
+slope = (log(errs[end]) - log(errs[1])) / (log(hs[end]) - log(hs[1]))
+println("error ~ h^", round(slope; digits = 2))
+@assert abs(slope - 2) < 0.1
+for R in (1.0, 2.0, 4.0)
+    e3 = hydrogen_levels(; R = R, N = round(Int, R / 0.001))[3] + E_R / 9
+    println("box R = ", R, " nm: error in E3 = ", round(e3; sigdigits = 3), " eV")
+end
+```
+
+The error falls as $h^{1.99}$: second order, as in Chapter 18, even though the Coulomb potential is infinite at $r = 0$ (measured, not proved; $u$ vanishes there, which presumably tames it). The coarsest grid is off by 0.17 eV, 1.3 percent. The box matters more than one might expect: with $R = 1$ nm the $n=3$ level is 0.22 eV too high, because a $3s$ orbit does not fit; at 2 nm the error is $1.2\times10^{-4}$ eV and at 4 nm $1.5\times10^{-5}$ eV (we did not separate the box error from the grid error at this $h$). We use $R = 6$ nm for the levels and 4 nm for the wave functions. The slope assertion has a tolerance of 0.1: the observed slope is 1.99 and a first-order method would give 1.
+
+```{julia}
+#| label: fig-hydrogen
+#| fig-cap: "Radial functions u(r) for 1s, 2s and 2p computed on the grid (N = 4000, R = 4 nm), normalised so that the integral of u^2 is 1, shown out to 1.5 nm."
+#| fig-alt: "The 1s curve rises steeply from the origin to a peak of about 3.2 near 0.05 nm and decays to nearly zero by 0.5 nm. The 2s curve dips to about -1.0 near 0.04 nm, crosses zero near 0.1 nm, peaks at about 1.9 near 0.28 nm and decays slowly. The 2p curve stays positive, peaks at about 1.9 near 0.21 nm, and lies below 2s at larger r. All three are close to zero beyond 1 nm. The legend is at the upper right, clear of the curves."
+function hydrogen_states(; l = 0, R = 4.0, N = 4000, nlev = 3)
+    h = R / (N + 1)
+    r = h .* (1:N)
+    d = 2hbar2_2m / h^2 .+ hbar2_2m * l * (l + 1) ./ r .^ 2 .- ke2 ./ r
+    e = fill(-hbar2_2m / h^2, N - 1)
+    F = eigen(SymTridiagonal(d, e), 1:nlev)
+    return r, F.values, F.vectors ./ sqrt(h)     # divide by sqrt(h): the sum of u^2 times h is 1
+end
+r, Es, U = hydrogen_states(; l = 0)
+u1s = 2 .* r .* exp.(-r ./ a0) ./ a0^(3 / 2)       # exact 1s radial function
+sgn(v) = sign(v[argmax(abs.(v))])                  # eigenvector signs are arbitrary: make the biggest entry positive
+println("max |u_1s (grid) - u_1s (exact)| = ", round(maximum(abs.(sgn(U[:, 1]) .* U[:, 1] .- u1s)); sigdigits = 2), " nm^-1/2, peak value ", round(maximum(u1s); digits = 2))
+@assert maximum(abs.(sgn(U[:, 1]) .* U[:, 1] .- u1s)) < 0.01 * maximum(u1s)
+r1, _, U1 = hydrogen_states(; l = 1, nlev = 1)
+fig = Figure(size = (640, 420))
+ax = Axis(fig[1, 1]; xlabel = "r (nm)", ylabel = "u(r) (nm^-1/2)")
+lines!(ax, r, sgn(U[:, 1]) .* U[:, 1]; label = "1s")
+lines!(ax, r, sgn(U[:, 2]) .* U[:, 2]; label = "2s")
+lines!(ax, r1, sgn(U1[:, 1]) .* U1[:, 1]; label = "2p")
+xlims!(ax, 0, 1.5)
+axislegend(ax; position = :rt)
+fig
+```
+
+@fig-hydrogen shows three radial functions. The eigenvector comes out normalized to 1 as a list, so we divide by $\sqrt h$ to make $\int u^2\,\mathrm{d}r = 1$. The 1s curve overlays the exact $2re^{-r/a_0}/a_0^{3/2}$ to a largest difference of $1.6\times10^{-4}$ nm$^{-1/2}$ against a peak of 3.2 (the exact function is independent of the code, so this is a real test; forgetting the $\sqrt h$ would make $u$ wrong by a factor of 30). The 2s function has a node, the 2p function none.
+
+### The Balmer lines and the Rydberg constant
+
+Real data this time, six Balmer lines from H-alpha ($n = 3 \to 2$) to H-zeta ($n=8 \to 2$). The wavelengths below are **wavelengths in air**, in nm, from the NIST Atomic Spectra Database as tabulated on the Wikipedia page on the Balmer series (rounded to 0.001 nm). The model $1/\lambda = R\,(1/4 - 1/n^2)$ is *linear* in the single parameter $R$, with a one-column design matrix, which `reshape(x, :, 1)` builds from a list (a matrix with one column; the `:` means "however many rows there are"). We fit with the estimated-scatter error bar (`scale = true`). The accepted value $R_H = R_\infty/(1 + m_e/m_p)$ includes the proton's finite mass, $R_\infty = 1.0973731568\times10^7$ m$^{-1}$ and $m_p/m_e = 1836.15267$ (CODATA values).
+
+```{julia}
+#| label: balmer
+n_up = 3:8
+lam_air = [656.279, 486.135, 434.047, 410.173, 397.008, 388.906]   # nm, measured in air
+n_air = 1.000277                          # refractive index of air: a typical value, assumed constant
+R_H = 1.0973731568e7 / (1 + 1 / 1836.15267)   # 1/m, accepted value for hydrogen (vacuum)
+function rydberg_fit(lam_nm)
+    k = 1e9 ./ lam_nm                                  # 1/m
+    A = reshape(1 / 4 .- 1 ./ n_up .^ 2, :, 1)         # one-column design matrix
+    p, se, _ = wls(A, k, 1.0; scale = true)
+    return p[1], se[1], k, A
+end
+for (name, lam) in (("as tabulated (air)", lam_air), ("converted to vacuum", lam_air .* n_air))
+    R, sR, _, _ = rydberg_fit(lam)
+    println(name, ": R = ", round(R; sigdigits = 8), " ± ", round(sR; digits = 1), " 1/m;  R/R_H - 1 = ", round(R / R_H - 1; sigdigits = 2), ",  ", round((R - R_H) / sR; digits = 0), " standard errors")
+end
+R_fit, sR_fit, k_obs, A_b = rydberg_fit(lam_air .* n_air)
+R_air = rydberg_fit(lam_air)[1]
+@assert abs(R_fit / R_H - 1) < 3e-5
+@assert abs(R_air / R_H - 1) > 1e-4
+# two-parameter model 1/λ = c0 + c1 (-1/n^2): is the 1/4 really in the data?
+p2, se2, _ = wls([ones(6) -1 ./ n_up .^ 2], k_obs, 1.0; scale = true)
+println("free intercept: 4 c0 / c1 = ", round(4 * p2[1] / p2[2]; digits = 5))
+@assert abs(4 * p2[1] / p2[2] - 1) < 1e-4
+```
+
+Read the first two lines carefully. The fit says $R$ is known to about 12 m$^{-1}$, one part in a million. As tabulated, it is off from the accepted value by 290 parts per million: **hundreds of standard errors**. The error bar is not lying about the scatter; it is silent about everything else. Here the "everything else" is the air. A wavelength measured in air is shorter than in vacuum by the refractive index, and the Rydberg formula is for vacuum. Converting with $\lambda_\text{vac} = n_\text{air}\lambda_\text{air}$ brings the discrepancy down to 14 parts per million. That is a factor of 20 better, and it is still about 13 formal standard errors. We do not hide this. The remaining discrepancy comes from effects the fit cannot see: rounding of the wavelengths to 0.001 nm, the variation of the refractive index of air across the spectrum (we assumed one constant value, typical of dry air at sea level near room temperature, but the true value depends on wavelength, temperature and pressure, and we have not checked it against the conditions of the original measurements), and the fine structure that the Rydberg formula leaves out. We have not separated these.
+
+Hence the lesson: **the formal error bar contains only the scatter.** A systematic error is invisible to the fit and has to be argued about separately. Compare the coverage experiment, where the error bar had a testable meaning because we knew the truth and the noise was all there was.
+
+The first assertion allows $3\times10^{-5}$, about twice what we observe after the air correction. The second is a *negative control*: it asserts that the uncorrected data are measurably wrong, so it fails if someone converts to vacuum before it. The free-intercept fit tests that the "$1/4$" is in the data: $4c_0/c_1$ should be 1, and it is 0.99999.
+
+@fig-balmer shows the six points, which sit on the fitted line to well within a pixel (the deviations are parts per million).
+
+```{julia}
+#| label: fig-balmer
+#| fig-cap: "Reciprocal wavelength of six Balmer lines (converted to vacuum) against 1/4 - 1/n^2, with the one-parameter least-squares line through the origin."
+#| fig-alt: "Six dots lie on a straight line through the origin, between 1/4 - 1/n^2 = 0.14 and 0.24: the first at about 1.5, then 2.05, 2.3 and three closely bunched near 2.4 to 2.6 (units of 10^6 per metre). The fitted line runs from the origin to the right edge at 0.25 and passes through every dot; no deviation is visible. The legend is at the upper left."
+fig = Figure(size = (640, 420))
+ax = Axis(fig[1, 1]; xlabel = "1/4 - 1/n^2", ylabel = "1/λ (10^6 1/m)")
+scatter!(ax, vec(A_b), k_obs ./ 1e6; label = "H-alpha ... H-zeta (vacuum)")
+xs = 0:0.01:0.25
+lines!(ax, xs, R_fit .* xs ./ 1e6; label = "fit, R = $(round(R_fit / 1e7; digits = 4))e7 1/m")
+axislegend(ax; position = :lt)
+fig
+```
+
+Now compare with the grid. The grid gives the $n=3 \to 2$ and $4 \to 2$ energy differences, so the photon wavelengths follow from $\lambda = hc/\Delta E$. We left out the proton's motion, which replaces $m_e$ by the reduced mass $m_e/(1 + m_e/m_p)$, so $\hbar^2/2m$ is multiplied by $1 + m_e/m_p$ (`kin` below): the `kin` keyword of `hydrogen_levels` lets us try that.
+
+```{julia}
+#| label: lines-from-grid
+mp_over_me = 1836.15267
+for (name, nn) in (("H-alpha", 3), ("H-beta", 4))
+    lam_vac = lam_air[nn - 2] * n_air                  # measured, converted to vacuum
+    En = hydrogen_levels(; N = 4000, nlev = nn)
+    lam_inf = hc / (En[nn] - En[2])                    # infinite proton mass
+    En_red = hydrogen_levels(; N = 4000, nlev = nn, kin = hbar2_2m * (1 + 1 / mp_over_me))
+    lam_red = hc / (En_red[nn] - En_red[2])            # with the proton's finite mass
+    println(name, ": grid ", round(lam_inf; digits = 2), " nm (infinite proton mass), ", round(lam_red; digits = 2), " nm (reduced mass); measured, in vacuum: ", round(lam_vac; digits = 2),
+            " nm;  measured/grid - 1 = ", round(lam_vac / lam_inf - 1; sigdigits = 2), " and ", round(lam_vac / lam_red - 1; sigdigits = 2))
+    @assert abs(lam_vac / lam_red - 1) < 2e-4
+end
+println("m_e/m_p = ", round(1 / mp_over_me; sigdigits = 3))
+En = hydrogen_levels(; N = 4000, nlev = 3)
+ratio = lam_air[1] * n_air / (hc / (En[3] - En[2])) - 1
+@assert abs(ratio - 1 / mp_over_me) < 2e-4
+```
+
+With an infinite proton the grid wavelengths are 0.046 and 0.047 percent shorter than the measured ones, close to $m_e/m_p = 0.0545$ percent, the effect we neglected. With the reduced mass the grid wavelengths are slightly too long instead, by 0.009 and 0.007 percent, an order of magnitude closer. The assertions accept a difference of $2\times10^{-4}$ between the measured offset and $m_e/m_p$, and the same for the reduced-mass wavelengths (we observe $0.9\times10^{-4}$ and $0.7\times10^{-4}$ in the two lines; what remains is some mix of grid error, rounding and dispersion, which we do not separate). So we say "close to", not "equal".
+
+### Decay as a counting experiment
+
+Now the nuclei. Each of `alive` nuclei decays in a step $\mathrm{d}t$ with probability $p = 1 - e^{-\lambda\,\mathrm{d}t}$, the exact chance that it decays within $\mathrm{d}t$ (Chapter 9's way of turning probabilities into code). Using $\lambda\,\mathrm{d}t$ instead is too large by about $\lambda\,\mathrm{d}t/2$; we will see that matter. `rand(rng, alive) .< pstep` draws one uniform number per surviving nucleus, true where it decays, and `count` counts the trues. Counts are collected in bins of 30 s by whole-number division, `(i - 1) ÷ per + 1`. The keyword `prob` is a function (default `x -> 1 - exp(-x)`): it turns $\lambda\,\mathrm{d}t$ into a step probability, so that we can swap it later.
+
+```{julia}
+#| label: decay
+T_half = 153.1           # s, half-life of Ba-137m
+λ_dec = log(2) / T_half  # 1/s
+N0 = 1000                # nuclei at t = 0 (a toy sample)
+function decay_counts(seed; N0 = N0, dt = 1.0, tmax = 900.0, width = 30.0, prob = x -> 1 - exp(-x))
+    rng = Xoshiro(seed)
+    pstep = prob(λ_dec * dt)
+    nsteps = round(Int, tmax / dt)
+    per = round(Int, width / dt)
+    alive = N0
+    counts = zeros(Int, nsteps ÷ per)
+    for i in 1:nsteps
+        d = count(rand(rng, alive) .< pstep)
+        alive -= d
+        counts[(i - 1) ÷ per + 1] += d
+    end
+    return counts
+end
+width = 30.0
+edges = 0.0:width:900.0
+tmid = collect(edges[1:end-1]) .+ width / 2
+expected(N0; lam = λ_dec) = N0 .* (exp.(-lam .* edges[1:end-1]) .- exp.(-lam .* edges[2:end]))
+counts = decay_counts(1)
+println("counts per 30 s: ", counts)
+println("expected:        ", round.(expected(N0); digits = 1))
+chi2 = sum((counts .- expected(N0)) .^ 2 ./ expected(N0))
+println("chi-square against the exact law = ", round(chi2; digits = 1), " for ", length(counts), " bins (mean 30, sd 7.7 expected)")
+for factor in (0.9, 1.1, 1.2)
+    ex = expected(N0; lam = λ_dec * factor)
+    println("   against a law with the rate ", factor, " times too ", factor < 1 ? "small" : "large", ": chi-square = ", round(sum((counts .- ex) .^ 2 ./ ex); digits = 1))
+end
+@assert 10 < chi2 < 55
+```
+
+The expected counts follow from the exact law; the observed ones scatter around them. A chi-square of 23.2 for 30 bins is typical (mean 30, standard deviation $\sqrt{60} = 7.7$ for 30 bins). But *what does this test?* That the counts scatter with Poisson size around the law, and that the bin arithmetic is right. It is **not** a sensitive test of the half-life: the lines below it show that a law with the rate 10 percent too small, and one with the rate 10 percent too large (38.2, about one standard deviation above the mean), fit this run about as well as the true one. Only a 20 percent error (69.5) is excluded. One run of this size cannot see a 10 percent error. The real test comes below.
+
+### Three ways to fit the half-life
+
+Take the logarithm: $\log c = \log A - \lambda t$ is a straight line in $t$, and we know how to fit lines. That is the **log fit**. Two problems. An empty bin has $\log 0$, so we must drop it, and dropping the empty bins removes low fluctuations selectively. And the noise in $\log c$ is about $1/\sqrt c$, big for small counts, yet the plain fit weights all bins alike. The **weighted log fit** fixes the second by weighting with $1/\sqrt c$, using the *observed* counts. The third way, **Gauss-Newton**, fits the counts themselves, with the model $m_k = Ae^{-\lambda t_k}$: linearize about the current guess, $c - m \approx J\,\Delta p$ with $J = [\partial m/\partial A,\ \partial m/\partial\lambda]$, solve that linear problem with `wls`, update the guess, and repeat. (This is Newton's idea of Chapter 16 applied to minimizing $\chi^2$, with the second derivative of the model dropped.) The weights are $\sigma = \sqrt m$, the variance of a Poisson count being its *model* mean, not its observed value. That is the key. We simply do 20 iterations from the starting guess $\lambda = 0.004$ s$^{-1}$.
+
+```{julia}
+#| label: fits
+function fit_log(c)
+    k = findall(c .> 0)                      # indices of the non-empty bins
+    p, = wls([ones(length(k)) -tmid[k]], log.(c[k]), 1.0)
+    return p[2]
+end
+function fit_wlog(c)
+    k = findall(c .> 0)
+    p, = wls([ones(length(k)) -tmid[k]], log.(c[k]), 1 ./ sqrt.(c[k]))
+    return p[2]
+end
+function fit_gn(c; iters = 20)
+    A0, l = float(maximum(c)), 0.004
+    se_l = 0.0
+    for it in 1:iters
+        E = exp.(-l .* tmid)
+        m = A0 .* E                          # the model's counts
+        J = [E (-A0 .* tmid .* E)]           # columns: dm/dA, dm/dλ
+        dp, se, = wls(J, c .- m, sqrt.(m))   # σ_k = sqrt(model count): one weight per row
+        A0 += dp[1]
+        l += dp[2]
+        se_l = se[2]
+    end
+    return A0, l, se_l
+end
+A_gn, l_gn, sl_gn = fit_gn(counts)
+println("true λ = ", round(λ_dec; sigdigits = 4), " 1/s")
+println("log fit            λ = ", round(fit_log(counts); sigdigits = 4))
+println("weighted log fit   λ = ", round(fit_wlog(counts); sigdigits = 4))
+println("Gauss-Newton       λ = ", round(l_gn; sigdigits = 4), " ± ", round(sl_gn; sigdigits = 2), "   half-life = ", round(log(2) / l_gn; digits = 1), " s")
+@assert abs(l_gn - λ_dec) < 3 * sl_gn
+```
+
+One run. All three estimates are low, Gauss-Newton the closest, with a half-life of 157.0 s against the true 153.1 and a standard error of about 4 percent. The assertion allows 3 standard errors, i.e. 11 percent, so on its own it is as blunt as the chi-square test.
+
+```{julia}
+#| label: fig-decay
+#| fig-cap: "Simulated counts per 30 s from 1000 Ba-137m nuclei (bars), the Gauss-Newton fit (solid) and the exact law (dashed)."
+#| fig-alt: "Gray bars fall from 132 in the first 30 s bin to 2 in the last, roughly exponentially with visible scatter (for example the bar near 200 s is above the curves and the bar near 120 s is below them). The solid fit curve and the dashed exact curve nearly coincide; the exact one starts a few counts higher. The legend is at the upper right."
+fig = Figure(size = (640, 440))
+ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "counts per 30 s bin")
+barplot!(ax, tmid, counts; width = 28, color = (:gray, 0.5), label = "simulated counts")
+tt = 0:5:900
+lines!(ax, tt, A_gn .* exp.(-l_gn .* tt); label = "Gauss-Newton fit")
+lines!(ax, tt, expected(N0)[1] * exp.(-λ_dec .* (tt .- tmid[1])); linestyle = :dash, label = "exact law")
+axislegend(ax; position = :rt)
+fig
+```
+
+The three fits differ, but one run cannot say which is *right*. The right question is about the procedure: if we ran the experiment many times, would the estimates average to the truth? We run 2000 experiments (seeds 1 to 2000) and measure the bias, with its standard error `std/sqrt(M)` as in Chapter 9. The function `bias_study` collects one row per experiment.
+
+```{julia}
+#| label: bias
+function bias_study(M; kw...)
+    res = zeros(M, 3)
+    for s in 1:M
+        c = decay_counts(s; kw...)
+        res[s, :] = [fit_log(c), fit_wlog(c), fit_gn(c)[2]]
+    end
+    return res
+end
+function report(res, names)
+    bias = vec(mean(res; dims = 1)) ./ λ_dec .- 1
+    sem = vec(std(res; dims = 1)) ./ sqrt(size(res, 1)) ./ λ_dec
+    for (name, b, s) in zip(names, bias, sem)
+        println(name, ": mean λ is off by ", round(100b; digits = 2), " % ± ", round(100s; digits = 2), " %")
+    end
+    return bias, sem
+end
+res = bias_study(2000)
+bias, sem = report(res, ("log fit", "weighted log fit", "Gauss-Newton"))
+println("scatter of one fit (Gauss-Newton): ", round(100 * std(res[:, 3]) / λ_dec; digits = 1), " %")
+@assert bias[1] > 0.02 && abs(bias[3]) < 3 * sem[3] && bias[2] < -0.02
+```
+
+This is the real check, and it separates the three. The plain log fit is high by 2.8 percent, the weighted log fit low by 2.5 percent, and Gauss-Newton is off by $-0.04 \pm 0.08$ percent: consistent with no bias. Do not call the weighted log fit "the correct weighted fit". Its weights come from the data, so the weights are themselves noisy and correlated with the noise, and that biases it in the opposite direction. The correct weights, from the model, are in the Gauss-Newton step. The single-run scatter of one Gauss-Newton fit is 3.8 percent: that is how well 1000 nuclei fix a half-life. The naive log fit's bias (2.8 percent) is then three quarters of its own spread: tolerable here and not negligible; at a few counts per bin it dominates. (The assertion asks for bias beyond 2 percent in the two naive fits and no more than three standard errors for Gauss-Newton: tolerances set by what we observe, not derived.)
+
+One more bias test, because it is the one that catches a wrong decay probability. At $\mathrm{d}t = 1$ s the error of using $\lambda\,\mathrm{d}t$ for the step probability is about $\lambda\,\mathrm{d}t/2 = 0.2$ percent, which a standard error of 0.08 percent barely resolves. At $\mathrm{d}t = 10$ s the error is ten times larger. We run the Gauss-Newton fit only, for both choices at both steps.
+
+```{julia}
+#| label: bias-dt
+function gn_bias(M; kw...)
+    ls = [fit_gn(decay_counts(s; kw...))[2] for s in 1:M]
+    return mean(ls) / λ_dec - 1, std(ls) / sqrt(M) / λ_dec
+end
+for (name, kw) in (("exact probability 1 - exp(-λ dt), dt = 1 s ", (dt = 1.0,)),
+                   ("exact probability 1 - exp(-λ dt), dt = 10 s", (dt = 10.0,)),
+                   ("probability λ dt,                 dt = 1 s ", (dt = 1.0, prob = identity)),
+                   ("probability λ dt,                 dt = 10 s", (dt = 10.0, prob = identity)))
+    b, s = gn_bias(2000; kw...)
+    println(name, ": bias ", round(100b; digits = 2), " % ± ", round(100s; digits = 2), " %")
+end
+b10, s10 = gn_bias(2000; dt = 10.0)
+@assert abs(b10) < 3 * s10
+```
+
+At 10 s the exact probability gives a bias that is zero within errors ($0.11 \pm 0.09$ percent), while $\lambda\,\mathrm{d}t$ gives 2.47 percent, about thirty standard errors. At 1 s the study cannot reliably tell them apart: $0.14 \pm 0.09$ against $-0.04 \pm 0.08$ percent. The assertion at 10 s is therefore the one that notices a wrong step probability. It is also an honest limit of the method: the more subtle a bug, the more seeds you need.
+
+### Binding energy per nucleon
+
+The last example is not a fit but a formula tested against nine tabulated nuclei. `binding(A, Z)` is the semi-empirical formula. The pairing term needs a parity test: `iseven(Z) && iseven(N) ? 1 : (isodd(Z) && isodd(N) ? -1 : 0)` is `1` for even-even, `-1` for odd-odd and `0` otherwise (`a ? b : c` is "if $a$ then $b$ else $c$", as in Chapter 1). For each $A$ we scan $Z$ and keep the most bound nucleus.
+
+The nine tabulated values are binding energies per nucleon in MeV from the Atomic Mass Evaluation 2020 (Huang, Wang, Kondev, Audi and Naimi, *Chinese Physics C* **45**, 030002), rounded to three decimals, read from the evaluation's published mass table for He-4, C-12, O-16, Ca-40, Fe-56, Ni-62, Sn-120, Pb-208 and U-238.
+
+```{julia}
+#| label: binding
+aV, aS, aC, aA, aP = 15.8, 18.3, 0.714, 23.2, 12.0    # MeV
+function binding(A, Z)
+    N = A - Z
+    pair = iseven(Z) && iseven(N) ? 1 : (isodd(Z) && isodd(N) ? -1 : 0)
+    return aV * A - aS * A^(2 / 3) - aC * Z * (Z - 1) / A^(1 / 3) - aA * (A - 2Z)^2 / A + pair * aP / sqrt(A)
+end
+function best_binding(A)
+    B = [binding(A, Z) for Z in 1:A-1]
+    k = argmax(B)                          # k is the index, which equals Z here
+    return k, B[k]
+end
+As = 10:250
+bpn = [best_binding(A)[2] / A for A in As]
+kpk = argmax(bpn)
+flat = As[bpn .> bpn[kpk] - 0.05]
+println("formula: peak at A = ", As[kpk], " (Z = ", best_binding(As[kpk])[1], "), B/A = ", round(bpn[kpk]; digits = 3), " MeV; within 0.05 MeV of it for A = ", flat[1], " to ", flat[end])
+known = [("He-4", 4, 2, 7.074), ("C-12", 12, 6, 7.680), ("O-16", 16, 8, 7.976), ("Ca-40", 40, 20, 8.551),
+         ("Fe-56", 56, 26, 8.790), ("Ni-62", 62, 28, 8.795), ("Sn-120", 120, 50, 8.504),
+         ("Pb-208", 208, 82, 7.867), ("U-238", 238, 92, 7.570)]
+println("tabulated maximum: ", known[argmax([b for (_, _, _, b) in known])][1])
+for (nm, A, Z, b) in known
+    println(rpad(nm, 7), " formula ", round(binding(A, Z) / A; digits = 3), "  tabulated ", b, "  difference ", round(binding(A, Z) / A - b; digits = 3))
+end
+@assert 50 <= As[kpk] <= 70 && abs(bpn[kpk] - 8.8) < 0.05
+for (nm, A, Z, b) in known[4:end]
+    @assert abs(binding(A, Z) / A - b) < 0.05
+end
+@assert abs(binding(4, 2) / 4 - 7.074) > 1
+```
+
+The formula's maximum is $B/A = 8.784$ MeV at $A = 58$, but that "58" must not be quoted as a physical result: the curve is flat, within 0.05 MeV of its peak for $A = 48$ to 78 (printed above), and the exact position of the maximum is decided by the pairing sawtooth. The tabulated maximum is Ni-62, not Fe-56: 8.795 against 8.790 MeV. Iron is not "the most stable nucleus", it is one of a handful near the top. From Ca-40 up the formula is within 0.04 MeV per nucleon, about 0.4 percent; the assertion allows 0.05. For C-12 and O-16 it is off by 0.2 to 0.4 MeV and for He-4 by 1.5 MeV: a tightly bound, closed-shell nucleus for which the liquid-drop picture means nothing. The last assertion records that failure, a negative control. Always say "accurate to 0.4 percent *from Ca-40 up*".
+
+```{julia}
+#| label: fig-binding
+#| fig-cap: "Binding energy per nucleon: semi-empirical formula (the best Z for each A) and nine tabulated nuclei (dots)."
+#| fig-alt: "The blue curve rises steeply from below 6.5 MeV at A = 10 to 8.0 near A = 20, reaches about 8.8 MeV between A = 50 and 70, then falls slowly to about 7.5 MeV at A = 250, with a small zig-zag at low A. Black dots lie above the curve for A = 4, 12 and 16 (the He-4 dot at 7.07 is far from the curve, which begins at A = 10), and close to it from A = 40 on, with the two highest dots at the peak (Fe-56 and Ni-62). The legend is at the lower right."
+fig = Figure(size = (640, 420))
+ax = Axis(fig[1, 1]; xlabel = "A (nucleons)", ylabel = "B/A (MeV)")
+lines!(ax, collect(As), bpn; label = "semi-empirical formula")
+scatter!(ax, [A for (_, A, _, _) in known], [b for (_, _, _, b) in known]; color = :black, label = "tabulated")
+axislegend(ax; position = :rb)
+fig
+```
+
+## Checking the result
+
+The checks live next to the code that they test; here is what they can and cannot see.
+
+*The line fit and its error bars* are checked by the coverage experiment, a real test: the noise is generated independently of the fit. A wrong $\sigma$ in the fit fails the reduced-chi-square band at once.
+
+*Hydrogen.* The energies are compared with the independent literal $E_R$, so a wrong `ke2` or `hbar2_2m` fails. The test cannot see a wrong `a0`, which is computed from the same two constants (that is why the cell with the constants asserts it against the known 0.0529177 nm, and why the 1s overlay in the figure is a separate test). We ran each of four mistakes in the hydrogen matrix:
+
+```{julia}
+#| label: mutants
+function hydrogen_variant(; l = 0, R = 6.0, N = 2000, cent = 1.0, coul = 1.0, off = 0.0)
+    h = R / (N + 1)
+    r = h .* ((1:N) .- off)                                       # off shifts the grid
+    d = 2hbar2_2m / h^2 .+ cent * hbar2_2m * l * (l + 1) ./ r .^ 2 .- coul * ke2 ./ r
+    e = fill(-hbar2_2m / h^2, N - 1)
+    return eigvals(SymTridiagonal(d, e), 1:2)
+end
+ok(E1, E2, Ep) = abs(E1 + E_R) < 0.02 && abs(E2 + E_R / 4) < 2e-3 && abs(Ep + E_R / 4) < 2e-3
+for (name, kw) in (("as written", ()), ("centrifugal term halved", (cent = 0.5,)), ("centrifugal term missing", (cent = 0.0,)),
+                   ("Coulomb term 1 % too big", (coul = 1.01,)), ("Coulomb sign flipped", (coul = -1.0,)),
+                   ("grid shifted by half a step", (off = 0.5,)))
+    E1, E2 = hydrogen_variant(; kw...)
+    Ep = hydrogen_variant(; l = 1, kw...)[1]
+    println(rpad(name, 30), "E1 = ", round(E1; digits = 3), ", 2s = ", round(E2; digits = 3), ", 2p = ", round(Ep; digits = 3), " eV; passes: ", ok(E1, E2, Ep))
+end
+println("grid with r = 0 included: ", try hydrogen_variant(; off = 1.0)[1] catch err; typeof(err) end)
+```
+
+The centrifugal-term mistakes leave the $l = 0$ levels alone and move the $2p$ level, so only the $l=1$ comparison catches them. That is why the check includes $2p$. The Coulomb mistakes show in everything. The half-step shift of the grid, which is what a careless treatment of $r = 0$ amounts to, is off by more than 2 eV for $E_1$; and putting a grid point *at* $r = 0$ divides by zero and the eigenvalue routine refuses the resulting infinite matrix.
+
+*Fitting.* The Balmer fit's tolerance comes with a negative control (air versus vacuum). For decay, three checks differ in strength. The single-run chi-square is weak, as the rate-factor lines showed. The bias study sees a wrong estimator (the two log fits fail it, which is the point) and, at $\mathrm{d}t = 10$ s, a wrong step probability. A wrong $\sigma$ in the line fit shows at once in the reduced chi-square. One caveat on all of the decay results: the simulation uses the very Poisson model the fit assumes. With a real detector (dead time, background) the conclusions would have to be rechecked.
+
+## Exploration
+
+**How many counts do we need?** The bias study is the exploration we had room for: three estimators, one truth, 2000 experiments. With 1000 nuclei a Gauss-Newton fit determines the half-life to 3.8 percent and without bias. Quadrupling the sample would, if the usual $1/\sqrt N$ law holds, halve the spread; we did not run that. Problem 5 runs the opposite direction, 100 nuclei, where the scatter of one fit is 12.0 percent (about $\sqrt{10}$ times 3.8) and the naive log fits fail badly.
+
+**The error bar is not the whole story.** Set the Balmer fit beside the coverage experiment. A statistical error bar has a testable meaning: repeat and count how often the truth lies inside. A systematic error has none until we think about the experiment, and the fit cannot do the thinking.
+
+**What the binding curve says.** From the printed table, the formula at its peak has 8.784 MeV per nucleon and Pb-208 has 7.867 (tabulated), about 0.9 MeV per nucleon less, and U-238 at 7.570 is 1.2 MeV less than the peak. That is the scale of the energy released in fission of a heavy nucleus into medium ones, per nucleon, to the extent that the product nuclei sit near the peak; we computed no yields.
+
+::: {#nte-fitting .callout-note title="Computational idea: fitting data to models"}
+To fit a model to data, choose the parameters that minimize the sum of the squared residuals, each divided by its noise size. For a model that is linear in its parameters, a design matrix and Julia's `\` do it in one line; for a nonlinear model, linearize and repeat (Gauss-Newton). The covariance of the fit gives error bars, but they describe only the noise we put into the weights: they are tested by repeating the experiment and counting how often the truth lies inside, and they say nothing about systematic errors. Weights taken from noisy data can bias a fit, and a reduced chi-square near one is a check on the sigmas, not proof of the model.
+:::
+
+## Where this leaves us
+
+This is the last chapter, so a few plain words about what the book did. Its computations share a few moves. We chose a step or a grid and asked what it costs: Euler's step in Chapter 1, the convergence slopes of Chapters 2 and 18, the Courant limit of Chapters 8 and 14, the box and the grid of the hydrogen atom here. We tested a result against something independent where one existed, an exact formula, a conserved quantity, a limiting case, or a count of how often a random method is right, and we said when a check could not see a mistake. We used random numbers where they simplify (Chapter 9, and the decays here). And we asked what a number means: a result is a claim with an error attached, whether the error comes from a time step, a noisy detector or a formula's crude assumptions. The *Index of Computational Ideas* at the end of the book is the honest summary, one idea per chapter.
+
+What we did not do is much. There are no many-electron atoms, no quantum measurement or entanglement, and no nuclear reactions or particle physics. Everything here is a small program that you can read in an afternoon, and none of it replaces the physics: it only lets you see what an equation does. If you want to go on, the same habits carry over to bigger tools (Julia's differential-equation and optimization packages, for instance), and Knight's chapters are where the physics is argued properly.
+
+## Problems
+
+### Predict, then run
+
+1. **The Lyman series.** From $R_H = 1.09677583\times10^7$ m$^{-1}$ predict the wavelengths of Lyman-alpha ($2\to1$), Lyman-beta ($3\to1$) and the series limit, and say which part of the spectrum they lie in. Then compute.
+2. **A wrong sigma.** In the line fit (seed 3) the reduced chi-square is 0.84 with $\sigma = 0.05$ V. Predict it for $\sigma = 0.10$ V, then run it.
+3. **Which way is the bias?** Before looking back at the bias study, predict whether the plain log fit and the weighted log fit of the decay rate come out high or low, and why the first is not the mirror image of the second.
+
+### Modify the code
+
+4. **A screened atom.** Multiply the Coulomb term by $\left(1 + b\,e^{-r/r_c}\right)$ with $b = 1$ and $r_c = 0.1$ nm, a crude model of an inner shell that the outer electron penetrates. Find the energies of $1s$, $2s$ and $2p$. Predict which of $2s$ and $2p$ is lower and why.
+5. **A smaller sample.** Set `N0 = 100` and repeat the Gauss-Newton bias study. Predict whether the bias grows or shrinks.
+
+### Build from scratch
+
+6. **A decay chain.** Nuclei A decay to B with $\lambda_A = 0.01$ s$^{-1}$, B decays to a stable nucleus with $\lambda_B = 0.03$ s$^{-1}$. Start with 5000 A nuclei, step 0.5 s, and find when the number of B peaks. The paper value is $t = \ln(\lambda_B/\lambda_A)/(\lambda_B - \lambda_A)$.
+7. **Fitting the mass formula.** Fit the four coefficients $a_V, a_S, a_C, a_A$ to the six tabulated nuclei with $A \ge 40$ (subtracting the pairing term with the fixed 12 MeV) as a linear least-squares problem for $B/A$. Compare with the standard values. Are the parameters well determined?
+
+### Reflection
+
+8. You fit a model, the residuals look random, the reduced chi-square is 1.0 and the parameter has a small standard error. Name two ways the number can still be wrong, using this chapter's examples.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+**Problem 1.** $\lambda = 1/\bigl(R_H(1 - 1/n^2)\bigr)$ gives 121.57 nm, 102.57 nm and 91.18 nm for the limit. All are in the ultraviolet, which is why the visible Balmer series was found first.
+
+```julia
+R_H = 1.09677583e7
+println([round(1e9 / (R_H * (1 - 1 / n^2)); digits = 2) for n in (2, 3, 1e9)])   # 1e9: n -> infinity
+```
+
+**Problem 2.** The chi-square scales as $1/\sigma^2$, so doubling $\sigma$ divides 0.84 by 4: about 0.21. The run gives 0.211, and the 0.09 printed for 0.15 V is $0.84/9$.
+
+```julia
+println(round(wls(A_ph, V_ph, 0.10)[3]; digits = 3))
+```
+
+**Problem 3.** The plain log fit is high (by 2.8 percent in the bias study) and the weighted log fit low (by 2.5 percent). The plain fit drops empty bins (a selection of the high fluctuations) and gives the noisy small counts as much weight as the big ones. The weighted fit takes its weights from the observed counts, which are themselves noisy and correlated with the noise. We have not separated the causes numerically, so we do not say which dominates.
+
+**Problem 4.** The energies are $-42.305$, $-6.358$ and $-5.686$ eV for $1s$, $2s$ and $2p$: $2s$ lies 0.67 eV below $2p$. The $s$ state ($u \propto r$ near the nucleus) spends more time where the extra attraction is, while the $p$ state ($u \propto r^2$) stays away. The Coulomb degeneracy is a special property of exactly $1/r$.
+
+```julia
+function screened(; l = 0, R = 6.0, N = 2000, nlev = 2, b = 1.0, rc = 0.1)
+    h = R / (N + 1); r = h .* (1:N)
+    d = 2hbar2_2m / h^2 .+ hbar2_2m * l * (l + 1) ./ r .^ 2 .- ke2 ./ r .* (1 .+ b .* exp.(-r ./ rc))
+    return eigvals(SymTridiagonal(d, fill(-hbar2_2m / h^2, N - 1)), 1:nlev)
+end
+println(screened(), screened(; l = 1, nlev = 1))
+```
+
+**Problem 5.** The Gauss-Newton bias is $+0.61 \pm 0.27$ percent (about two standard errors, against $-0.04 \pm 0.08$ with 1000 nuclei), and the scatter of one fit grows from 3.8 to 12.0 percent. The plain and weighted log fits are now off by $-28.9$ and $-23.3$ percent, with the *opposite* sign to the 1000-nucleus case: with few counts the empty bins matter more, and the naive estimators are not usable.
+
+```julia
+println(gn_bias(2000; N0 = 100))
+bias, sem = report(bias_study(2000; N0 = 100), ("log fit", "weighted log fit", "Gauss-Newton"))
+```
+
+**Problem 6.** The paper value is 54.93 s. One seed gives 64.0 s (the maximum is flat, so one run locates it poorly); the mean over 20 seeds is 55.1 s with a standard deviation of 7.5 s. The peak count for seed 1 is 975 against $N_0(\lambda_A/\lambda_B)^{\lambda_B/(\lambda_B - \lambda_A)} = 962$.
+
+```julia
+function chain(seed; N0 = 5000, la = 0.01, lb = 0.03, dt = 0.5, tmax = 200.0)
+    rng = Xoshiro(seed)
+    p1 = 1 - exp(-la * dt); p2 = 1 - exp(-lb * dt)
+    a, b = N0, 0
+    nb = Int[]
+    for i in 1:round(Int, tmax / dt)
+        d2 = count(rand(rng, b) .< p2)          # B decays, from the B present before this step
+        d1 = count(rand(rng, a) .< p1)
+        a -= d1; b += d1 - d2
+        push!(nb, b)
+    end
+    return nb
+end
+println(argmax(chain(1)) * 0.5, " ", maximum(chain(1)))
+println(mean([argmax(chain(s)) * 0.5 for s in 1:20]))
+```
+
+**Problem 7.** Dividing the formula by $A$ gives columns $1$, $-A^{-1/3}$, $-Z(Z-1)/A^{4/3}$, $-(A-2Z)^2/A^2$ for $(a_V, a_S, a_C, a_A)$. The fit gives $a_V = 15.81 \pm 0.34$, $a_S = 19.9 \pm 1.5$, $a_C = 0.54 \pm 0.10$ and $a_A = 38 \pm 9$ MeV (standard errors from the scatter, `scale = true`), with all six residuals under 0.02 MeV. The fit is excellent, yet $a_A$ is 64 percent above the standard 23.2 and $a_C$ 24 percent below 0.714, each within two standard errors. Six points cannot pin four correlated parameters. A good chi-square does not mean the parameters are determined.
+
+```julia
+pair(A, Z) = (N = A - Z; iseven(Z) && iseven(N) ? 1 : (isodd(Z) && isodd(N) ? -1 : 0))
+nuc = known[4:end]
+y = [b - pair(A, Z) * aP / sqrt(A) / A for (_, A, Z, b) in nuc]
+M = reduce(vcat, [[1.0 -A^(-1/3) -Z*(Z-1)/A^(4/3) -(A-2Z)^2/A^2] for (_, A, Z, _) in nuc])
+p, se, _ = wls(M, y, 1.0; scale = true)
+println(round.(p; digits = 3), round.(se; digits = 3))
+```
+
+**Problem 8.** First, a *systematic error* the fit cannot see: the air wavelengths gave a Rydberg constant 273 standard errors from the accepted value with a perfectly good fit. Second, a *biased method* whose every step looks right: the weighted log fit has sensible weights and a decent fit, and is 2.5 percent low on average. A reduced chi-square of 1 checks the sigmas, not the model, and an error bar is only the scatter.
+
+:::

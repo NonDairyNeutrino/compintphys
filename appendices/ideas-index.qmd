@@ -22,6 +22,7 @@ in the order they appear, with a link to the box where each is explained.
 17. **Dimensionless variables and limiting-case checks** (Chapter 17): @nte-dimensionless. Choosing the problem's own units so the numbers stay of order one, and testing a new formula against its old limit at several small values of the parameter.
 18. **Eigenvalue problems** (Chapter 18): @nte-quantization. Shooting with bisection on the boundary mismatch, and diagonalizing a finite-difference Hamiltonian.
 19. **Unitary time stepping** (Chapter 19): @nte-unitary-stepping. Crank-Nicolson, a unitary step whose norm is conserved by construction (so a weak check on its own), with one tridiagonal solve per step from a matrix factored once.
+20. **Fitting data to models** (Chapter 20): @nte-fitting. Least squares with a design matrix and `\`, Gauss-Newton for a nonlinear model, error bars tested by coverage and bias studies, and the systematic errors they cannot see.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->
