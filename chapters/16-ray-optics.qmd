@@ -1,0 +1,716 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/16-ray-optics.ipynb
+---
+
+# Ray Optics, Refraction, and Lenses {#sec-ray-optics}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Hold a magnifying glass over a sheet of paper in sunshine and the Sun becomes a small bright spot. Look closely and it is a
+spot, not a point. And if the glass has one flat face, the spot is smaller when you hold it one way round than the other.
+
+Why can a spherical lens not focus perfectly, and how much does it matter which way round it faces the light? Paper
+gives the thin-lens equation and the word "paraxial", and cannot say how bad a real, fast lens is. We will find out by tracing individual
+rays through real spherical surfaces. Chapter 15 treated light as a wave; here the wavelength is so small compared with the lens
+that a ray, the direction the wave travels, is all we need.
+
+The computational theme is **root finding and minimization**. We met bisection in Chapter 3. Here it finds an angle, then Newton's method
+arrives, and then Fermat's principle turns "light takes the quickest path" into a minimization that we can run.
+
+## The pen-and-paper model
+
+Knight Chapters 34 and 35 have the full treatment. We need only the recap.
+
+**Refraction.** Light going from index $n_1$ into index $n_2$, with angles $\theta_1,\theta_2$ measured from the normal to the surface, obeys
+$n_1\sin\theta_1 = n_2\sin\theta_2$. Going into a lower index, $\sin\theta_2$ would exceed 1 when $\sin\theta_1 > n_2/n_1$: there is no refracted ray and the light is
+**totally internally reflected**. The smallest such $\theta_1$ is the critical angle, $\theta_c = \arcsin(n_2/n_1)$, which is $41.81^\circ$ for glass ($n=1.5$) into air.
+
+**Fermat's principle.** Light takes a path whose travel time is stationary, which in every case below means a minimum. Travel time is the **optical path length**
+$\sum n_i\,\ell_i$ divided by the speed of light in vacuum, so we minimize $\sum n_i\ell_i$ (in cm).
+
+**Thin lenses.** $1/s + 1/s' = 1/f$ for object and image distances $s, s'$, and the lensmaker's equation $1/f = (n-1)(1/R_1 - 1/R_2)$.
+We take $R$ positive when the centre of curvature lies to the right of the surface (light travels in $+x$), so a flat face has $R=\infty$. A plano-convex lens with
+$n=1.5$ and curved face of radius $R=5$ cm has $f = R/(n-1) = 10$ cm.
+
+**Two things the recap usually skips.** First, the thin-lens equation neglects thickness. For a lens of thickness $t$ the distance from the *back face* to the focus is
+$(1 - tP_1/n)/P$, with $P_1 = (n-1)/R_1$, $P_2 = (1-n)/R_2$ and $P = P_1 + P_2 - tP_1P_2/n$ (Knight's thick-lens form; we do not derive it). For the flat-face-first lens it gives exactly 10 cm, and for the
+curved-face-first lens a little less. So "$f = 10$ cm" is only right up to about the thickness, and the code will show the difference.
+Second, "paraxial" means rays close to the axis, where $\sin\theta\approx\theta$. Everything above is that first-order theory. Spherical aberration is the leading correction;
+we will test the standard claim that the focus of a ray at height $h$ falls short of the paraxial focus by an amount proportional to $h^2$.
+
+**A telescope** is two lenses whose spacing is $f_\text{obj}+f_\text{eye}$, so parallel light in gives parallel light out, with angular magnification $-f_\text{obj}/f_\text{eye}$ (the minus sign means the view is
+inverted). Mirrors, the eye and the microscope are in Knight too; we do not cover them, apart from one problem.
+
+## The computational model
+
+Lengths are in centimetres, the scale of a bench lens; ray optics needs only one consistent unit. Light travels along $+x$ (the optical axis) and $y$ is height.
+
+### Snell's law for a ray
+
+On a sphere the normal points a different way at every height, so we cannot measure angles from the axis. We work with vectors instead. `refract(d, nrm, n1, n2)` takes the unit direction `d` of the ray and the unit
+normal `nrm` of the surface and returns the new unit direction. Inside:
+the normal is flipped to face the incoming ray; `cosi` is the cosine of the angle of incidence; `r = n1/n2`; and `k` is the squared cosine of the refracted angle. If `k < 0` there is no refracted ray and
+the function returns `nothing`, Julia's value meaning "no answer here". Otherwise the new direction is `r d + (r cosi - sqrt(k)) nrm`: the part of `d` along the surface is scaled by `r`, and the part along the normal is
+whatever keeps the length 1. A caller asks "was there an answer?" with `x === nothing`, as in Chapter 1, and `cond && return value` returns early as in Chapter 3.
+The first cell also loads `LinearAlgebra` for `dot` and `norm` (Chapter 4).
+
+```{julia}
+#| label: refract
+n_air = 1.0              # refractive index of air
+n_glass = 1.5            # refractive index of the glass (crown glass)
+
+using LinearAlgebra
+
+function refract(d, nrm, n1, n2)     # d: unit direction of the ray, nrm: unit normal; light goes from n1 into n2
+    nrm = dot(nrm, d) > 0 ? -nrm : nrm    # make the normal face the incoming ray
+    cosi = -dot(nrm, d)                   # cosine of the angle of incidence
+    r = n1 / n2
+    k = 1 - r^2 * (1 - cosi^2)            # cosine of the refracted angle, squared
+    k < 0 && return nothing               # total internal reflection: no refracted ray
+    return r * d + (r * cosi - sqrt(k)) * nrm
+end
+```
+
+Since $k = 1 - (n_1/n_2)^2\sin^2\theta_1$, `k < 0` is exactly $\sin\theta_1 > n_2/n_1$, the condition for total internal reflection. Our first check sends rays at four angles into glass and compares the angle of the refracted ray with the textbook
+$\theta_2 = \arcsin(n_1\sin\theta_1/n_2)$. This tests the algebra of our function and its index ratio, not nature: Snell's law is in both sides.
+
+```{julia}
+#| label: snell-check
+nrm_flat = [-1.0, 0.0]                     # normal of a flat surface at x = 0
+for θ1 in [0.0, 20.0, 40.0, 60.0]          # degrees, angle of incidence in air
+    d = [cosd(θ1), sind(θ1)]
+    t = refract(d, nrm_flat, n_air, n_glass)
+    θ2 = acosd(t[1])                       # angle from the normal, which is the x axis
+    snell = asind(n_air * sind(θ1) / n_glass)
+    println("θ1 = ", θ1, "°:  vector code θ2 = ", round(θ2; digits = 4), "°,  Snell θ2 = ", round(snell; digits = 4), "°")
+    @assert abs(θ2 - snell) < 1e-9
+end
+```
+
+The tolerance $10^{-9}$ degrees is a few operations of rounding. Swapping `n1` and `n2` inside `refract` would send the 20 degree ray to 30.9 degrees and fail it.
+
+### Bisection again: the critical angle
+
+Chapter 3 bisected a true-or-false question: keep the half of the bracket that still straddles the switch. We now bisect a *number-valued* function that changes sign. `find_root` is
+the same halving, with `f(lo) * f(mid) <= 0` as the test for "the sign change is in the lower half", and it returns the root and how many halvings it took. (We call it `find_root`, not `bisect`, so that it cannot be confused with Chapter 3's differently shaped helper.)
+Its function `escapes(θ)` is $-1$ when a ray inside the glass gets out and $+1$ when `refract` returns `nothing`. The critical angle is where it flips.
+
+```{julia}
+#| label: critical
+function find_root(f, lo, hi; tol)          # f changes sign on [lo, hi]
+    f(lo) * f(hi) < 0 || error("f must change sign on the bracket")
+    count = 0
+    while hi - lo > tol
+        mid = (lo + hi) / 2
+        if f(lo) * f(mid) <= 0
+            hi = mid
+        else
+            lo = mid
+        end
+        count += 1
+    end
+    return (lo + hi) / 2, count
+end
+
+escapes(θ) = refract([cosd(θ), sind(θ)], nrm_flat, n_glass, n_air) === nothing ? 1.0 : -1.0
+θ_c, halvings = find_root(escapes, 10.0, 80.0; tol = 1e-9)
+θ_c_snell = asind(n_air / n_glass)
+println("critical angle: bisection ", round(θ_c; digits = 6), "° (", halvings, " halvings), formula ", round(θ_c_snell; digits = 6), "°")
+@assert abs(θ_c - θ_c_snell) < 1e-6
+```
+
+Both routes use the same condition `k < 0`, written two ways, so this too checks the implementation. Going from air into glass there is no critical angle: `escapes` would never be $+1$, and `find_root` would stop with its error.
+
+### Fermat's principle as a minimization
+
+A source A in air at $(-4, 3)$ and a target B in glass at $(5,-2)$ face each other across the plane $x=0$. The only unknown is the height $y$ at which the path crosses it. The optical path length through $(0,y)$ is
+`opl(y)`, and the quickest path is the minimum. A minimum is where the derivative is zero, so we have a root-finding problem again. For `dopl` we differentiate by hand: the derivative of $|PA|$ with respect to the $y$ of $P$ is $(y - A_y)/|PA|$. Bisection on `dopl` gives the answer.
+
+Newton's method is faster. Replace the function by its tangent line at the current guess and jump to where that line crosses zero. We get the slope from a **centred difference**, $(f(x+h) - f(x-h))/(2h)$, so that we
+never differentiate by hand again. `newton` repeats the jump until it moves by less than `tol`, and gives up with `error` after `maxit` tries. A `let` block makes a bit of code with its own private variables;
+we use one to print the error after each Newton step without leaving `y` lying around. The comparison with bisection is printed below.
+
+```{julia}
+#| label: fermat-flat
+A = [-4.0, 3.0]          # cm, source point in air
+B = [5.0, -2.0]          # cm, target point in glass; the interface is the line x = 0
+opl(y) = n_air * norm([0, y] - A) + n_glass * norm(B - [0, y])     # optical path length (cm) via the point (0, y)
+dopl(y) = n_air * (y - A[2]) / norm([0, y] - A) + n_glass * (y - B[2]) / norm(B - [0, y])   # its derivative, by hand
+
+y_bis, halvings = find_root(dopl, -2.0, 3.0; tol = 1e-9)
+println("bisection: y = ", round(y_bis; digits = 6), " cm after ", halvings, " halvings")
+
+function newton_step(f, x; h = 1e-6)
+    slope = (f(x + h) - f(x - h)) / (2h)         # derivative by a centred difference
+    return x - f(x) / slope                      # where the tangent line crosses zero
+end
+
+function newton(f, x; tol = 1e-12, h = 1e-6, maxit = 50)
+    for k in 1:maxit
+        x_next = newton_step(f, x; h = h)
+        abs(x_next - x) < tol && return x_next, k
+        x = x_next
+    end
+    error("Newton did not converge")
+end
+
+y_new, iters = newton(dopl, 0.0)
+println("Newton:    y = ", round(y_new; digits = 6), " cm after ", iters, " iterations")
+let y = 0.0
+    for k in 1:4
+        y = newton_step(dopl, y)
+        println("  after step ", k, ": error ", abs(y - y_new))
+    end
+end
+@assert abs(y_bis - y_new) < 1e-8
+```
+
+Bisection gains one bit per halving: 33 halvings to shrink a bracket of 5 cm below $10^{-9}$. Newton's error goes $6\times10^{-5}$, $1.6\times10^{-11}$, then $3\times10^{-16}$, the rounding floor: the number of correct decimals roughly doubles
+per step. The price is that Newton needs a starting guess near the root. Problem 6 shows where it fails, and bisection, once it has a bracket, cannot. The agreement of the two (tolerance $10^{-8}$) only says that
+the two algorithms solve the same equation, since both use `dopl`.
+
+Now the real test of Fermat. The minimization used only lengths and indices, never Snell's law. So if light really takes the quickest path, $n_1\sin\theta_1$ and $n_2\sin\theta_2$ must come out equal at the minimum. We also
+compare the optical path of the minimum with that of the undeviated straight line from A to B, which crosses $x=0$ at the fraction 4/9 of the way (4 of the 9 cm horizontal run is in air), and see what happens when
+the crossing point is moved by $\delta$.
+
+```{julia}
+#| label: fermat-snell
+sin1 = (A[2] - y_new) / norm([0, y_new] - A)       # sin of the angle of incidence
+sin2 = (y_new - B[2]) / norm(B - [0, y_new])       # sin of the angle of refraction
+println("n1 sin θ1 = ", round(n_air * sin1; digits = 8), ",  n2 sin θ2 = ", round(n_glass * sin2; digits = 8))
+@assert abs(n_air * sin1 - n_glass * sin2) < 1e-6
+y_straight = A[2] + (B[2] - A[2]) * 4 / 9          # where the straight line from A to B crosses x = 0
+println("optical path: minimum ", round(opl(y_new); digits = 4), " cm, straight line ", round(opl(y_straight); digits = 4), " cm")
+for δ in [0.1, 0.01]
+    println("δ = ", δ, ": increase ", round(opl(y_new + δ) - opl(y_new); sigdigits = 4), " cm up, ", round(opl(y_new - δ) - opl(y_new); sigdigits = 4), " cm down")
+end
+```
+
+This is a real test, with tolerance $10^{-6}$ (the bisection tolerance, $10^{-9}$, carried through a derivative of order one). The path is also *flat* at its minimum: a shift of 0.1 cm lengthens it by
+0.0018 cm and a shift of 0.01 cm by $1.8\times10^{-5}$ cm, a hundred times less for ten times less shift, which is the shape of a parabola. Errors in where a path crosses an interface cost very little optical path (@fig-fermat). We show Fermat's
+principle as a second route to Snell's law, verified here by a computation, not as a proof.
+
+```{julia}
+#| label: fig-fermat
+#| fig-cap: "Left: the minimum-time path (solid) and the straight line (dotted) from a source in air to a point in glass across the plane x = 0. Right: the optical path length as a function of the height at which the path crosses the interface, with its minimum marked."
+#| fig-alt: "Two panels. Left: two black dots, one at the upper left (x = -4, y = 3) and one at the lower right (x = 5, y = -2), with a vertical dashed gray line at x = 0 between them. A solid red path joins the dots and bends at the dashed line, crossing it at y of about 0.1, so it is steeper in the left half and shallower in the right half. A dotted blue straight line joins the same dots, crossing the dashed line higher up, at y of about 0.8, and lying above the red path in between. The legend is at the lower left. Right: a smooth U-shaped blue curve of optical path length against crossing height, from about 14.9 at y = -3 down to a minimum of about 13.1 near y = 0.1, marked by a red dot, and up to about 15.9 at y = 4."
+fig = Figure(size = (760, 380))
+ax1 = Axis(fig[1, 1]; xlabel = "x (cm)", ylabel = "y (cm)", aspect = DataAspect(), title = "two paths")
+vlines!(ax1, [0.0]; color = :gray, linestyle = :dash)
+lines!(ax1, [A[1], 0, B[1]], [A[2], y_new, B[2]]; color = :crimson, label = "minimum time")
+lines!(ax1, [A[1], 0, B[1]], [A[2], y_straight, B[2]]; color = :royalblue, linestyle = :dot, label = "straight line")
+scatter!(ax1, [A[1], B[1]], [A[2], B[2]]; color = :black)
+axislegend(ax1; position = :lb)
+ax2 = Axis(fig[1, 2]; xlabel = "crossing height y (cm)", ylabel = "optical path length (cm)", title = "path length against crossing point")
+ys = range(-3, 4; length = 200)
+lines!(ax2, ys, opl.(ys))
+scatter!(ax2, [y_new], [opl(y_new)]; color = :crimson, markersize = 12)
+fig
+```
+
+### A ray against a sphere
+
+A ray $p + t\,d$ (with $|d|=1$) meets a sphere of radius $R$ centred at $c$ where $|p + td - c|^2 = R^2$. With $w = p - c$ and $b = w\cdot d$ this is the quadratic $t^2 + 2bt + (|w|^2 - R^2) = 0$, with roots
+$t = -b \pm\sqrt{b^2 - |w|^2 + R^2}$. A negative discriminant means the ray misses. Otherwise there are two roots, the ray enters and leaves, and we need the hit on the vertex side of the sphere, which is the lens face: the smaller $t$ when the centre is to the right of the vertex
+($R>0$), the larger when it is to the left. The expression `-b - sign(R) * sqrt(disc)` does both. A flat face is the special case `R = Inf` (`isinf(R)` tests for it), the plane $x = v_x$. The function returns the distance
+along the ray and the unit normal, or `nothing` on a miss. A two-value return is a *tuple*; the cell below unpacks it with `t_hit, _ = ...`, where `_` is a name for a value we do not want.
+
+```{julia}
+#| label: hit-surface
+function hit_surface(p, d, vx, R)    # surface with its vertex at (vx, 0) and radius R (centre at vx + R); R = Inf is flat
+    isinf(R) && return (vx - p[1]) / d[1], [1.0, 0.0]
+    c = [vx + R, 0.0]                         # centre of the sphere
+    w = p - c
+    b = dot(w, d)
+    disc = b^2 - (dot(w, w) - R^2)            # discriminant of t^2 + 2 b t + (|w|^2 - R^2) = 0
+    disc < 0 && return nothing                # the ray misses the sphere
+    t = -b - sign(R) * sqrt(disc)             # the root on the vertex side of the sphere
+    return t, (p + t * d - c) / abs(R)        # distance along the ray, unit normal at the hit
+end
+
+p_ray = [-5.0, 1.0]; d_ray = [1.0, 0.0]       # a ray at height 1 cm, travelling along +x
+t_hit, _ = hit_surface(p_ray, d_ray, 0.0, 5.0)
+centre = [5.0, 0.0]                           # centre of a sphere of radius 5 cm with its vertex at x = 0
+sphere(t) = norm(p_ray + t * d_ray - centre)^2 - 5.0^2
+t_near, _ = newton(sphere, 0.0)
+t_far, _ = newton(sphere, 12.0)
+println("quadratic: t = ", round(t_hit; digits = 6), ",  Newton from 0: ", round(t_near; digits = 6), ",  Newton from 12: ", round(t_far; digits = 6))
+println("the far root puts the hit at x = ", round(p_ray[1] + t_far * d_ray[1]; digits = 4), " cm, the back of the sphere")
+@assert abs(t_hit - t_near) < 1e-9
+```
+
+This is a real check: Newton works on $|p+td-c|^2 - R^2$ and never sees the root formula, so a wrong sign in the formula would pick the far root, 14.898979, and fail. Newton finds either root, depending on the starting guess; for a quadratic we simply prefer the formula,
+and the choice of root *is* the choice of which side of the sphere we mean.
+
+### Tracing a ray through a lens
+
+`trace(p, d, surfaces)` follows a ray through a list of surfaces, each a tuple `(vertex x, radius, index after)`. The loop `for (vx, R, n2) in surfaces` takes one tuple at a time and unpacks it into three names (local to the loop). For each surface it
+intersects, moves to the hit, and refracts. It returns the list of points visited (for drawing) and the final direction, which is `nothing` if the ray missed a surface or was totally internally reflected, so a
+caller must be ready for that. The keyword `n0 = 1.0` is a default: the index we start in. `axis_crossing` finds where a ray $p + s\,d$ meets $y=0$:
+$s = -p_y/d_y$, so $x = p_x - p_y d_x/d_y$. `lens` builds the two surfaces of a lens from its front vertex, the two radii and the thickness. `focus(L, h)` is the
+$x$ where a ray parallel to the axis at height $h$ crosses it.
+
+The parameters come next: the curved face of radius $R = 5$ cm, a centre thickness of 0.8 cm and a half-aperture of 2.5 cm, a lens 5 cm across, deliberately *fast* (the ratio of $f$ to diameter is 2) so that the aberration is visible. We build it both ways round.
+`back_focal_length` is the thick-lens formula of the paper section; it is a formula, whereas the trace is the experiment.
+
+```{julia}
+#| label: trace
+function trace(p, d, surfaces; n0 = 1.0)     # surfaces: list of (vertex x, radius, index after)
+    points = [p]
+    n1 = n0
+    for (vx, R, n2) in surfaces
+        hit = hit_surface(p, d, vx, R)
+        hit === nothing && return points, nothing
+        t, nrm = hit
+        p = p + t * d
+        push!(points, p)
+        d = refract(d, nrm, n1, n2)
+        d === nothing && return points, nothing
+        n1 = n2
+    end
+    return points, d
+end
+
+axis_crossing(p, d) = p[1] - p[2] * d[1] / d[2]       # where the ray p + s d crosses y = 0
+lens(x0, R1, R2, thickness; n = n_glass) = [(x0, R1, n), (x0 + thickness, R2, n_air)]
+
+R = 5.0                  # cm, radius of the curved face
+thickness = 0.8          # cm, centre thickness
+h_max = 2.5              # cm, half-aperture (lens diameter 5 cm)
+f_thin = R / (n_glass - 1)
+curved_first = lens(0.0, R, Inf, thickness)       # curved face toward the source
+flat_first = lens(0.0, Inf, -R, thickness)        # flat face toward the source
+println("thin-lens focal length: ", f_thin, " cm")
+println("edge thickness at h_max: ", round(thickness - (R - sqrt(R^2 - h_max^2)); digits = 3), " cm")
+
+function focus(L, h)       # where a ray parallel to the axis at height h crosses the axis
+    points, d = trace([-5.0, h], [1.0, 0.0], L)
+    return axis_crossing(points[end], d)
+end
+
+function back_focal_length(R1, R2, thickness, n)    # thick-lens lensmaker's equation
+    P1 = isinf(R1) ? 0.0 : (n - 1) / R1
+    P2 = isinf(R2) ? 0.0 : (1 - n) / R2
+    P = P1 + P2 - thickness / n * P1 * P2
+    return (1 - thickness / n * P1) / P
+end
+```
+
+The edge is 0.13 cm thick, so the lens is a real object and not a crossed-over outline.
+
+## Checking the result
+
+Four checks follow. For each we say what is independent of the trace and what is not, and we break the code on purpose to see them fail.
+
+### The paraxial focus against the lensmaker's equation
+
+Trace a ray at $h = 0.01$ cm, which is nearly paraxial, through both orientations and compare the distance from the back face with the thick-lens formula. This is a real test: the trace applies Snell's law at two spheres, the formula is an algebraic result of
+paraxial optics, and they share only $n$ and $R$ (Snell's law applied twice reproducing a formula derived from Snell's law is only a test against the *independent* closed form, and this is one).
+The tolerance is $10^{-3}$ cm. The $h=0.01$ ray is itself about $10^{-5}$ cm short of the true paraxial focus (the aberration at that height, as we will measure), so the tolerance leaves two orders of margin.
+
+```{julia}
+#| label: paraxial
+for (name, L, R1, R2) in [("curved first", curved_first, R, Inf), ("flat first", flat_first, Inf, -R)]
+    traced = focus(L, 0.01) - thickness
+    formula = back_focal_length(R1, R2, thickness, n_glass)
+    println(name, ": traced ", round(traced; digits = 4), " cm behind the back face, thick-lens formula ", round(formula; digits = 4), " cm")
+    @assert abs(traced - formula) < 1e-3
+end
+```
+
+The flat-first lens has a focus 10.0 cm behind it, as the thin-lens $f$ says, but the curved-first lens focuses 9.4667 cm behind it. The thin-lens value 10 differs from the traced curved-first result by 0.53 cm, so the check can see the difference
+between thin and thick.
+
+### The thin-lens equation with a finite object
+
+Put a source on the axis 30 cm from the lens centre and trace one ray at a small angle. The thin-lens equation says the image is at $s' = 15$ cm. This is a *weaker* check, and we say why. The equation does not know where inside a thick lens to measure from, so we cannot
+test it to better than the lens thickness, and the tolerance is 0.8 cm.
+
+```{julia}
+#| label: thin-lens
+s = 30.0                                     # cm, object distance from the lens centre
+s_image = 1 / (1 / f_thin - 1 / s)
+println("thin-lens equation: s' = ", round(s_image; digits = 3), " cm")
+for (name, L) in [("curved first", curved_first), ("flat first", flat_first)]
+    source = [-s + thickness / 2, 0.0]
+    r = trace(source, normalize([s, 0.02]), L)
+    traced = axis_crossing(r[1][end], r[2]) - thickness / 2
+    println(name, ": traced image distance ", round(traced; digits = 3), " cm, difference ", round(traced - s_image; digits = 3), " cm")
+    @assert abs(traced - s_image) < thickness
+end
+```
+
+`normalize(v)` (also from `LinearAlgebra`) scales a vector to length 1. The traced images are 14.969 and 15.367 cm: closer than the thickness, and no closer than that is claimed. It would catch a broken lens (a change of index to 1.6 puts the thin-lens image at 11.5 cm, by hand arithmetic) but not an error as small as 0.8 cm.
+
+### Break it on purpose
+
+Pass the inverse index ($n = 1/1.5$, as if the two indices were swapped) and flip the sign of $R_1$. Both should fail the paraxial check; here they do not assert, so we can see the numbers.
+
+```{julia}
+#| label: mutants
+for (label, L) in [("index ratio inverted (n = 1/1.5)", lens(0.0, R, Inf, thickness; n = 1 / n_glass)),
+                   ("sign of R1 wrong (R1 = -5 cm)", lens(0.0, -R, Inf, thickness))]
+    println(label, ": focus ", round(focus(L, 0.01) - thickness; digits = 2), " cm behind the lens (should be 9.47)")
+end
+```
+
+The two wrong lenses are diverging: the rays leave spreading and appear to come from a point 16.2 and 10.53 cm to the *left* of the back face (negative focus). Each fails the $10^{-3}$ cm check by more than 19 cm. A third mistake is taking the far
+root in `hit_surface`: the ray hits the back of the sphere (x = 9.9 cm in the cell above), where our lens does not exist.
+
+### Fermat's principle on a real sphere
+
+The strongest test in the chapter. Fire a ray from the source at $(-30, 0)$ cm at a spherical surface, and let `trace` find where it hits and refract it. Then forget the refraction: choose a target point 4 cm along the refracted ray inside the glass,
+and *minimize* the optical path length over all points on the sphere (an angle $\phi$ from the axis, so the point is $(R - R\cos\phi,\ R\sin\phi)$) with Newton on the derivative, which is again a finite difference of a finite difference. The minimization does not use Snell's law. If light takes the
+quickest path, it lands on the traced hit point. We start Newton 0.1 rad away.
+
+```{julia}
+#| label: fermat-sphere
+src = [-30.0, 0.0]
+dir = normalize([30.0, 2.0])
+pts, _ = trace(src, dir, [(0.0, R, n_glass)])
+P_traced = pts[2]
+_, nrm = hit_surface(src, dir, 0.0, R)
+inside = refract(dir, nrm, n_air, n_glass)
+target = P_traced + 4.0 * inside
+on_sphere(φ) = [R - R * cos(φ), R * sin(φ)]
+opl_sphere(φ) = norm(on_sphere(φ) - src) + n_glass * norm(target - on_sphere(φ))
+dopl_sphere(φ) = (opl_sphere(φ + 1e-6) - opl_sphere(φ - 1e-6)) / 2e-6
+φ_traced = asin(P_traced[2] / R)
+φ_min, steps_sphere = newton(dopl_sphere, φ_traced + 0.1; h = 1e-5)
+println("traced hit point ", round.(P_traced; digits = 5), ", minimum-time point ", round.(on_sphere(φ_min); digits = 5), " (", steps_sphere, " Newton steps)")
+@assert norm(on_sphere(φ_min) - P_traced) < 1e-6
+rise1 = opl_sphere(φ_traced + 0.01) - opl_sphere(φ_traced)
+rise2 = opl_sphere(φ_traced + 0.02) - opl_sphere(φ_traced)
+println("moving the hit point by 0.01 rad adds ", round(rise1; sigdigits = 4), " cm, by 0.02 rad adds ", round(rise2; sigdigits = 4), " cm, ratio ", round(rise2 / rise1; digits = 3))
+@assert abs(rise2 / rise1 - 4) < 0.05
+```
+
+The two points agree to the five decimals printed, from two completely different calculations. The tolerance $10^{-6}$ cm leaves room above the finite-difference error of the inner derivative. The second assertion tests stationarity: doubling the shift of the hit
+point quadruples the added path (the ratio is 4.001; 0.05 allows for the cubic term). If the hit point were not a minimum, the added path would grow in proportion to the shift instead.
+
+Did the check bite? We also ran it with `refract` called with the indices swapped to build the target: the minimum-time point then moves to $(2.165, 4.119)$ cm, 2.7 cm from the traced hit, and the test fails by many orders of magnitude.
+
+## Exploration
+
+### Spherical aberration, and which way round
+
+Send rays parallel to the axis at heights from 0.1 to 2.5 cm. The **shortfall** of a ray is the paraxial focus (the ray at $h=10^{-4}$ cm) minus the $x$ where that ray crosses the axis; the shortfall at small $h$ is
+the longitudinal spherical aberration. `loglog_slope` fits a straight line to $\log(\text{shortfall})$ against $\log h$ by least squares: the slope is the power of $h$ (Chapter 3 used just the two end points; this version uses every point). The comparison with $h^2$ should use small heights, because the $h^2$ law is the
+leading term, so we fit $h\le 1$ cm (the first five entries, `hs[1:5]`) as well as all heights. The
+last assertion compares the orientations.
+
+```{julia}
+#| label: aberration
+hs = [0.1, 0.2, 0.4, 0.8, 1.0, 1.6, 2.0, 2.5]      # cm
+function shortfall(L, hs)
+    x_para = focus(L, 1e-4)
+    return [x_para - focus(L, h) for h in hs]
+end
+function loglog_slope(x, y)
+    lx, ly = log.(x), log.(y)
+    return sum((lx .- sum(lx) / length(lx)) .* (ly .- sum(ly) / length(ly))) / sum((lx .- sum(lx) / length(lx)) .^ 2)
+end
+lsa_curved = shortfall(curved_first, hs)
+lsa_flat = shortfall(flat_first, hs)
+println("h (cm):                ", hs)
+println("curved first (cm):     ", round.(lsa_curved; digits = 4))
+println("flat first (cm):       ", round.(lsa_flat; digits = 4))
+println("curved: slope for h ≤ 1 cm: ", round(loglog_slope(hs[1:5], lsa_curved[1:5]); digits = 3), ", all heights: ", round(loglog_slope(hs, lsa_curved); digits = 3))
+println("flat:   slope for h ≤ 1 cm: ", round(loglog_slope(hs[1:5], lsa_flat[1:5]); digits = 3), ", all heights: ", round(loglog_slope(hs, lsa_flat); digits = 3))
+println("shortfall / h²: ", round.(lsa_curved ./ hs .^ 2; digits = 4))
+@assert 1.95 < loglog_slope(hs[1:5], lsa_curved[1:5]) < 2.05
+@assert 1.95 < loglog_slope(hs[1:5], lsa_flat[1:5]) < 2.05
+println("flat / curved at h = 1 cm: ", round(lsa_flat[5] / lsa_curved[5]; digits = 2), ", at h = 2.5 cm: ", round(lsa_flat[8] / lsa_curved[8]; digits = 2))
+@assert lsa_flat[5] > 3 * lsa_curved[5]
+```
+
+Rays far from the axis cross it short of the paraxial rays: the edge ray at $h = 2.5$ cm crosses 0.78 cm short in the curved-first lens, and 3.24 cm short in the flat-first one. The slope for $h\le1$ cm is 2.005 and 2.007, within
+the window $1.95<$ slope $<2.05$ (a prediction of third-order theory, not something the trace uses). We do not claim a law exactly $h^2$: over all heights the fitted slopes are 2.020 and 2.034, and
+the shortfall divided by $h^2$ is 0.1152 to 0.1154 up to $h=0.4$ cm and then climbs to 0.1248 at $h=2.5$ cm, because the next term, in $h^4$, begins to matter. A tolerance of $2.000\pm0.001$ would have failed.
+@fig-lens shows the rays and @fig-lsa the shortfall against $h$ on log axes; both are measured, not drawn from memory.
+
+The flat-first lens has about four times the shortfall at every height: the ratio is 3.93 at $h=1$ cm and 4.15 at 2.5 cm. Its focal length is the same, 10 cm. The assertion `lsa_flat[5] > 3 * lsa_curved[5]` bites if the orientations are
+mislabelled or the same lens is traced twice (ratio 1). The familiar rule for a single plano-convex lens, "put the curved face toward the parallel beam", is what the trace says; we have checked it, not derived it.
+
+```{julia}
+#| label: fig-lens
+#| fig-cap: "Parallel rays through the same plano-convex lens (n = 1.5, f = 10 cm) with the curved side toward the source (top) and the flat side toward the source (bottom). The dashed gray line is the optical axis."
+#| fig-alt: "Two stacked panels with the same axes, x from -3 to 13 cm and y from -3 to 3 cm, each with a pale blue lens outline at x = 0 to 0.8 cm, 5 cm tall, and nine red rays entering horizontally at heights from -2.4 to 2.4 cm. Top panel: the lens is rounded on its left face and flat on its right. The rays bend toward the axis and pass through a small region near x = 10 cm, the outer rays crossing the axis slightly before the inner ones; by x = 13 cm they have spread to about 0.9 cm above and below the axis. Bottom panel: the lens is flat on its left and rounded on its right. The rays cross the axis at clearly different places, the outermost near x = 8 cm and the inner ones near 10.5 cm, and by x = 13 cm the outer rays are about 1.6 cm above and below the axis, a much looser bundle than in the top panel."
+function outline(L, ymax)          # corner points of a lens drawn between heights -ymax and ymax
+    ys = range(-ymax, ymax; length = 60)
+    face(vx, R, y) = isinf(R) ? vx : vx + R - sign(R) * sqrt(R^2 - y^2)
+    front = [face(L[1][1], L[1][2], y) for y in ys]
+    back = [face(L[2][1], L[2][2], y) for y in ys]
+    return Point2f.(vcat(front, reverse(back)), vcat(ys, reverse(ys)))
+end
+
+fig = Figure(size = (760, 640))
+for (i, (name, L)) in enumerate([("curved side toward the source", curved_first), ("flat side toward the source", flat_first)])
+    ax = Axis(fig[i, 1]; title = name, xlabel = i == 2 ? "x (cm)" : "", ylabel = "y (cm)", aspect = DataAspect())
+    poly!(ax, outline(L, h_max); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+    for h in range(-2.4, 2.4; length = 9)
+        points, d = trace([-3.0, h], [1.0, 0.0], L)
+        push!(points, points[end] + (13.0 - points[end][1]) / d[1] * d)      # continue the last segment to x = 13 cm
+        lines!(ax, [q[1] for q in points], [q[2] for q in points]; color = :crimson, linewidth = 1)
+    end
+    hlines!(ax, [0.0]; color = :gray, linestyle = :dash)
+    xlims!(ax, -3, 13); ylims!(ax, -3, 3)
+end
+fig
+```
+
+`outline` draws a lens as a closed shape: `Point2f.(xs, ys)` pairs two lists into points as in Chapter 6, `vcat` joins the front-face points to the reversed back-face points so the shape closes, and `strokecolor` outlines it.
+
+```{julia}
+#| label: fig-lsa
+#| fig-cap: "Longitudinal spherical aberration, the distance by which a ray at height h crosses the axis short of the paraxial focus, for the two orientations. Both axes are logarithmic. The dashed line has slope 2."
+#| fig-alt: "Log-log plot, ray height from 0.1 to 2.5 cm on the horizontal axis and focus shortfall from about 0.001 to 3 cm on the vertical axis. Blue dots for the curved side first rise in a straight line along a gray dashed line of slope 2 from about 0.001 at h = 0.1 to about 0.8 at h = 2.5, lying very slightly above the dashed line at the largest heights. Orange dots for the flat side first rise parallel to the blue dots at every height, about four times higher, from about 0.005 to about 3 cm, and slightly steeper at the largest heights. The legend is in the upper left."
+h_fine = 10 .^ range(-1, log10(h_max); length = 15)
+fig = Figure(size = (640, 420))
+ax = Axis(fig[1, 1]; xscale = log10, yscale = log10, xlabel = "ray height h (cm)", ylabel = "focus shortfall (cm)",
+          xticks = [0.1, 0.3, 1, 2.5])
+scatter!(ax, h_fine, shortfall(curved_first, h_fine); color = :royalblue, label = "curved side first")
+scatter!(ax, h_fine, shortfall(flat_first, h_fine); color = :darkorange, label = "flat side first")
+lines!(ax, [0.1, h_max], [lsa_curved[1], lsa_curved[1] * (h_max / 0.1)^2]; color = :gray, linestyle = :dash, label = "slope 2")
+axislegend(ax; position = :lt)
+fig
+```
+
+### Where to put the screen
+
+The paraxial focus is not the best place for a screen. Each traced ray is a straight line beyond the lens, so the mean square of the heights of 20 rays at a plane $x$ is a quadratic in $x$. `best_focus` minimizes it by Newton's method on its derivative, as in the Fermat cell,
+and compares with the least-squares closed form. In the code, `ends` holds the last point and direction of each ray, `ends[1]...` spreads a tuple into separate arguments, and `sum(... for e in ends)` adds up an expression over every ray without making a list first.
+The rays are 20 equally spaced heights from 0.125 to 2.5 cm, a choice that gives every height the same weight.
+
+```{julia}
+#| label: best-focus
+function best_focus(L)
+    heights = range(0.125, h_max; length = 20)
+    rays = [trace([-5.0, h], [1.0, 0.0], L) for h in heights]
+    ends = [(r[1][end], r[2]) for r in rays]                  # last point and direction of each ray
+    height_at(x, (p, d)) = p[2] + d[2] / d[1] * (x - p[1])
+    mean_square(x) = sum(height_at(x, e)^2 for e in ends) / length(ends)
+    slope_ms(x) = (mean_square(x + 1e-3) - mean_square(x - 1e-3)) / 2e-3
+    x_best, steps = newton(slope_ms, axis_crossing(ends[1]...); h = 1e-3)
+    a = [e[1][2] - e[2][2] / e[2][1] * e[1][1] for e in ends]
+    m = [e[2][2] / e[2][1] for e in ends]
+    x_exact = -sum(a .* m) / sum(m .^ 2)                       # least-squares formula
+    return x_best, x_exact, steps, sqrt(mean_square(x_best)), sqrt(mean_square(axis_crossing(ends[1]...)))
+end
+for (name, L) in [("curved first", curved_first), ("flat first", flat_first)]
+    x_best, x_exact, steps, rms_best, rms_para = best_focus(L)
+    println(name, ": best focus x = ", round(x_best; digits = 3), " cm (", steps, " Newton steps; least-squares formula ", round(x_exact; digits = 3), " cm), rms spot ", round(rms_best; digits = 3), " cm there, ", round(rms_para; digits = 3), " cm at the paraxial focus")
+    @assert abs(x_best - x_exact) < 1e-6
+    println("   paraxial focus x = ", round(focus(L, 1e-4); digits = 3), " cm, focus of the edge ray (h = ", h_max, " cm) x = ", round(focus(L, h_max); digits = 3), " cm")
+end
+```
+
+The best focus of the curved-first lens is at $x = 9.77$ cm, and the root-mean-square spot there is 0.035 cm, against 0.087 cm at the paraxial focus: moving the screen shrinks the spot by about a factor 2.5. For the flat-first lens the best focus is at 8.692 cm, with a spot of
+0.158 cm against 0.408 cm. The check is honest but easy: Newton's method is exact on a quadratic, so agreement to $10^{-6}$ cm says the two minimizers are the same function, not that the physics is right. The best focus lies between the paraxial focus and the focus of the edge ray, printed under each line (10.267 and 9.487 cm for the curved-first lens, 10.8 and 7.563 cm for the flat-first one). It depends on the ray set we chose, 20 equally spaced heights.
+
+### A two-lens telescope
+
+An objective of $R = 10$ cm ($f = 20$ cm) and an eyepiece of $R = 2$ cm ($f = 4$ cm), both curved side first, 0.5 cm thick. We find the spacing at which a ray parallel to the axis leaves parallel, using Newton on the exit slope, passed as
+the anonymous function `x -> exit_slope(x, 0.2, 0.0)` (Chapter 5) which fixes the other two arguments. The thin-lens spacing is $f_\text{obj}+f_\text{eye} = 24$ cm, and we allow one eyepiece thickness. Then we send rays in at 0.01 rad and measure
+the exit slope over the entry slope, the angular magnification, against $-f_\text{obj}/f_\text{eye} = -5$ to 1 percent.
+
+```{julia}
+#| label: telescope
+R_obj, thick_obj = 10.0, 0.5      # cm, objective: f = 20 cm
+R_eye, thick_eye = 2.0, 0.5       # cm, eyepiece: f = 4 cm
+f_obj = R_obj / (n_glass - 1)
+f_eye = R_eye / (n_glass - 1)
+telescope(x_eye) = vcat(lens(0.0, R_obj, Inf, thick_obj), lens(x_eye, R_eye, Inf, thick_eye))
+function exit_slope(x_eye, h, θ)          # slope of the ray leaving a telescope, for a ray entering at height h with angle θ
+    r = trace([-5.0, h], [cos(θ), sin(θ)], telescope(x_eye))
+    return r[2][2] / r[2][1]
+end
+x_eye, steps_scope = newton(x -> exit_slope(x, 0.2, 0.0), 24.0)
+println("eyepiece position for parallel output: ", round(x_eye; digits = 3), " cm (", steps_scope, " Newton steps); f_obj + f_eye = ", f_obj + f_eye, " cm")
+@assert abs(x_eye - (f_obj + f_eye)) < thick_eye
+for h in [0.2, 0.5], θ in [0.01]
+    M = exit_slope(x_eye, h, θ) / tan(θ)
+    println("h = ", h, " cm, θ = ", θ, " rad: angular magnification ", round(M; digits = 3), " (−f_obj/f_eye = ", -f_obj / f_eye, ")")
+    @assert abs(M + f_obj / f_eye) < 0.05
+end
+```
+
+The spacing comes out 24.163 cm, slightly more than 24 because the lenses are thick. The magnification is $-5.017$ and $-4.992$. The check is independent: the trace uses Snell's law at four surfaces, the expectation uses two focal lengths. The minus sign is the inverted image. The tolerance of 1 percent is for
+nearly paraxial rays: Problem 4 shows what happens when they are not.
+
+```{julia}
+#| label: fig-telescope
+#| fig-cap: "Rays through the two-lens telescope. Gray rays arrive parallel to the axis and leave nearly parallel to it; red rays arrive 0.03 rad above the axis (entering from the lower left), cross at an intermediate image above the axis and leave sloping downward as a nearly parallel bundle."
+#| fig-alt: "A long thin pale blue lens, 5 cm tall, at x = 0 and a smaller one, 2 cm tall, at about x = 24 cm. Five gray rays enter parallel to the axis at heights from -1.5 to 1.5 cm, converge to one point on the axis at about x = 20 cm, pass through the small lens and leave nearly parallel to the axis, spreading to about 0.3 cm above and below it at x = 30 cm. Five red rays enter sloping upward from the lower left, converge at about x = 20 cm to a point about 0.6 cm above the axis, spread again, pass through the small lens and leave sloping downward in a roughly parallel bundle, between about -0.1 and -0.45 cm at x = 30 cm."
+fig = Figure(size = (760, 360))
+ax = Axis(fig[1, 1]; xlabel = "x (cm)", ylabel = "y (cm)")
+scope = telescope(x_eye)
+poly!(ax, outline(scope[1:2], 2.5); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+poly!(ax, outline(scope[3:4], 1.0); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+for (θ, color) in [(0.0, :gray), (0.03, :crimson)]
+    for h in [-1.5, -0.75, 0.0, 0.75, 1.5]
+        start = [-3.0, h - 3 * tan(θ)]               # chosen so the ray reaches the objective at height h
+        d0 = [cos(θ), sin(θ)]
+        points, d = trace(start, d0, scope)
+        pushfirst!(points, start)
+        push!(points, points[end] + (30.0 - points[end][1]) / d[1] * d)
+        lines!(ax, [q[1] for q in points], [q[2] for q in points]; color = color, linewidth = 1)
+    end
+end
+fig
+```
+
+::: {#nte-root-finding .callout-note title="Computational idea: root finding and minimization"}
+Many questions in physics ask for the point where some quantity is zero, or where it is smallest. Bisection halves a bracket that contains a sign change: it is slow, one bit per step, but it cannot fail. Newton's method replaces the function by its tangent line and jumps to where the tangent crosses zero: it roughly doubles the number of correct digits per step, but it needs a good starting guess and, as Problem 6 shows, can diverge from far away. A minimum is a root of the derivative, which is how Fermat's principle (light takes the quickest path) became a computation that reproduced Snell's law without using it.
+:::
+
+## What each check can see
+
+We ran each chapter check against deliberately broken versions of the code (the cells were extracted and one line changed at a time).
+
+| mistake | what notices it |
+|---|---|
+| wrong sign of the normal term in `refract` | the Snell check (`abs(θ2 - snell) < 1e-9`) |
+| `r = n2 / n1` in `refract` (indices swapped) | the Snell check; the 20 degree ray would refract to 30.87 degrees, not 13.18 |
+| no flip of the normal toward the ray | the Snell check **passes** (we gave it a normal already facing the ray); the paraxial check fails, because the flat back face returns a normal pointing along the ray |
+| `-R` for the curved face of `curved_first`, or the sign of `R2` flipped inside `lens` | the paraxial check |
+| far root in `hit_surface` (`+ sign(R)`) | the quadratic-against-Newton check |
+| glass weight 1.0 in `dopl` | the Snell-at-the-minimum check: the minimum moves to $y = 0.777778$ cm, the straight line, with $n_1\sin\theta_1 = 0.4856$ against $n_2\sin\theta_2 = 0.7285$. Bisection against Newton **passes**, since both use `dopl` |
+| indices swapped in the `refract` call that builds the target of the sphere cell | the sphere check: the minimum-time point is $(2.165, 4.119)$ cm, 2.7 cm from the traced hit |
+| `lsa_flat` computed with `curved_first` | the orientation check (ratio 1) |
+| a skipped ray (`ends[2:end]`) in the closed-form `a` and `m` of `best_focus` | Newton against the formula |
+| a skipped ray in the ray set itself (`rays[2:end]`) | **nothing**: Newton and the formula use the same rays and agree, and the best focus is simply that of a different ray set |
+
+The last row is as important as the others: the best-focus check compares two minimizers of the same ray set, so a mistake in the ray set itself passes. The Snell-at-the-minimum row shows why
+Fermat's principle is worth a check of its own: the two algorithms in the Fermat cell would agree on a wrong answer.
+
+## Problems
+
+### Predict, then run
+
+1. **How the aberration grows.** For the curved-first lens, predict the ratio of the shortfall at $h = 0.2$ cm to that at 0.1 cm, and at $h = 2$ cm to $h = 1$ cm. Then compute them.
+2. **A prism that reflects.** A ray travelling along $+x$ in glass ($n=1.5$) hits the hypotenuse of a 45-45-90 prism, a plane with unit normal `[1, 1]/sqrt(2)`, at $45^\circ$. Predict whether it is totally reflected when the prism is in air and when it is in water ($n=1.33$), then call `refract`.
+3. **A higher-index lens.** Make the curved-first lens of $n=1.7$ (same $R$ and thickness). Predict its focal length from the thin-lens formula, and whether the aberration at $h=2$ cm gets larger or smaller. Then trace.
+
+### Modify the code
+
+4. **Beyond the paraxial telescope.** At $x_\text{eye}=24.163$ cm, find the magnification for $\theta=0.01$ rad at $h=1.0$ and 2.0 cm. What happens to the 1 percent tolerance?
+5. **An equi-convex lens.** Replace `curved_first` with `lens(0.0, 10.0, -10.0, thickness)` (same thin-lens $f$). Compare the shortfall at $h=2$ cm with the two plano-convex orientations.
+6. **Where Newton fails.** In the Fermat cell, start Newton at $y = 10$, 50 and 1000 cm instead of 0. What happens, and what does bisection need that Newton does not?
+
+### Build from scratch
+
+7. **A concave mirror.** Reflection replaces `refract` by `d - 2 dot(d, nrm) nrm`. Build a mirror of radius 10 cm facing the light, with its vertex at $x=0$ and its centre at $x=-10$ cm (`R = -10`, so `hit_surface` takes the far root). Send parallel rays at $h = 0.1$ and $2$ cm and compare where they cross the axis with the paraxial focus $R/2 = -5$ cm and with the exact result $R\,(1 - 1/(2\cos\varphi))$, where $\sin\varphi = h/R$ (a length with the sign of $R$).
+8. **The best shape for a fixed focal length.** Keep the power at $0.1\ \mathrm{cm^{-1}}$ and bend the lens: front curvature $c_1 = 1/R_1$ and $c_2 = c_1 - 0.2$ (the lensmaker's equation with $n=1.5$). Scan $c_1$ from 0 to 0.4 cm$^{-1}$ for the shortfall at $h = 2$ cm and find the minimum by Newton on its derivative.
+
+### Reflection
+
+9. What did the ray trace show that the thin-lens equation could not?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Problem 1.** The $h^2$ law predicts 4 for both. The code gives 4.001 and 4.152: the first agrees with 4 to 0.1 percent; the second is above it because the $h^4$ term matters at $h=2$ cm. (For the flat-first lens the numbers are 4.002 and 4.259.)
+
+```julia
+for L in (curved_first, flat_first)
+    sf(h) = focus(L, 1e-4) - focus(L, h)
+    println(round(sf(0.2) / sf(0.1); digits = 3), ", ", round(sf(2.0) / sf(1.0); digits = 3))
+end
+```
+
+**Problem 2.** The critical angles are 41.81° (air) and $\arcsin(1.33/1.5) = 62.46^\circ$ (water), so 45° is beyond the first and short of the second. In air `refract` returns `nothing`, so the light is totally reflected. In water it returns `[0.9905, -0.1373]`, an angle of 52.89° with the normal,
+equal to $\arcsin(1.5\sin45^\circ/1.33)$.
+
+```julia
+nrm_hyp = [1.0, 1.0] / sqrt(2)
+println(refract([1.0, 0.0], nrm_hyp, 1.5, 1.0))                  # air: nothing
+t = refract([1.0, 0.0], nrm_hyp, 1.5, 1.33)
+println(round.(t; digits = 4), ", ", round(acosd(abs(dot(t, nrm_hyp))); digits = 2), "°, ", round(asind(1.5 * sind(45) / 1.33); digits = 2), "°")
+```
+
+**Problem 3.** The thin-lens $f = 5/0.7 = 7.14$ cm. The thick formula gives 6.672 cm for the distance from the back face and the trace at $h=0.01$ gives 6.6723 cm. The shortfall at $h=2$ cm is 0.396 cm against 0.484 cm for $n=1.5$: smaller. We did not look for the reason. The lens is also shorter, so this compares
+absolute shortfalls at the same $h$, not aberration relative to $f$.
+
+```julia
+L17 = lens(0.0, R, Inf, thickness; n = 1.7)
+println(round(back_focal_length(R, Inf, thickness, 1.7); digits = 3), ", ", round(focus(L17, 0.01) - thickness; digits = 4))
+println(round(focus(L17, 1e-4) - focus(L17, 2.0); digits = 3), " against ", round(focus(curved_first, 1e-4) - focus(curved_first, 2.0); digits = 3))
+```
+
+**Problem 4.** The magnification is $-4.91$ at $h=1$ cm and $-4.194$ at $h=2$ cm, so the 1 percent tolerance holds only for rays within a few tenths of a centimetre of the axis: the tolerance is a statement about paraxial rays, and the telescope aberrates like the single lens.
+
+```julia
+for h in [1.0, 2.0]
+    println(h, " cm: ", round(exit_slope(x_eye, h, 0.01) / tan(0.01); digits = 3))
+end
+```
+
+**Problem 5.** The shortfall at $h=2$ cm is 0.670 cm, between 0.484 cm (curved first) and 1.951 cm (flat first). The back focal length is 9.865 cm from the trace and from the thick-lens formula.
+
+```julia
+for (name, L) in [("equi-convex", lens(0.0, 10.0, -10.0, thickness)), ("curved first", curved_first), ("flat first", flat_first)]
+    println(name, ": ", round(focus(L, 1e-4) - focus(L, 2.0); digits = 3), " cm")
+end
+println(round(focus(lens(0.0, 10.0, -10.0, thickness), 0.01) - thickness; digits = 3), ", ", round(back_focal_length(10.0, -10.0, thickness, n_glass); digits = 3))
+```
+
+**Problem 6.** From $y_0=0$ and 3 Newton converges in 4 and 5 steps; from 10, 50 and 1000 it raises "Newton did not converge". Far from the interface the derivative of the path length is nearly constant (both legs are nearly straight and run along $y$), so the tangent crosses zero very far away: from 50 the first three steps are $-5942$, $1.1\times10^{10}$ and `-Inf`. Bisection needs a bracket, two points where the derivative has opposite signs, which it keeps; Newton needs a starting guess near the root.
+
+```julia
+for y0 in (0.0, 3.0, 10.0, 50.0, 1000.0)
+    try
+        y, k = newton(dopl, y0)
+        println(y0, ": y = ", round(y; digits = 6), " in ", k, " steps")
+    catch e
+        println(y0, ": ", sprint(showerror, e))
+    end
+end
+let y = 50.0
+    println([y = newton_step(dopl, y) for _ in 1:3])
+end
+```
+
+**Problem 7.** The rays cross the axis at $x = -4.9997$ cm ($h=0.1$) and $-4.8969$ cm ($h=2$), both equal to the formula to the digits printed, against the paraxial $-5$: a spherical mirror has spherical aberration too, and the ray at $h=2$ cm is 0.103 cm short. Note the tolerance of this check: formula and trace share no code, but both sit on the same sphere. (A parabola has no such aberration; we do not trace one.)
+
+```julia
+function mirror_focus(h; R = -10.0)
+    p, d = [-5.0, h], [1.0, 0.0]
+    t, nrm = hit_surface(p, d, 0.0, R)
+    p = p + t * d
+    d = d - 2 * dot(d, nrm) * nrm            # reflection
+    return axis_crossing(p, d)
+end
+for h in [0.1, 2.0]
+    φ = asin(h / 10)
+    println("h = ", h, ": traced ", round(mirror_focus(h); digits = 4), ", formula ", round(-10 * (1 - 1 / (2 * cos(φ))); digits = 4))
+end
+```
+
+**Problem 8.** The scan gives shortfalls 1.951 at $c_1=0$ (flat first), 0.5514 at 0.12, 0.4395 at 0.16, 0.4838 at 0.20 (curved first) and 2.388 at 0.40. Newton from 0.16 converges in 4 steps to $c_1=0.1681$ ($R_1=5.95$ cm, $R_2=-31.3$ cm) with shortfall 0.436 cm: 11 percent less than the plano-convex lens turned the right way, and 4.5 times less than the flat-first one. (`1 / 0.0` is `Inf`, so `lens` takes $c_1=0$ and 0.2 as flat faces.)
+
+```julia
+bend(c1) = lens(0.0, 1 / c1, 1 / (c1 - 0.2), thickness)
+sf(c1) = focus(bend(c1), 1e-4) - focus(bend(c1), 2.0)
+for c1 in 0.0:0.04:0.4
+    println(round(c1; digits = 2), ": ", round(sf(c1); digits = 4))
+end
+dsf(c1) = (sf(c1 + 1e-4) - sf(c1 - 1e-4)) / 2e-4
+c_best, steps = newton(dsf, 0.16; h = 1e-3)
+println("c1 = ", round(c_best; digits = 4), " (", steps, " steps), R1 = ", round(1 / c_best; digits = 2), ", R2 = ", round(1 / (c_best - 0.2); digits = 1), ", shortfall ", round(sf(c_best); digits = 3))
+```
+
+**Problem 9.** The focus depends on the ray height, so a lens has a focal *region* and not a focal point; turning a plano-convex lens round changes the blur by a factor of about four with the same $f$; and the thin-lens $f$ is good only to about the lens thickness.
+
+:::

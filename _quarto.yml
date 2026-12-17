@@ -29,6 +29,7 @@ book:
     - chapters/13-magnetic.qmd
     - chapters/14-fdtd.qmd
     - chapters/15-diffraction.qmd
+    - chapters/16-ray-optics.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd
