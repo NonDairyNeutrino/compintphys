@@ -68,6 +68,16 @@ jobs:
       - name: Export notebooks
         run: scripts/export_notebooks.sh
 
+      # The site render never runs the downloadable notebooks, so run one
+      # (chapter 15 uses both pinned packages, CairoMakie and FFTW) in a fresh
+      # temporary Julia environment, exactly as a reader would. A failing cell fails
+      # the build; the executed copy goes to a temp dir, not into notebooks/.
+      - name: Smoke-test an exported notebook
+        run: |
+          .venv/bin/jupyter nbconvert --to notebook --execute \
+            --ExecutePreprocessor.timeout=1800 \
+            --output-dir "$RUNNER_TEMP/executed" notebooks/15-diffraction.ipynb
+
       - name: Render site
         run: quarto render --to html
 
