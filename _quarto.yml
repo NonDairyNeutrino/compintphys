@@ -24,6 +24,7 @@ book:
     - chapters/08-waves.qmd
     - chapters/09-thermal.qmd
     - chapters/10-electric-fields.qmd
+    - chapters/11-potential.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd

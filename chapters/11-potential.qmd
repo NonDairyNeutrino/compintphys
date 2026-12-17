@@ -1,0 +1,878 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/11-potential.ipynb
+---
+
+# Electric Potential and Relaxation {#sec-potential}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Two metal plates, a battery, and some charge stored on the plates: that is a
+capacitor. Textbooks give its capacitance as $C = \epsilon_0 A/d$ and add the
+words "fringing is neglected". The field does not stop at the edge of a plate. It
+bulges out, and that bulge stores energy too. So we ask: how large is the
+capacitance of real plates, and how much does the neglected edge field matter?
+
+For plates in a box there is no formula on paper. What we can do is find the
+**potential** everywhere in a region whose boundaries are held at fixed voltages,
+by a repeated averaging that the code carries out. The chapter has three parts.
+The potential of point charges is a sum, like the field of Chapter 10. The field
+comes back from the potential by taking differences. And the potential of the
+capacitor comes from **relaxation**: guess, then replace every value by the
+average of its neighbours until nothing changes.
+
+## The pen-and-paper model
+
+Knight Chapters 25 and 26 cover this in full. Here is what we need.
+
+**Potential.** Two point charges have potential energy $U = k_e q_1q_2/r$. The
+potential energy per unit charge is the **potential** $V$, in volts. For point
+charges
+$$
+V(\vec r) = k_e\sum_i \frac{q_i}{|\vec r - \vec r_i|},
+$$
+a sum of numbers, not of vectors, so it is simpler than the field. Moving a charge
+$q$ from one place to another costs $q\,\Delta V$ whatever the path. It follows
+that the field points downhill and its size is the slope:
+$E_x = -\partial V/\partial x$ and $E_y = -\partial V/\partial y$. Equipotentials
+(curves of constant $V$) cross field lines at right angles. In a conductor at
+rest the potential is the same everywhere, and the field at its surface is
+perpendicular to it.
+
+**Capacitors.** $Q = CV$. For parallel plates of area $A$ a distance $d$ apart,
+$C = \epsilon_0A/d$ and the field between them is $E = V/d$, which are the
+numbers that ignore the edges. The stored energy is $U = \tfrac12CV^2$, and it is
+also $U = \tfrac{\epsilon_0}{2}\int E^2\,dV$ over all space. The second form lets
+us find $C$ from a field.
+
+**Laplace's equation.** Where there is no charge,
+$$
+\frac{\partial^2V}{\partial x^2} + \frac{\partial^2V}{\partial y^2} = 0.
+$$
+This follows from Gauss's law and $\vec E = -\nabla V$; we state it. On a grid of
+points a distance $h$ apart, Taylor's theorem gives
+$V(x+h,y) + V(x-h,y) = 2V + h^2\,\partial^2V/\partial x^2 + O(h^4)$. Add the same
+for $y$:
+$$
+V(x+h,y) + V(x-h,y) + V(x,y+h) + V(x,y-h) - 4V = h^2\,\nabla^2V + O(h^4).
+$$
+So where Laplace's equation holds, each value is the average of its four
+neighbours, up to an error of order $h^2$. That sentence is the whole algorithm.
+
+**Two dimensions.** We work in a plane, so the plates are strips seen edge-on,
+long in the third direction, and every capacitance is *per metre of depth*. The
+ideal parallel-plate value for plates of width $w$ is then $\epsilon_0 w/d$ per
+metre. We assume static charges, vacuum, perfect and very thin conductors, and a
+grounded box ($V = 0$) around everything.
+
+## The computational model
+
+### The potential of point charges, and the field from it
+
+We reuse the constants and the field sum of Chapter 10, redefined here so that
+the notebook stands alone: charges are tuples `(q, x, y, z)`, a distribution is a
+list of them, and `efield` loops over the list. The new function `potential` has
+the same shape as `efield`, but it adds up one number per charge instead of three.
+Our example is again the dipole: $+1$ nC at $x = +5$ cm and $-1$ nC at $x = -5$ cm.
+
+```{julia}
+#| label: charges
+eps0 = 8.8541878128e-12      # C^2/(N m^2), vacuum permittivity
+k_e = 1 / (4π * eps0)        # N m^2/C^2, Coulomb constant
+nC = 1e-9                    # C, one nanocoulomb
+q = 1.0 * nC                 # C, size of each charge in the dipole
+a = 0.05                     # m, the charges sit at x = +a and x = -a
+
+function efield(x, y, z, charges)
+    Ex = 0.0
+    Ey = 0.0
+    Ez = 0.0
+    for (qi, xi, yi, zi) in charges
+        dx = x - xi
+        dy = y - yi
+        dz = z - zi
+        r3 = (dx^2 + dy^2 + dz^2)^1.5      # r^3, so k_e q (dx, dy, dz) / r3 is k_e q r_hat / r^2
+        Ex += k_e * qi * dx / r3
+        Ey += k_e * qi * dy / r3
+        Ez += k_e * qi * dz / r3
+    end
+    return Ex, Ey, Ez
+end
+
+function potential(x, y, z, charges)       # V in volts
+    V = 0.0
+    for (qi, xi, yi, zi) in charges
+        V += k_e * qi / sqrt((x - xi)^2 + (y - yi)^2 + (z - zi)^2)
+    end
+    return V
+end
+
+dip = [(q, a, 0.0, 0.0), (-q, -a, 0.0, 0.0)]
+println("V at (3 cm, 4 cm): ", round(potential(0.03, 0.04, 0.0, dip); digits = 2), " V")
+println("V at the origin: ", potential(0.0, 0.0, 0.0, dip), " V;  on the line x = 0, y = 10 cm: ", potential(0.0, 0.1, 0.0, dip), " V")
+```
+
+On the line $x = 0$ the two charges are equally far away and the potential is zero
+for a reason of physics: $+q/r$ and $-q/r$ cancel.
+
+To draw equipotentials we need $V$ on a grid, which is a **two-dimensional array**.
+A comprehension with two loop variables, `[potential(x, y, 0.0, dip) for x in xs, y in ys]`,
+builds a matrix `Vgrid` in which the entry `Vgrid[i, j]` belongs to the point
+`(xs[i], ys[j])`: the first index runs along $x$, the second along $y$. `size(Vgrid)`
+gives its numbers of rows and columns. Then `contour!(ax, xs, ys, Vgrid; levels = ...)`
+draws the curves on which the matrix takes the listed values, and
+`cgrad(:RdBu; rev = true)` is a colour scale that runs from blue (low) to red (high).
+
+For the field we do not use `efield` at all. We take the slope of $V$ from its two
+neighbours, a distance $h_g$ to each side,
+$$
+E_x \approx -\frac{V(x+h_g,y) - V(x-h_g,y)}{2h_g},
+$$
+the **centred difference**. This is the finite-difference idea of Chapter 8, here
+used in space on $V$. Arrows of equal length show the direction of the result.
+
+```{julia}
+#| label: fig-dipole
+#| fig-cap: "Equipotentials (coloured contour lines, from -400 V to 400 V) and the direction of E = -grad V (equal-length black arrows) for +1 nC (red dot, right) and -1 nC (blue dot, left), 10 cm apart, in the plane through both charges. The dashed gray line is the equipotential V = 0."
+#| fig-alt: "Equal-scale plot, x from minus 0.2 to 0.2 metres and y from minus 0.15 to 0.15. A red dot at x = 0.05 and a blue dot at x = minus 0.05 sit on y = 0. Closed contour curves nest around each dot, red ones around the red dot and blue ones around the blue dot, dark and closely spaced near the dots and paler and wider apart farther out. A dashed gray vertical line at x = 0 separates the two families. Black arrows of one length point away from the red dot and towards the blue dot; along the line x = 0 they all point left, and elsewhere they curve round from the red side to the blue side, crossing the contours at right angles. A colour bar from blue at minus 400 to red at 400 volts is at the right."
+xs = range(-0.2, 0.2; length = 161)      # m
+ys = range(-0.15, 0.15; length = 121)    # m
+Vgrid = [potential(x, y, 0.0, dip) for x in xs, y in ys]
+println("size(Vgrid) = ", size(Vgrid))
+hg = 1e-4                                # m, distance to each neighbour in the difference
+px = Float64[]; py = Float64[]; ux = Float64[]; uy = Float64[]
+for x in range(-0.16, 0.16; length = 9), y in range(-0.12, 0.12; length = 7)
+    min(hypot(x - a, y), hypot(x + a, y)) < 0.01 && continue      # skip points next to a charge
+    Ex = -(potential(x + hg, y, 0.0, dip) - potential(x - hg, y, 0.0, dip)) / (2hg)
+    Ey = -(potential(x, y + hg, 0.0, dip) - potential(x, y - hg, 0.0, dip)) / (2hg)
+    push!(px, x); push!(py, y)
+    push!(ux, Ex / hypot(Ex, Ey)); push!(uy, Ey / hypot(Ex, Ey))
+end
+fig = Figure(size = (640, 440))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+levels = [-400, -300, -200, -150, -100, -50, -25, 0, 25, 50, 100, 150, 200, 300, 400]   # V
+cp = contour!(ax, xs, ys, Vgrid; levels = levels, colormap = cgrad(:RdBu; rev = true), colorrange = (-400, 400))
+arrows2d!(ax, px, py, 0.02 .* ux, 0.02 .* uy; color = :black, align = :center)
+vlines!(ax, [0.0]; color = :gray, linestyle = :dash)     # the V = 0 contour is white in this colour scale
+scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
+Colorbar(fig[1, 2], cp; label = "V (volts)")
+fig
+```
+
+@fig-dipole shows the arrows leaving the red charge and entering the blue one,
+crossing every equipotential at right angles, and the contours crowding near the
+charges. The arrows come from the potential alone. We test them against `efield` in
+the checks.
+
+### Averaging neighbours on a small grid
+
+Now the boundary-value problem. A region is a grid of $(N+1)\times(N+1)$ points a
+distance $h$ apart. The values on the outer edge are fixed. Each interior value
+must equal the average of its four neighbours. We cannot solve all those equations
+at once on paper, but we can start from a guess and keep replacing each value by
+the average of its neighbours: **relaxation**. Every pass over the grid is a
+**sweep**.
+
+New Julia, in plain words.
+
+- `V = zeros(N + 1, N + 1)` is a table of numbers, a matrix. `V[i, j]` is the entry
+  in row `i` and column `j`. We use `i` for the $x$ position and `j` for $y$,
+  as for `Vgrid`. (A printed matrix shows `i` going down the page, so to print the
+  picture the right way up we transpose with `'` and flip with `reverse(...; dims = 1)`.)
+- `V[:, end] .= 100.0` sets a whole slice: `:` means "all values of this index" and
+  `end` is the last one. So this is the whole top edge, $j = N+1$. `V[1, :]` is the
+  whole left edge.
+- `falses(m, n)` is an $m\times n$ table of `false`. We use it as a mask,
+  `fixed[i, j]`, that is `true` at points the solver must not change.
+- `for j in 2:ny-1, i in 2:nx-1` is two nested loops in one line. The first variable
+  is the outer loop, so `i` runs fastest. We skip the outer ring, because those
+  are the boundary values.
+- `a ? b : c` gives `b` if `a` is true and `c` otherwise. `:jacobi` is a
+  **symbol**, a name used as a label that can be compared with `==`.
+- `copy(V)` makes a separate table. Plain `src = V` makes a second *name* for the
+  same table, so changing one changes the other. We use that on purpose.
+
+Two ways of updating are classic. In **Jacobi** relaxation every new value is
+computed from the *old* table, so all points change "at once": the code keeps a
+copy, `Vold`, and averages from it. In **Gauss-Seidel** relaxation the table is
+updated in place, so a neighbour that was already changed in this sweep is used at
+once. The loop order then matters. The line `avg = (...)/4` is the average of the
+four neighbours, and the next line moves the value a fraction `omega` of the way
+to it. With `omega = 1` the value becomes the average. A value between 1 and 2
+**over-relaxes**: it overshoots on purpose. We keep that for the exploration, but
+the capacitor needs it, so the function `omega_sor(N)` is defined here. It is a
+known result for a square grid with fixed edges (stated, not derived).
+
+We stop when the largest change in a sweep falls below `tol`. If that never
+happens, `error(...)` stops the run, as in Chapter 1: a solver must not return an
+unfinished answer quietly. A `return` inside the loop leaves the whole function.
+
+```{julia}
+#| label: relax
+function relax(V0, fixed; method = :gauss_seidel, omega = 1.0, tol = 1e-6, maxsweeps = 200_000)
+    V = copy(V0)
+    Vold = copy(V0)
+    nx, ny = size(V)
+    for sweep in 1:maxsweeps
+        method == :jacobi && (Vold .= V)               # Jacobi: freeze the old values
+        src = method == :jacobi ? Vold : V             # Gauss-Seidel: average from the table being changed
+        change = 0.0
+        for j in 2:ny-1, i in 2:nx-1
+            fixed[i, j] && continue                    # a fixed point is never changed
+            avg = (src[i+1, j] + src[i-1, j] + src[i, j+1] + src[i, j-1]) / 4
+            Vnew = src[i, j] + omega * (avg - src[i, j])
+            change = max(change, abs(Vnew - V[i, j]))
+            V[i, j] = Vnew
+        end
+        change < tol && return V, sweep
+    end
+    error("no convergence within ", maxsweeps, " sweeps")
+end
+
+omega_sor(N) = 2 / (1 + sin(π / N))      # near-best omega for an N x N grid with fixed edges
+
+function box_problem(N; V0 = 100.0)      # unit square, top side at V0, other sides at 0 V
+    V = zeros(N + 1, N + 1)
+    V[:, end] .= V0
+    fixed = falses(N + 1, N + 1)
+    fixed[1, :] .= true; fixed[end, :] .= true; fixed[:, 1] .= true; fixed[:, end] .= true
+    return V, fixed
+end
+```
+
+Try it on the smallest grid worth the name: $5\times5$ points, so a $3\times3$
+interior, with the top edge at 100 V and the other three at 0.
+
+```{julia}
+#| label: small
+Vsmall, fsmall = box_problem(4)
+Vj, nj = relax(Vsmall, fsmall; method = :jacobi, tol = 1e-12)
+Vg, ng = relax(Vsmall, fsmall; method = :gauss_seidel, tol = 1e-12)
+println("5 x 5 grid, Jacobi: ", nj, " sweeps; Gauss-Seidel: ", ng, " sweeps")
+display(round.(reverse(Vj[2:4, 2:4]'; dims = 1); digits = 3))     # top row first
+println("max difference between the two solutions: ", maximum(abs.(Vj .- Vg)))
+```
+
+Both methods give the same nine numbers, and Gauss-Seidel needs about half the
+sweeps. The values fall from the hot edge down, and the pattern is the same on the
+left and the right. Whether the numbers are *right* we check later.
+
+### The box
+
+Now the same problem on a finer grid: a 1 m square, the top side at 100 V and the
+other three grounded, with $N = 32$. We colour each grid cell with `heatmap!(ax, xs, ys, matrix)`
+and draw equipotentials on top with `contour!`; `Colorbar(fig[1, 2], hm)` adds the
+scale.
+
+```{julia}
+#| label: box
+N = 32
+Vbox0, fixed_box = box_problem(N)
+Vbox, nsweeps = relax(Vbox0, fixed_box; tol = 1e-8)
+println("N = 32, Gauss-Seidel, tol = 1e-8: ", nsweeps, " sweeps; V at the centre = ", Vbox[N÷2+1, N÷2+1])
+```
+
+```{julia}
+#| label: fig-box
+#| fig-cap: "Potential in a 1 m square box with the top side at 100 V and the other three sides grounded (N = 32, Gauss-Seidel). White lines are the equipotentials at 10, 20, ..., 90 V."
+#| fig-alt: "A square heat map with a colour bar from 0 to 100 volts. The top edge is yellow (100 V) and the colour darkens through green and blue to purple at the bottom edge (0 V). White contour lines hang from the two top corners as nested U shapes, symmetric about the middle of the box; the 90 V line hugs the top edge and the 10 V line is the lowest, dipping to about a quarter of the box height above the bottom. Individual grid cells are visible in the colours."
+fig = Figure(size = (560, 440))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+xb = range(0, 1; length = N + 1)
+hm = heatmap!(ax, xb, xb, Vbox; colormap = :viridis)
+contour!(ax, xb, xb, Vbox; levels = 10:10:90, color = :white, linewidth = 1)
+Colorbar(fig[1, 2], hm; label = "V (volts)")
+fig
+```
+
+@fig-box shows the potential falling from 100 V to 0. The contours all start in
+the two top corners, where the edge jumps from 100 V to 0 between neighbouring
+sides. That corner is a singular point of the problem, and we will see that it
+spoils nothing in the middle of the box but must be watched.
+
+### The capacitor
+
+The capacitor is the same program with a different `fixed` mask. The box is
+$L_b = 0.4$ m square and grounded. Two strips, each $w = 0.10$ m wide, sit $d = 0.02$ m
+apart in the middle, at $+50$ V and $-50$ V, so $V_\text{plate} = 100$ V between
+them. The `fixed` mask holds the strips. The function returns the starting table,
+the mask, and a few indices that locate the plates.
+
+To get $C$ we use the field energy. On the grid we take the field in the middle of
+each square of four neighbouring points from the four values at its corners, and add
+$\tfrac{\epsilon_0}{2}(E_x^2 + E_y^2)h^2$ over all squares (per metre of depth).
+With the plates at $\pm V_\text{plate}/2$ the charges are $\pm Q$ and
+$U = \tfrac12QV_\text{plate}$, so $C = Q/V_\text{plate} = 2U/V_\text{plate}^2$. The
+grounded box is at $V = 0$ and adds nothing to $\tfrac12\sum qV$, so it does not
+enter.
+
+```{julia}
+#| label: capacitor
+V_plate = 100.0   # V, potential difference between the plates (+50 V and -50 V)
+w = 0.10          # m, plate width
+d = 0.02          # m, plate separation
+
+function capacitor(h; Lb = 0.4, w = w, d = d)       # h: grid spacing (m), Lb: side of the grounded box (m)
+    N = round(Int, Lb / h)
+    V0 = zeros(N + 1, N + 1)
+    fixed = falses(N + 1, N + 1)
+    fixed[1, :] .= true; fixed[end, :] .= true; fixed[:, 1] .= true; fixed[:, end] .= true
+    xc = N ÷ 2 + 1                                  # index of the middle of the box
+    jt = xc + round(Int, d / h / 2)                 # row of the upper plate
+    jb = xc - round(Int, d / h / 2)                 # row of the lower plate
+    cols = xc - round(Int, w / h / 2):xc + round(Int, w / h / 2)    # columns the plates cover
+    V0[cols, jt] .= V_plate / 2;  fixed[cols, jt] .= true
+    V0[cols, jb] .= -V_plate / 2; fixed[cols, jb] .= true
+    return V0, fixed, (xc, jt, jb, cols)
+end
+
+function capacitance(V, h)                          # F per metre of depth
+    U = 0.0
+    for j in 1:size(V, 2)-1, i in 1:size(V, 1)-1
+        Ex = (V[i+1, j] + V[i+1, j+1] - V[i, j] - V[i, j+1]) / (2h)
+        Ey = (V[i, j+1] + V[i+1, j+1] - V[i, j] - V[i+1, j]) / (2h)
+        U += eps0 / 2 * (Ex^2 + Ey^2) * h^2
+    end
+    return 2U / V_plate^2
+end
+
+function solve_capacitor(h; Lb = 0.4, w = w, d = d)
+    V0, fixed, geo = capacitor(h; Lb, w, d)
+    V, sweeps = relax(V0, fixed; omega = omega_sor(size(V0, 1) - 1), tol = 1e-7)
+    return V, sweeps, geo
+end
+C_ideal = eps0 * w / d
+println("ideal C = eps0 w/d = ", round(C_ideal; sigdigits = 4), " F per metre of depth")
+```
+
+## Checking the result
+
+For every check we say whether it is a real test or true by construction, and why
+the tolerance is what it is.
+
+### The field from the potential against the field from the charges
+
+This is a real test. `efield` is the Coulomb-law sum and `potential` the potential
+sum, two separately written functions, so agreement of $-\nabla V$ with the field
+tests the sign, the factor $k_e$, the exponents and the difference formula
+together. We compare at $(3\text{ cm}, 4\text{ cm})$ for four spacings $h$, with
+the centred difference and with the **forward** difference
+$-(V(x+h) - V(x))/h$, which uses one neighbour only. The Taylor series says the
+centred error falls by 4 when $h$ is halved (second order) and the forward error
+by 2 (first order), the halving test of Chapters 1 and 4. We assert the centred error at $h = 1$ mm is
+below $10^{-3}$ (three times what we see), the centred ratios within 0.2 of 4 and
+the forward ratios within 0.2 of 2.
+
+```{julia}
+#| label: check-gradient
+x0, y0 = 0.03, 0.04
+E_exact = efield(x0, y0, 0.0, dip)
+function grad_error(h; scheme)
+    Vhere = potential(x0, y0, 0.0, dip)
+    if scheme == :centred
+        Ex = -(potential(x0 + h, y0, 0.0, dip) - potential(x0 - h, y0, 0.0, dip)) / (2h)
+        Ey = -(potential(x0, y0 + h, 0.0, dip) - potential(x0, y0 - h, 0.0, dip)) / (2h)
+    else
+        Ex = -(potential(x0 + h, y0, 0.0, dip) - Vhere) / h
+        Ey = -(potential(x0, y0 + h, 0.0, dip) - Vhere) / h
+    end
+    return hypot(Ex - E_exact[1], Ey - E_exact[2]) / hypot(E_exact[1], E_exact[2])
+end
+hs = [4e-3, 2e-3, 1e-3, 5e-4]       # m
+err_c = [grad_error(h; scheme = :centred) for h in hs]
+err_f = [grad_error(h; scheme = :forward) for h in hs]
+for j in eachindex(hs)
+    println("h = ", hs[j], " m: centred ", round(err_c[j]; sigdigits = 3), ", forward ", round(err_f[j]; sigdigits = 3))
+end
+println("error ratios on halving h: centred ", round.(err_c[1:end-1] ./ err_c[2:end]; digits = 2), ", forward ", round.(err_f[1:end-1] ./ err_f[2:end]; digits = 2))
+@assert err_c[3] < 1e-3
+@assert all(abs.(err_c[1:end-1] ./ err_c[2:end] .- 4) .< 0.2)
+@assert all(abs.(err_f[1:end-1] ./ err_f[2:end] .- 2) .< 0.2)
+```
+
+### The centre of the box: a test of convergence only
+
+Rotate the box by 90 degrees three times and add the four problems (each with a
+different side at 100 V). The sum has all four sides at 100 V, whose solution is
+$V = 100$ everywhere, so by symmetry the four centre values are equal and each is
+25 V. The same argument holds for the grid equations, so the grid answer at the
+centre is 25 V *whatever the stencil*. This check therefore tells us whether the
+iteration has converged, and nothing about whether the averaging rule is accurate.
+We assert $10^{-5}$, ten times the error we see.
+
+```{julia}
+#| label: check-centre
+println("centre error: ", Vbox[N÷2+1, N÷2+1] - 25.0)
+@assert abs(Vbox[N÷2+1, N÷2+1] - 25.0) < 1e-5
+```
+
+### An off-centre point against the Fourier series
+
+For the accuracy of the stencil we need a point where the exact answer is not
+fixed by symmetry. The solution of this box problem on paper is a sum of sine waves
+that fit the three grounded sides and the 100 V top,
+$$
+V(x,y) = \sum_{n\ \text{odd}} \frac{4V_0}{n\pi}\,\sin\frac{n\pi x}{L}\,
+\frac{\sinh(n\pi y/L)}{\sinh(n\pi)}.
+$$
+We state it. The function below writes the ratio of the sinh's with exponentials
+that cannot overflow, a numerical detail: `sinh(n * π)` overflows for large $n$,
+and the terms fall like $e^{-n\pi(1-y)}$, so 199 terms are far more than enough at
+$y = 0.75$. The series gives 25 at the centre, a mild test of the series itself.
+
+We solve at $N = 8, 16, 32, 64$ and compare at $(0.25, 0.75)$, which is a grid point
+for each $N$. We stop at `tol = 1e-10` so that the solver's own error, which the next check shows
+can be a hundred times `tol`, stays far below the stencil error we want to see. If the Taylor remainder is right, the error
+falls by 4 for each halving of $h$. We assert ratios within 0.3 of 4 and an error
+below 0.01 at $N = 32$. Only this interior point is tested: near the corners, where
+the boundary values jump, the error is not second order, and we do not claim it is.
+
+```{julia}
+#| label: check-fourier
+function fourier(x, y; L = 1.0, V0 = 100.0, nmax = 199)
+    s = 0.0
+    for n in 1:2:nmax
+        s += 4V0 / (n * π) * sin(n * π * x / L) * (exp(n * π * (y - L) / L) - exp(-n * π * (y + L) / L)) / (1 - exp(-2n * π))
+    end
+    return s
+end
+V_exact = fourier(0.25, 0.75)
+println("series at (0.25, 0.75): ", round(V_exact; digits = 5), " V;  series at the centre: ", round(fourier(0.5, 0.5); digits = 8))
+Ns = [8, 16, 32, 64]
+err_box = zeros(length(Ns))
+for (m, Ng) in enumerate(Ns)
+    Vstart, fstart = box_problem(Ng)
+    Vs, _ = relax(Vstart, fstart; tol = 1e-10)
+    err_box[m] = Vs[Ng÷4+1, 3Ng÷4+1] - V_exact
+    println("N = ", Ng, " (h = 1/", Ng, " m): V = ", round(Vs[Ng÷4+1, 3Ng÷4+1]; digits = 5), ", error ", round(err_box[m]; sigdigits = 3))
+end
+println("ratios of errors on halving h: ", round.(err_box[1:end-1] ./ err_box[2:end]; digits = 2))
+@assert all(abs.(err_box[1:end-1] ./ err_box[2:end] .- 4) .< 0.3)
+@assert abs(err_box[3]) < 0.01
+```
+
+The grid value is below the exact one by an amount that falls by 4 each time $h$
+is halved, as promised. The stencil is second order at this point.
+
+### Stopping on the change is not the same as being right
+
+We stopped when the largest change in a sweep fell below `tol`. Does that mean the
+error is below `tol`? We measure it. The reference is the same problem solved to
+`tol = 1e-13`. For each method we print the sweeps, the residual of the grid
+equation (the largest value of $4V$ minus the four neighbours), and the true error
+against the reference. The residual is close to 4 `tol` for Jacobi: that is true by
+construction, because a Jacobi sweep changes a value by one quarter of that
+residual, so the stopping rule is a residual test in disguise. For Gauss-Seidel it
+is about 2 `tol`, and we do not explain the factor. The error is the real news.
+
+```{julia}
+#| label: check-stopping
+N = 32
+Vstart, fstart = box_problem(N)
+Vref, _ = relax(Vstart, fstart; tol = 1e-13)
+for tol_s in (1e-4, 1e-6), method in (:jacobi, :gauss_seidel)
+    Vs, ns = relax(Vstart, fstart; method = method, tol = tol_s)
+    resid = maximum(abs(4Vs[i, j] - Vs[i+1, j] - Vs[i-1, j] - Vs[i, j+1] - Vs[i, j-1]) for i in 2:N, j in 2:N)
+    err = maximum(abs.(Vs .- Vref))
+    println("tol = ", rpad(tol_s, 7), rpad(method, 13), lpad(ns, 5), " sweeps, residual ", round(resid; sigdigits = 2), ", true error ", round(err; sigdigits = 2), ", error/tol = ", round(err / tol_s; digits = 0))
+end
+Vj32, _ = relax(Vstart, fstart; method = :jacobi, tol = 1e-6)
+errj = maximum(abs.(Vj32 .- Vref))
+@assert errj > 10 * 1e-6
+@assert errj < 1e3 * 1e-6
+```
+
+The true error is a hundred or two hundred times the tolerance. The change per
+sweep is small because the iteration is slow, not because it has finished: what
+remains is the change per sweep times the number of sweeps it would take to remove
+it. The first assertion records that the error is much larger than `tol`; the
+second is a loose sanity bound, a factor of about five above what we see. That is why
+the earlier checks asked for `tol = 1e-8` and `1e-10`. Stopping rule and error need
+separate checks.
+
+### The capacitor
+
+First the energy sum itself. A linear ramp $V = V_\text{plate}\,y$ over a 1 m
+square has the uniform field $E_y = V_\text{plate}$ per metre, so its energy per
+metre of depth is $\tfrac{\epsilon_0}{2}V_\text{plate}^2$ and `capacitance` should
+return exactly $\epsilon_0$. This is true by construction for our difference
+(exact for a linear function), so it tests the sum, the factor 2 and the
+$\epsilon_0/2$, and not accuracy on a real field.
+
+```{julia}
+#| label: check-ramp
+ramp = [V_plate * (j - 1) / 100 for i in 1:101, j in 1:101]     # V, rises by V_plate over 1 m in y
+println("ramp over a 1 m square: C = ", capacitance(ramp, 0.01) / eps0, " eps0 per metre of depth")
+@assert abs(capacitance(ramp, 0.01) / eps0 - 1) < 1e-9
+```
+
+Now the capacitor, solved on four grids and in three boxes. There is no formula to
+compare with, so the checks are physical and about convergence. Fringing adds field
+energy, so $C$ must be larger than $\epsilon_0w/d$. As $h$ falls the answer must
+settle, and as the box grows it must settle too.
+
+```{julia}
+#| label: check-capacitance
+hcap = [0.01, 0.005, 0.0025, 0.00125]     # m, grid spacings
+C_h = zeros(length(hcap))
+for (m, hh) in enumerate(hcap)
+    Vs, ns, _ = solve_capacitor(hh)
+    C_h[m] = capacitance(Vs, hh)
+    println("h = ", hh, " m: ", ns, " sweeps, C / C_ideal = ", round(C_h[m] / C_ideal; digits = 4))
+end
+println("differences between successive refinements: ", round.(diff(C_h) ./ C_ideal; sigdigits = 2))
+@assert C_h[end] > C_ideal
+@assert abs(C_h[end] / C_h[end-1] - 1) < 0.01
+C_L = zeros(3)
+for (m, side) in enumerate((0.4, 0.8, 1.6))
+    Vs, _, _ = solve_capacitor(0.005; Lb = side)
+    C_L[m] = capacitance(Vs, 0.005)
+    println("box side ", side, " m, h = 5 mm: C / C_ideal = ", round(C_L[m] / C_ideal; digits = 4))
+end
+@assert abs(C_L[3] / C_L[1] - 1) < 0.015
+```
+
+The values for the capacitor are about a third above the ideal. The refinement
+differences fall by a factor of 1.8 to 1.9 each time, which is first-order
+convergence, not second. The reason is the sharp plate edges, where the field is
+singular, as we see below. So we quote no slope. If the differences keep
+roughly halving, the limit is near 1.31. The box matters by about 1% between the
+0.4 m and the 1.6 m box. The tolerances
+are 0.01 for $h$ (about three times the last change we see) and 0.015 for the box
+(about twice the change we see). So fringing raises this capacitor's $C$ by about
+a third above $\epsilon_0w/d$, with a numerical uncertainty well below that.
+
+The ideal formula also says the field between the plates is $V/d$. The code never
+uses $V/d$ anywhere, so this is a real test. We solve at $h = 2.5$ mm and take
+$E_y$ along the midplane between the plates, from the centred difference of the
+two rows above and below. The plates are five gaps wide, so at the centre the
+field should be nearly $V/d$. The sign is negative (the field points from the $+$
+plate above to the $-$ plate below), and we assert that the ratio is $-1$ within
+$10^{-3}$. That tolerance is a physical choice: a plate only two gaps wide would
+deviate by $1.2\times10^{-3}$ and fail it.
+
+```{julia}
+#| label: check-midplane
+h_fig = 0.0025
+Vc, nc, (xc, jt, jb, cols) = solve_capacitor(h_fig)
+jm = (jt + jb) ÷ 2                                           # the row midway between the plates
+Ey_mid = [-(Vc[i, jm+1] - Vc[i, jm-1]) / (2h_fig) for i in 2:size(Vc, 1)-1]
+x_mid = [(i - 1) * h_fig for i in 2:size(Vc, 1)-1]
+println("midplane field at the centre / (V/d) = ", Ey_mid[xc-1] / (V_plate / d))
+@assert abs(Ey_mid[xc-1] / (V_plate / d) + 1) < 1e-3
+i_edge = cols[end]
+println("at the plate edge: ", Ey_mid[i_edge-1] / (V_plate / d), "; 1 cm beyond the edge: ", Ey_mid[i_edge-1+4] / (V_plate / d))
+```
+
+```{julia}
+#| label: fig-cap
+#| fig-cap: "Left: equipotentials of the capacitor (plates 10 cm wide and 2 cm apart at +50 V, red, and -50 V, blue) in the 40 cm grounded box, h = 2.5 mm, shown in a window of the box. Right: the field on the midplane between the plates, in units of the ideal V/d, along x. Dashed gray lines mark the plate ends."
+#| fig-alt: "Left panel, equal-scale axes: a red horizontal bar above a blue horizontal bar of the same length, close together. Black contour lines run parallel between the bars, then bulge out beyond the bar ends and close round each plate in large loops above and below. Right panel: a flat-topped curve at the value 1 over most of the width between two vertical dashed gray lines at the plate ends, falling steeply near the dashed lines and with shallow tails outside them that are small but not zero at the sides of the window."
+xy = range(0, 0.4; length = size(Vc, 1))
+fig = Figure(size = (720, 380))
+ax1 = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect(), title = "potential")
+contour!(ax1, xy, xy, Vc; levels = -45:10:45, color = :black, linewidth = 1)
+lines!(ax1, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig], [(jt-1)*h_fig, (jt-1)*h_fig]; color = :crimson, linewidth = 3)
+lines!(ax1, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig], [(jb-1)*h_fig, (jb-1)*h_fig]; color = :royalblue, linewidth = 3)
+xlims!(ax1, 0.05, 0.35); ylims!(ax1, 0.1, 0.3)
+ax2 = Axis(fig[1, 2]; xlabel = "x (m)", ylabel = "E_y / (V/d)", title = "midplane field")
+lines!(ax2, x_mid, Ey_mid ./ (-V_plate / d))             # minus sign so that the plateau reads +1
+vlines!(ax2, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig]; color = :gray, linestyle = :dash)
+xlims!(ax2, 0.05, 0.35)
+fig
+```
+
+In @fig-cap the field is flat at the textbook value across most of the gap and
+falls off steeply at the plate ends. Beyond them it is smaller but not zero, which
+is where the extra capacitance comes from.
+
+## Exploration
+
+### How many sweeps?
+
+Each sweep costs the same, so the question is how many we need. We count sweeps to
+`tol = 1e-6` for Jacobi, Gauss-Seidel and over-relaxation with `omega_sor(N)`, at
+$N = 16, 32, 64$, and then time SOR at 128 and 256. (Jacobi at $N = 128$ would
+take several seconds and is left out.) `@elapsed` times the expression after it.
+
+```{julia}
+#| label: explore-counts
+tol = 1e-6
+println("sweeps to reach tol = 1e-6 (change per sweep):")
+counts = zeros(Int, 3, 3)
+Ncount = [16, 32, 64]
+for (m, Ng) in enumerate(Ncount)
+    Vc1, fc1 = box_problem(Ng)
+    counts[1, m] = relax(Vc1, fc1; method = :jacobi, tol = tol)[2]
+    counts[2, m] = relax(Vc1, fc1; method = :gauss_seidel, tol = tol)[2]
+    counts[3, m] = relax(Vc1, fc1; omega = omega_sor(Ng), tol = tol)[2]
+    println("N = ", lpad(Ng, 3), ": Jacobi ", lpad(counts[1, m], 6), ", Gauss-Seidel ", lpad(counts[2, m], 6), ", SOR ", lpad(counts[3, m], 5))
+end
+for Ng in (128, 256)
+    Vc1, fc1 = box_problem(Ng)
+    t = @elapsed ns = relax(Vc1, fc1; omega = omega_sor(Ng), tol = tol)[2]
+    println("N = ", lpad(Ng, 3), ": SOR ", ns, " sweeps (", round(t; digits = 2), " s)")
+end
+println("sweep ratio on doubling N: Jacobi ", round.(counts[1, 2:3] ./ counts[1, 1:2]; digits = 2), ", GS ", round.(counts[2, 2:3] ./ counts[2, 1:2]; digits = 2), ", SOR ", round.(counts[3, 2:3] ./ counts[3, 1:2]; digits = 2), ";  Jacobi/GS ", round.(counts[1, :] ./ counts[2, :]; digits = 2))
+@assert all(counts[1, :] .> 1.5 .* counts[2, :])      # Gauss-Seidel needs well under 2/3 of Jacobi's sweeps
+```
+
+```{julia}
+#| label: fig-iter
+#| fig-cap: "Sweeps needed to bring the change per sweep below 1e-6, against the grid size N, for Jacobi, Gauss-Seidel and SOR (log-log axes)."
+#| fig-alt: "Log-log plot with N on the horizontal axis at 16, 32 and 64 and sweeps on the vertical axis. Three lines with markers rise left to right. Jacobi is highest, reaching nearly 10 000 at N = 64, Gauss-Seidel runs below it, and SOR is far below both, under 300 at N = 64. The Jacobi and Gauss-Seidel lines are steep and nearly parallel; the SOR line is shallower. A legend at the upper left lists the three."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "N (grid intervals per side)", ylabel = "sweeps to converge", xscale = log2, yscale = log10)
+scatterlines!(ax, Ncount, counts[1, :]; label = "Jacobi")
+scatterlines!(ax, Ncount, counts[2, :]; label = "Gauss-Seidel")
+scatterlines!(ax, Ncount, counts[3, :]; label = "SOR")
+axislegend(ax; position = :lt)
+fig
+```
+
+On these three sizes doubling $N$ multiplies the sweeps for Jacobi and Gauss-Seidel
+by about 3.6 (not exactly 4), and for SOR by about 2. Gauss-Seidel needs about half
+the sweeps of Jacobi (the cell asserts only that Jacobi needs more than 1.5 times as many, which would catch a Jacobi that quietly updates in place). Each sweep touches $(N+1)^2$ points, so the work grows by
+about 16 per doubling for the first two and about 8 for SOR. These are the
+numbers on three sizes, not laws. The counts also depend on the stopping rule and
+on `tol`, and for SOR the change per sweep is not tied to the residual by a fixed
+factor (we did not look into that).
+
+How good is `omega_sor`? At $N = 32$ it is 1.8215. We scan, with `try ... catch`
+around the last case: `try` runs the code, and if it raises an error, control
+jumps to `catch err`, where `err.msg` is the error's message. Here the error is
+our own "no convergence" from `relax`.
+
+```{julia}
+#| label: explore-omega
+N = 32
+Vstart, fstart = box_problem(N)
+omega_opt = omega_sor(N)
+println("N = 32, omega_sor = ", round(omega_opt; digits = 4))
+for om in (1.0, 1.5, 1.8, omega_opt, 1.95)
+    println("  omega = ", rpad(round(om; digits = 4), 7), relax(Vstart, fstart; omega = om, tol = 1e-6)[2], " sweeps")
+end
+try
+    relax(Vstart, fstart; omega = 2.0, tol = 1e-6, maxsweeps = 20000)
+catch err
+    println("omega = 2.0: ", err.msg)
+end
+```
+
+Plain averaging ($\omega = 1$) takes 1343 sweeps and `omega_sor` takes 114. We did
+not scan finely around it, so we call it near the best, not the best. Going past
+it costs: 1.95 takes more than three times as many, and $\omega = 2$ never
+converges.
+
+### Fringing and the edge field
+
+How good is $C = \epsilon_0 w/d$? It should improve as the plates get wide
+compared with the gap. We vary $w/d$ at $d = 2$ cm and $h = 5$ mm, in a box of side
+$\max(0.4, 3w)$ so that the box does not squeeze the plates.
+
+```{julia}
+#| label: explore-width
+for wv in (0.05, 0.1, 0.2, 0.4)
+    Vs, _, _ = solve_capacitor(0.005; Lb = max(0.4, 3wv), w = wv)
+    println("w/d = ", wv / d, ": C / C_ideal = ", round(capacitance(Vs, 0.005) / (eps0 * wv / d); digits = 3))
+end
+```
+
+The textbook formula is good to about 10% at $w/d = 20$ and badly off for plates
+only a few gaps wide.
+
+One more number is revealing. Take $|E|$ 5 mm above the top plate, at the middle
+and at the plate edge, and refine the grid.
+
+```{julia}
+#| label: explore-edge
+for hh in (0.005, 0.0025, 0.00125)
+    Ve, _, (ic, jtop, jbot, pc) = solve_capacitor(hh)
+    jh = jtop + round(Int, 0.005 / hh)               # the row 5 mm above the top plate
+    Eout(i) = -(Ve[i, jh+1] - Ve[i, jh-1]) / (2hh)
+    println("h = ", hh, " m: |E| 5 mm above the top plate: centre ", round(Eout(ic); digits = 0), " V/m, at the edge ", round(Eout(pc[end]); digits = 0), " V/m")
+end
+```
+
+The field above the middle of the plate changes by under 2% on each refinement. The
+field at the edge does not settle: it falls by about 15% to 16% on each. For a plate of zero thickness the
+true field at the edge is infinite, so the number depends on the grid and we quote
+none. A quantity that will not converge is telling us the model is singular at
+that point, and the way out is to ask what the smallest real length is: here the
+thickness of the plate. The same crowding of field at sharp points is why lightning
+rods are pointed, and a problem explores it.
+
+::: {#nte-relaxation .callout-note title="Computational idea: iterative solvers (relaxation)"}
+A boundary-value problem such as Laplace's equation becomes one equation per grid
+point: each value is the average of its four neighbours. Instead of solving them all
+at once, we guess, then sweep over the grid replacing each value by that average
+(Jacobi uses only old values, Gauss-Seidel uses new values at once), and repeat until
+the change per sweep is small. The work grows fast with grid size: doubling $N$ costs
+about four times the sweeps, and over-relaxation cuts that to about two. A small
+change per sweep is not a small error, so check the solution against a case you know
+and refine the grid.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **Symmetry.** In the unit box, put the top *and* bottom sides at 100 V and the
+   left and right at 0. Predict $V$ at the centre. Then put the top, left and right
+   at 100 V and the bottom at 0. Predict again, then run both.
+2. **Cost.** Gauss-Seidel took 1343 sweeps at $N = 32$ and `tol = 1e-6`. Predict the
+   count at $N = 64$. Then compare with the table of the exploration.
+3. **Wider gap.** Double the plate separation of the capacitor ($d = 0.04$ m, same
+   plates, box and $h = 2.5$ mm). Does $C$ halve? Predict, then run.
+
+### Modify the code
+
+4. **A needle.** Replace the plates by one conductor at 100 V in the grounded 0.4 m
+   box ($h = 5$ mm and then $2.5$ mm): (a) a solid 10 cm square, (b) a one-cell-thick
+   10 cm needle. Compare $|E|$ 1 cm beyond the tip (or the side of the square) with
+   $|E|$ 1 cm from the middle of the needle's long side.
+5. **The order of the stencil without a corner.** The polynomial
+   $V = x^4 - 6x^2y^2 + y^4$ satisfies Laplace's equation. Set the edges of the unit
+   square from it, solve for $N = 8, 16, 32$ and print the largest error over the
+   whole grid and its ratios.
+
+### Build from scratch
+
+6. **A better starting guess.** Solve at $N = 16$, copy each coarse value onto the
+   four fine points that cover it, use that as the starting table at $N = 32$, and
+   compare the sweeps with a start from zero.
+
+### Reflection
+
+7. What did relaxation tell you that $C = \epsilon_0A/d$ did not? Think of the
+   size of the fringing excess, the edge field that would not converge, and the
+   difference between a small change per sweep and a small error.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** Each raised side contributes 25 V at the centre (the symmetry
+argument of the checks), so the answers are 50 V and 75 V.
+
+```julia
+function centre_value(sides)            # sides raised to 100 V, N = 32
+    V, fixed = box_problem(32; V0 = 0.0)
+    :top in sides && (V[:, end] .= 100.0)
+    :bottom in sides && (V[:, 1] .= 100.0)
+    :left in sides && (V[1, :] .= 100.0)
+    :right in sides && (V[end, :] .= 100.0)
+    return relax(V, fixed; tol = 1e-9)[1][17, 17]
+end
+println(centre_value((:top, :bottom)), " ", centre_value((:top, :left, :right)))
+```
+
+**Predict 2.** About four times, so 5400, if the ratio were exactly 4. The table
+shows 4783, a ratio of 3.56, which is within the 3.5 to 4 range we call a good
+prediction.
+
+**Predict 3.** No. The ratio of the capacitances is 0.595, not 0.5, because the
+fringing contribution does not scale as $1/d$.
+
+```julia
+C_d = [capacitance(solve_capacitor(0.0025; d = dd)[1], 0.0025) for dd in (0.02, 0.04)]
+println("C(d = 0.04) / C(d = 0.02) = ", C_d[2] / C_d[1])
+```
+
+**Modify 4.** The square gives 911 V/m beyond the tip and beyond the side (the
+same by symmetry; 914 at $h = 2.5$ mm). The needle gives 1643 V/m at the tip and 893
+V/m at the side at $h = 5$ mm, and 1496 and 901 at $h = 2.5$ mm. The needle's tip
+field is 1.8 times its side field at $h = 5$ mm and 1.7 times at 2.5 mm; the tip
+number changes by 9% on refinement and the side number by 1%. Field crowds at the
+sharp tip.
+
+```julia
+function conductor(kind, h)
+    N = round(Int, 0.4 / h)
+    V = zeros(N + 1, N + 1)
+    fixed = falses(N + 1, N + 1)
+    fixed[1, :] .= true; fixed[end, :] .= true; fixed[:, 1] .= true; fixed[:, end] .= true
+    c = N ÷ 2 + 1
+    len = round(Int, 0.10 / h / 2)
+    rows = kind == :square ? (c-len:c+len) : (c:c)
+    for i in c-len:c+len, j in rows
+        V[i, j] = 100.0
+        fixed[i, j] = true
+    end
+    Vs, _ = relax(V, fixed; omega = omega_sor(N), tol = 1e-7)
+    s = round(Int, 0.01 / h)
+    E_tip = -(Vs[c+len+s+1, c] - Vs[c+len+s-1, c]) / (2h)
+    off = kind == :square ? len : 0            # the square's side is len cells above the middle; the needle's is at the middle
+    E_side = -(Vs[c, c+off+s+1] - Vs[c, c+off+s-1]) / (2h)
+    return E_tip, E_side
+end
+for kind in (:square, :needle), h in (0.005, 0.0025)
+    println(kind, ", h = ", h, ": ", round.(conductor(kind, h); digits = 0), " V/m")
+end
+```
+
+**Modify 5.** The largest errors are 4.55e-3, 1.15e-3 and 2.88e-4, with ratios 3.96
+and 3.99: second order again, now over the whole grid, because this problem has no
+corner singularity.
+
+```julia
+function poly_error(N)
+    f(x, y) = x^4 - 6x^2 * y^2 + y^4
+    xg = range(0, 1; length = N + 1)
+    V = zeros(N + 1, N + 1)
+    fixed = falses(N + 1, N + 1)
+    fixed[1, :] .= true; fixed[end, :] .= true; fixed[:, 1] .= true; fixed[:, end] .= true
+    for i in 1:N+1, j in 1:N+1
+        fixed[i, j] && (V[i, j] = f(xg[i], xg[j]))
+    end
+    Vs, _ = relax(V, fixed; tol = 1e-11)
+    return maximum(abs(Vs[i, j] - f(xg[i], xg[j])) for i in 1:N+1, j in 1:N+1)
+end
+e_poly = [poly_error(N) for N in (8, 16, 32)]
+println(e_poly, " ratios ", e_poly[1:end-1] ./ e_poly[2:end])
+```
+
+**Build 6.** Bilinear interpolation of the coarse table (the weighted mean of the
+four coarse points around each fine point) gives a start that needs 340 fine sweeps
+instead of 1343 from zero. The 372 coarse sweeps cost about a quarter each, so the
+total is about 430 fine-sweep equivalents, roughly a third of the work. From
+$N = 32$ to 64 the numbers are 749 fine sweeps against 4783. The largest errors
+against a `tol = 1e-13` reference are 9.0e-5 (nested) and 1.0e-4 (from zero) at
+$N = 32$, so the saving was not bought with accuracy. This is the first step of the
+method called multigrid.
+
+```julia
+function bilinear(Vc, u, v)          # coarse table at the fractional position (u, v)
+    i0 = min(floor(Int, u), size(Vc, 1) - 1)
+    j0 = min(floor(Int, v), size(Vc, 2) - 1)
+    s = u - i0
+    t = v - j0
+    return (1 - s) * (1 - t) * Vc[i0, j0] + s * (1 - t) * Vc[i0+1, j0] + (1 - s) * t * Vc[i0, j0+1] + s * t * Vc[i0+1, j0+1]
+end
+Vc16, fc16 = box_problem(16)
+Vcoarse, ncoarse = relax(Vc16, fc16; tol = 1e-6)
+Vf, ff = box_problem(32)
+for j in 2:32, i in 2:32
+    Vf[i, j] = bilinear(Vcoarse, (i + 1) / 2, (j + 1) / 2)       # fine point i sits at coarse position (i + 1) / 2
+end
+Vz, fz = box_problem(32)
+Vref32, _ = relax(Vz, fz; tol = 1e-13)
+Vfine, nfine = relax(Vf, ff; tol = 1e-6)
+Vzero, nzero = relax(Vz, fz; tol = 1e-6)
+println("coarse ", ncoarse, " sweeps, fine ", nfine, " sweeps; from zero ", nzero)
+println("largest errors: nested ", maximum(abs.(Vfine .- Vref32)), ", from zero ", maximum(abs.(Vzero .- Vref32)))
+```
+
+**Reflection.** The formula gave $\epsilon_0w/d$, and the grid said the real value
+is about a third higher for plates five gaps wide, and within 10% only at $w/d = 20$.
+The edge field showed that a number can depend on the grid without converging, which
+signals a singular model. And the stopping check showed an error of order 100 `tol`
+behind a small change per sweep: the sweeps were still slowly removing it.
+:::
