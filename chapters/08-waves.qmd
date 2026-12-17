@@ -299,7 +299,7 @@ end
 ```{julia}
 #| label: fig-spectrum
 #| fig-cap: "Spectrum of the signal at one point of a plucked string (pluck at L/5). Dashed lines mark the multiples of f1."
-#| fig-alt: "A spectrum plot against frequency from 0 to 3000 hertz with dashed vertical lines at multiples of 308 hertz. One tall peak of height 1 stands at the first dashed line. Shorter peaks stand on the dashed lines at 2, 3, 4, 6, 7 and 9 times that frequency: the second is about 0.3 and the rest are 0.07 or smaller. There is no peak at the fifth dashed line."
+#| fig-alt: "A spectrum plot against frequency from 0 to 3000 hertz with dashed vertical lines at multiples of 308 hertz. One tall peak of height 1 stands at the first dashed line. Shorter peaks stand on the dashed lines at 2, 3, 4, 6, 7 and 9 times that frequency: the second is about 0.3 and the rest are 0.07 or smaller. A very faint peak, about 0.0035, stands on the eighth line. There is no peak at the fifth dashed line."
 fig = Figure(size = (640, 400))
 ax = Axis(fig[1, 1]; xlabel = "f (Hz)", ylabel = "spectrum (relative to the first peak)")
 lines!(ax, freqs, S ./ S_peak[1])
@@ -409,7 +409,10 @@ check. The dynamics test is the second: over three periods the energy should sta
 close to its starting value. It will not be exact. Verlet conserves a slightly
 different combination, with the kinetic and potential energy taken half a step
 apart, so $K + U$ at one instant *fluctuates* a little around a constant. We
-accept 2 percent; the number we see is smaller.
+accept 2 percent for this pluck; the number we see is smaller. The 2 percent
+assert on `dev_E` is the only one here that checks the kinetic energy away from
+$t = 0$: the first assert cannot see a missing $\tfrac12$ or `dx` in the
+kinetic term, because the string starts at rest and $K = 0$ there.
 
 ```{julia}
 #| label: check-energy
@@ -423,27 +426,36 @@ println("largest deviation of E over 3 periods: ", round(100dev_E; digits = 2), 
 @assert dev_E < 0.02
 ```
 
-The fluctuation comes from the kink of the pluck, which the grid cannot follow.
-We expect it to shrink as the grid is refined, and not to grow with time. We
-test both, keeping $C = 0.9$ by scaling the time step with `dx`.
+The size of the fluctuation is set by how well the grid resolves the sharpest
+feature of the starting shape. We expect it to shrink as the grid is refined, and
+not to grow with time. We test both, keeping $C = 0.9$ by scaling the time step
+with `dx`, for the pluck (a kink) and for the smooth flick of the start of the
+chapter (a 3 cm bump).
 
 ```{julia}
 #| label: energy-refine
-function energy_deviation(Nc, periods)
+function energy_deviation(shape, Nc, periods)
     xs = range(0, L, length = Nc + 1)
     dt_ = C * (L / Nc) / v_wave
     ns = round(Int, periods * T1 / dt_)
-    Y, E = run_string(pluck(xs, 0.2L), zeros(Nc + 1); T, μ, L, dt = dt_, nsteps = ns)
+    Y, E = run_string(shape(xs), zeros(Nc + 1); T, μ, L, dt = dt_, nsteps = ns)
     return maximum(abs.(E ./ E[1] .- 1))
 end
+kink(xs) = pluck(xs, 0.2L)                                  # m
+bump(xs) = h .* exp.(-((xs .- x_bump) ./ w_bump) .^ 2)      # m
 for Nc in [100, 200, 400]
-    println("N = ", Nc, ": largest deviation over 3 periods ", round(100 * energy_deviation(Nc, 3); digits = 2), " %")
+    println("N = ", Nc, ": largest deviation over 3 periods: pluck ", round(100 * energy_deviation(kink, Nc, 3); sigdigits = 2),
+            " %, flick ", round(100 * energy_deviation(bump, Nc, 3); sigdigits = 2), " %")
 end
-println("N = 100, 100 periods: ", round(100 * energy_deviation(100, 100); digits = 2), " %")
+println("N = 100, 100 periods, pluck: ", round(100 * energy_deviation(kink, 100, 100); sigdigits = 2), " %")
 ```
 
-Halving `dx` halves the fluctuation (first order, because of the kink), and a
-hundred periods give essentially the same maximum as three: no drift.
+Halving `dx` halves the pluck's fluctuation (first power of `dx`, because of the
+kink) and divides the flick's by about four (second power, because the bump is
+smooth). The bump is only a few beads wide at $N = 100$, so there it fluctuates
+more than the pluck and would not pass the 2 percent assert; the assert belongs
+to the pluck. A hundred periods give essentially the same maximum as three: no
+drift.
 
 ### The notes
 
@@ -500,7 +512,8 @@ $\mathrm{dx}^2$, so it oscillates at
 $\omega_k = (2v/\mathrm{dx})\sin(k\pi/2N)$. The fastest, $k = N - 1$, has
 $\omega_\text{max} = (2v/\mathrm{dx})\cos(\pi/2N)$. Chapter 3 showed that a step
 of the oscillator with $h = \omega\,\mathrm{dt}$ has trace $2 - h^2$ and
-determinant 1, so the motion stays bounded only for $h < 2$. The velocity Verlet
+determinant 1. For $h < 2$ the step is a rotation by an angle $\theta$ with
+$2\cos\theta = 2 - h^2$, and the motion is bounded; for $h > 2$ it is not. The velocity Verlet
 step has the same trace (we can check by multiplying out the kick, drift, kick
 matrices), so it also needs $\omega\,\mathrm{dt} < 2$. Applied to
 $\omega_\text{max}$ that is
@@ -510,9 +523,10 @@ C < \frac{1}{\cos(\pi/2N)} = 1.000123 \quad (N = 100).
 $$
 
 Above that the fastest mode grows exponentially. We run six values for 300
-steps, printing the largest $|y|$ seen. Three assertions pin the claim: stable
+steps, printing the largest $|y|$ seen. Four assertions pin the claim: stable
 runs stay below $2h$ (including $C = 1.0001$ for 2000 steps, close to the
-limit), and $C = 1.05$ must grow past $10^6 h$.
+limit), and both $C = 1.05$ and $C = 1.001$, only 0.1 percent over, must grow
+past $10^6 h$ within 300 steps.
 
 ```{julia}
 #| label: check-cfl
@@ -530,10 +544,11 @@ println("predicted threshold C = ", C_crit)
 @assert maximum(abs.(growth(0.99))) < 2h
 @assert maximum(abs.(growth(1.0001; nsteps = 2000))) < 2h
 @assert maximum(abs.(growth(1.05))) > 1e6 * h
+@assert maximum(abs.(growth(1.001))) > 1e6 * h
 ```
 
-The prediction matches: $C = 1.0001$ is stable, and $C = 1.001$, only 0.1
-percent over, is not. We also watch $C = 1.001$ as it goes.
+The prediction matches: $C = 1.0001$ is stable, and $C = 1.001$ is not. We also
+watch $C = 1.001$ as it goes.
 
 ```{julia}
 #| label: cfl-slow
@@ -613,10 +628,9 @@ mode 5 has a node; the pluck at $L/2$ does not, and has a small fifth.
 ### The grid makes high notes flat
 
 The slow pulse of the speed check was a hint. We measure the harmonics on a coarse grid,
-$N = 20$, and compare with a formula. A kick, drift, kick step of an oscillator has
-trace $2 - h^2$, which is $2\cos(\omega^\text{grid}\,\mathrm{dt})$ for the
-frequency the grid actually produces. With $h = \omega_k\mathrm{dt} = 2C\sin(k\pi/2N)$
-this gives $\sin(\omega_k^\text{grid}\,\mathrm{dt}/2) = C\sin(k\pi/2N)$, that is
+$N = 20$, and compare with a formula. The rotation angle per step of the stability argument is
+$\theta = \omega^\text{grid}\,\mathrm{dt}$, the frequency the grid actually
+produces. With $h = \omega_k\mathrm{dt} = 2C\sin(k\pi/2N)$ this gives $\sin(\omega_k^\text{grid}\,\mathrm{dt}/2) = C\sin(k\pi/2N)$, that is
 
 $$
 f_n^\text{grid} = \frac{1}{\pi\,\mathrm{dt}}\arcsin\!\bigl(C\sin(n\pi/2N)\bigr).
@@ -667,12 +681,37 @@ println("partial 9 is flat by ", round(1200 * log2(1 / formula_coarse[9]); digit
 A *cent* is a hundredth of a semitone, so a partial 33 cents flat is a third of
 a semitone out of tune. On our $N = 100$ grid the 9th harmonic is only 0.06
 percent low, and the flatness shrinks as the grid is refined (a smaller `dx`
-at fixed $C$). A pulse is a mixture of wavelengths, so a small slowdown of its
-short components is consistent with the 0.23 percent we measured. For a spatial
+at fixed $C$). A pulse is a mixture of wavelengths, and its short
+components lag. We time the flick as in the speed check, on grids of different
+fineness and at different $C$.
+
+```{julia}
+#| label: pulse-speed
+function pulse_slowdown(Nc, Cc)
+    xs = range(0, L, length = Nc + 1)
+    dt_ = Cc * (L / Nc) / v_wave
+    ns = round(Int, 1.6 * L / v_wave / dt_)
+    Y, E = run_string(h .* exp.(-((xs .- x_bump) ./ w_bump) .^ 2), zeros(Nc + 1); T, μ, L, dt = dt_, nsteps = ns)
+    t_ = (0:ns) .* dt_
+    ia = round(Int, 0.5Nc) + 1
+    ib = round(Int, 0.75Nc) + 1
+    ta = peak_time(t_, Y[ia, :], 2, round(Int, 0.4 * L / v_wave / dt_))
+    tb = peak_time(t_, Y[ib, :], 2, round(Int, 0.75 * L / v_wave / dt_))
+    return 100 * (1 - (xs[ib] - xs[ia]) / (tb - ta) / v_wave)       # percent slow
+end
+for (Nc, Cc) in [(100, 0.9), (100, 0.5), (100, 1.0), (200, 0.9), (400, 0.9)]
+    println("N = ", Nc, ", C = ", Cc, ": the pulse is slow by ", round(pulse_slowdown(Nc, Cc); digits = 3), " percent")
+end
+```
+
+The slowdown is 0.23 percent at $N = 100$, $C = 0.9$, larger at smaller $C$, zero
+at $C = 1$, and at $C = 0.9$ it falls by about four for each halving of `dx`:
+second order, like the second difference. For a spatial
 view, we let the flick travel for three periods, when it should return exactly to
 its start. We choose $C = 0.5, 0.8, 1.0$ because these give a whole number of
-steps per period (the cell prints it); at $C = 0.9$ the period is 222.2 steps and
-a time offset would pollute the comparison.
+steps per period (the cell prints it); at $C = 0.9$ the period is not a whole
+number of steps (the cell prints it too) and a time offset would pollute the
+comparison.
 
 ```{julia}
 #| label: three-periods
@@ -682,6 +721,7 @@ function after_periods(Cc; periods = 3)
     Y, E = run_string(y_flick, zeros(N + 1); T, μ, L, dt = dt_, nsteps = ns)
     return Y[:, end], ns * dt_
 end
+println("C = 0.9: ", round(T1 / dt; digits = 1), " steps per period")
 for Cc in [0.5, 0.8, 1.0]
     y_end, t_end = after_periods(Cc)
     println("C = ", Cc, ": ", round(T1 / (Cc * dx / v_wave); digits = 1), " steps per period, t_end/T1 = ", round(t_end / T1; digits = 4), ", largest |y - y_start| = ", round(maximum(abs.(y_end .- y_flick)); sigdigits = 3), " m, peak height ", round(1000 * maximum(y_end); digits = 2), " mm")
@@ -725,8 +765,7 @@ it sits at the edge of the stable range with no margin.
 
 Superposition in time is the counterpart of the pulses in space. We take two
 strings, the second under 2 percent more tension (65.28 N). Both are started in
-the pure fundamental shape $h\sin(\pi x/L)$ (a plucked string would add overtones
-that beat at multiples of the beat frequency and fill the dips) and we add their
+the pure fundamental shape $h\sin(\pi x/L)$ and we add their
 motion at the middle. The beat frequency is $f_b - f_a$. We find the quiet
 moments by the *power*, the mean square of the signal over one period, and
 check two things: the time between quiet moments agrees with
@@ -779,9 +818,31 @@ fig
 ```
 
 @fig-beats shows the envelope of the paper formula, and the measured quiet
-moments agree with it. The deep null needs the pure mode: a plucked
-string also has overtones, which beat at multiples of the same frequency, and
-they would fill in the null.
+moments agree with it. Do overtones fill in the null? We repeat the test with
+the pluck at $L/5$ and read the signal at three beads.
+
+```{julia}
+#| label: beats-overtones
+function null_ratio(y0, bead)
+    Ya, Ea = run_string(y0, zeros(N + 1); T, μ, L, dt, nsteps)
+    Yb, Eb = run_string(y0, zeros(N + 1); T = T_b, μ, L, dt, nsteps)
+    s = Ya[bead, :] .+ Yb[bead, :]
+    P = [sum(abs2, s[k:k+w_period-1]) / w_period for k in 1:length(s)-w_period]
+    return minimum(P) / maximum(P)
+end
+for bead in [51, 38, 21]
+    println("bead ", bead, " (x = ", round(x[bead] / L; digits = 2), " L): quietest power / loudest, pure mode ",
+            round(null_ratio(y_mode1, bead); sigdigits = 2), ", pluck at L/5 ", round(null_ratio(y_pluck, bead); sigdigits = 2))
+end
+```
+
+At the middle the overtones do not fill the null at all: the pluck's ratio is
+about twice the pure mode's, still far below 1 percent. The middle of the string
+is a node of every even harmonic, and the beats of the odd harmonics, at odd
+multiples of $f_b - f_a$, have their quiet moments exactly when the fundamental's
+do. At the other beads the even harmonics are present and out of step, and the
+null fills in to 9 percent of the loudest power at bead 38 and 28 percent at bead 21. So the deep null needs either the pure mode or a probe at the
+middle.
 
 ::: {#nte-space-grid .callout-note title="Computational idea: discretizing space"}
 To compute with a continuous object such as a string we keep its value only at a
@@ -856,9 +917,9 @@ b_quarter = [mode_amplitude(pluck(x, 0.25L), x, n) for n in 1:9]
 println(round.(b_quarter ./ b_quarter[1]; sigdigits = 3))
 ```
 
-**Predict 3.** The largest stable step is about `dx2 / v_wave` times 1.00003,
-that is 8.125 microseconds: half that of the $N = 100$ grid (16.25
-microseconds). With twice as many beads and twice as many steps the cost is four
+**Predict 3.** The largest stable step is about `dx2 / v_wave` times 1.00003
+(the cell prints $C_\text{crit}$), that is 8.125 microseconds: half that of the
+$N = 100$ grid (16.25 microseconds, also printed). With twice as many beads and twice as many steps the cost is four
 times as much. The test gives a largest $|y|$ of 0.005 m at 0.99 and 1.5e30 m
 at 1.01.
 
@@ -866,6 +927,7 @@ at 1.01.
 N2 = 200
 x2 = range(0, L, length = N2 + 1)
 dx2 = L / N2
+println("dx2 / v_wave = ", 1e6 * dx2 / v_wave, " microseconds, dx / v_wave = ", 1e6 * dx / v_wave, " microseconds, C_crit = ", 1 / cos(π / (2N2)))
 for fac in [0.99, 1.01]
     Y2, E2 = run_string(pluck(x2, 0.2L), zeros(N2 + 1); T, μ, L, dt = fac * dx2 / v_wave, nsteps = 300)
     println("dt = ", fac, " dx/v_wave: largest |y| = ", maximum(abs.(Y2)), " m")
@@ -912,18 +974,26 @@ probe_right = round(Int, 0.75N) + 1
 reflected_two = minimum(Y_two[probe_left, t_two .<= 0.5 * L / v_wave])
 transmitted_two = maximum(Y_two[probe_right, t_two .<= 0.85 * L / v_wave])
 println("reflected / incoming = ", round(reflected_two / (0.5h); digits = 3), ", transmitted / incoming = ", round(transmitted_two / (0.5h); digits = 3))
+@assert abs(reflected_two / (0.5h) + 1/3) < 0.01
+@assert abs(transmitted_two / (0.5h) - 2/3) < 0.01
 ```
+
+The two asserts accept 0.01 around $-1/3$ and $2/3$; the numbers we see are
+within 0.004.
 
 **Build 6.** The errors are 1.885, 0.329, 0.12, 0.031 and 0.05 mm for 1, 3, 10,
 30 and 99 modes: the error stops falling at about 30 modes and rises a little at
-99. The highest modes are the ones the grid represents worst (their
-frequencies are the most affected by dispersion), which is a plausible reason.
+99. The highest modes are the ones the grid represents worst: their
+frequencies are the most affected by dispersion. The second loop confirms it. It
+swaps the paper's frequencies $n\pi v/L$ for the grid's
+$2\arcsin(C\sin(n\pi/2N))/\mathrm{dt}$, and the error then falls steadily,
+to zero at 99 modes: the grid's string is exactly a sum of its own modes.
 
 ```julia
-function modal_sum(y0, x, t; nmodes)
+function modal_sum(y0, x, t; nmodes, omega = n -> n * π * v_wave / L)
     y = zeros(length(x))
     for n in 1:nmodes
-        y .+= mode_amplitude(y0, x, n) .* sin.(n * π .* x ./ L) .* cos(n * π * v_wave * t / L)
+        y .+= mode_amplitude(y0, x, n) .* sin.(n * π .* x ./ L) .* cos(omega(n) * t)
     end
     return y
 end
@@ -932,6 +1002,11 @@ Y_sim, E_sim = run_string(y_pluck, zeros(N + 1); T, μ, L, dt, nsteps)
 for nmodes in [1, 3, 10, 30, 99]
     y_modes = modal_sum(y_pluck, x, nsteps * dt; nmodes)
     println(nmodes, " modes: largest |simulation - modal sum| = ", round(1000 * maximum(abs.(Y_sim[:, end] .- y_modes)); digits = 3), " mm")
+end
+omega_grid(n) = 2 * asin(C * sin(n * π / (2N))) / dt        # rad/s, the grid's own frequencies
+for nmodes in [30, 60, 99]
+    y_modes = modal_sum(y_pluck, x, nsteps * dt; nmodes, omega = omega_grid)
+    println(nmodes, " modes, grid frequencies: largest |simulation - modal sum| = ", round(1000 * maximum(abs.(Y_sim[:, end] .- y_modes)); digits = 4), " mm")
 end
 ```
 
