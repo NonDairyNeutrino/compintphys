@@ -1,0 +1,976 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/10-electric-fields.ipynb
+---
+
+# Electric Fields, Charges, and Superposition {#sec-electric-fields}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Rub a plastic rod on your sleeve and hold it above some scraps of paper. The
+scraps jump up to meet it, across empty air. Something reaches across the gap.
+We call that something the **electric field**: a vector at every point of space,
+telling a charge sitting there which way and how hard it is pushed.
+
+Our questions are these. Given a few charges, what does the field look like
+everywhere, and how do we draw it? How do we get the field of a charged rod or
+ring, which are not points? And how do we know that a computed field obeys
+Gauss's law?
+
+Our main example is a pair of equal and opposite charges, $+1$ nC and $-1$ nC,
+10 cm apart, a **dipole**. Later we add a charged rod and a ring. Four
+computational ideas carry the chapter. The field is a *sum* over charges. A
+continuous charge is a very large number of small point charges. A field line is
+found by *walking* along the field, which is Euler's method of Chapter 1 with
+distance in place of time. And a flux is a sum over patches of a surface.
+
+## The pen-and-paper model
+
+Knight Chapters 22 to 24 cover this in full. Here is what we need.
+
+**Coulomb's law as a field, and superposition.** A point charge $q$ at the
+origin makes the field $\vec E = k_e q\,\hat r/r^2$, with $k_e = 1/(4\pi\epsilon_0)$.
+The field of several charges is the vector sum of the fields of each:
+
+$$
+\vec E(\vec r) = \sum_i \frac{k_e q_i\,(\vec r - \vec r_i)}{|\vec r - \vec r_i|^3}.
+$$
+
+The code will do exactly this sum, term by term. We assume point charges in
+vacuum and fields that do not change in time.
+
+**The dipole.** Put $+q$ at $x = +a$ and $-q$ at $x = -a$. The dipole moment is
+$p = 2qa$. Far away, for $r \gg a$, the field on the $x$ axis is $2k_ep/r^3$ and
+on the perpendicular bisector it is $-k_ep/r^3$, along $x$ in both cases. (On the
+bisector it points opposite to the direction from $-$ to $+$.)
+
+**A rod.** A rod of length $L$ and charge $Q$ along the $y$ axis, centred on the
+origin, has charge per length $\lambda = Q/L$. At a distance $d$ from its middle,
+along the perpendicular, integrating $k_e\lambda\,d\,ds/(d^2+s^2)^{3/2}$ over
+the rod gives
+
+$$
+E = \frac{k_eQ}{d\sqrt{d^2 + (L/2)^2}},
+$$
+
+which is $2k_e\lambda/d$ for $d \ll L$ and $k_eQ/d^2$ for $d \gg L$.
+
+**A ring.** A ring of radius $R$ and charge $Q$ has, on its axis at distance $z$
+from its centre,
+
+$$
+E = \frac{k_eQ\,z}{(z^2 + R^2)^{3/2}},
+$$
+
+which is zero at the centre, largest at $z = R/\sqrt2$, and $k_eQ/z^2$ far away.
+
+**Gauss's law.** The flux $\Phi = \oint \vec E\cdot\hat n\,dA$ through *any* closed
+surface equals $Q_\text{enclosed}/\epsilon_0$. Charges outside contribute nothing
+to the net flux: what comes in goes out. This follows from the $1/r^2$ law; we
+test it rather than prove it.
+
+**Field lines.** A field line is a curve whose tangent is the field. Lines start
+on positive charges and end on negative ones (or run off to infinity), and they
+never cross, because the field has one direction at each point. We will not claim
+that the spacing of the lines measures the field strength: in a two-dimensional
+picture of a three-dimensional field that is only roughly true.
+
+**One fact to test, not derive.** For two point charges on the $x$ axis, the field
+lines in any plane through the axis are the curves on which
+$\psi = q_1\cos\theta_1 + q_2\cos\theta_2$ is constant, where $\theta_i$ is the
+angle from $+x$ of the vector from charge $i$ to the point. For our dipole this is
+$\psi = q\,[(x-a)/r_1 - (x+a)/r_2]$.
+
+All the code is three-dimensional, because Gauss's law needs a closed surface in
+space, but the pictures show the plane $z = 0$ that contains both charges.
+
+The first cell sets the constants. We use charges of a nanocoulomb, about what a
+rubbed rod carries. Microcoulomb charges at centimetre distances would give fields
+near the breakdown field of air, where sparks fly, and the printed line shows how
+close.
+
+```{julia}
+#| label: constants
+eps0 = 8.8541878128e-12      # C^2/(N m^2), vacuum permittivity
+k_e = 1 / (4π * eps0)        # N m^2/C^2, Coulomb constant
+e_charge = 1.602176634e-19   # C, elementary charge
+m_electron = 9.1093837015e-31 # kg
+m_proton = 1.67262192e-27    # kg
+nC = 1e-9                    # C, one nanocoulomb
+q = 1.0 * nC                 # C, size of each charge in the dipole
+a = 0.05                     # m, each charge sits a from the origin on the x axis
+p = 2 * q * a                # C m, dipole moment
+println("k_e = ", round(k_e; sigdigits = 6), " N m^2/C^2; field of 1 nC at 5 cm: ", round(k_e * q / a^2; digits = 1), " N/C")
+println("1 microcoulomb at 5 cm would give ", round(k_e * 1e-6 / a^2; sigdigits = 2), " N/C; air breaks down near 3e6 N/C")
+println("dipole moment p = ", round(p; sigdigits = 3), " C m; q/eps0 = ", round(q / eps0; digits = 2), " N m^2/C")
+```
+
+## The computational model
+
+### A field from a list of charges
+
+A charge is a tuple `(q, x, y, z)`, and a distribution of charge is a list of
+them. The function below walks along the list and adds up the contribution of each
+charge. A `for` loop can unpack each tuple right in its header, as `enumerate` did
+in earlier chapters: `for (qi, xi, yi, zi) in charges` gives `qi`, `xi`, `yi` and
+`zi` on each pass. The function returns three numbers, which the caller unpacks.
+
+The line `r3 = ...` is $r^3$. Then $k_e q_i\,(dx, dy, dz)/r^3$ is
+$k_e q\,\hat r/r^2$ with $\hat r$ written as $(dx, dy, dz)/r$, so the loop is the
+paper's superposition sum line for line. It fails by dividing by zero exactly on a
+charge.
+
+```{julia}
+#| label: efield
+function efield(x, y, z, charges)
+    Ex = 0.0
+    Ey = 0.0
+    Ez = 0.0
+    for (qi, xi, yi, zi) in charges
+        dx = x - xi
+        dy = y - yi
+        dz = z - zi
+        r3 = (dx^2 + dy^2 + dz^2)^1.5      # r^3, so k_e q (dx, dy, dz) / r3 is k_e q r_hat / r^2
+        Ex += k_e * qi * dx / r3
+        Ey += k_e * qi * dy / r3
+        Ez += k_e * qi * dz / r3
+    end
+    return Ex, Ey, Ez
+end
+
+dip = [(q, a, 0.0, 0.0), (-q, -a, 0.0, 0.0)]
+E0 = efield(0.0, 0.0, 0.0, dip)
+println("field at the origin: ", round.(E0; digits = 2), " N/C; paper 2 k_e q / a^2 = ", round(2k_e * q / a^2; digits = 2), " N/C, pointing from + to -")
+println("above the + charge, 3 cm up: ", round.(efield(a, 0.03, 0.0, dip); digits = 1), " N/C")
+```
+
+Between the charges the field is not zero. It is the sum of two pushes in the same
+direction, so at the midpoint it is twice the field of one charge.
+
+### A grid of arrows
+
+To see the field, we sample it on a grid of 15 by 11 points in the plane $z = 0$
+and draw an arrow at each. The grid is 2.5 cm apart, so the two charges land on
+grid points. Those are skipped by a test that uses `continue`, which means "stop
+this pass of the loop and go to the next". The skip needs `min`, the smaller of
+two numbers. The underscore in `Ex, Ey, _ =` is a name for a value we do not
+want, here the $z$ component. We do not know in advance how many points survive,
+so we grow the lists with `push!`, starting from empty lists written `Float64[]`.
+
+The design choice that matters is the arrow length. The field varies by a factor of
+about 100 over the picture (the cell prints the range), and arrows with length proportional to strength would
+blow up near the charges and vanish elsewhere. So every arrow has the same length,
+2 cm, and its *colour* carries the strength, on a logarithmic scale. The new
+plotting calls are `arrows2d!(ax, px, py, ux, uy; color = ..., align = :center)`,
+which draws an arrow with components `ux, uy` at each point (`align = :center`
+puts the grid point in the middle of the arrow), and `Colorbar(fig[1, 2], plot)`,
+which adds the colour scale beside the axes.
+
+```{julia}
+#| label: grid
+xs_grid = range(-0.175, 0.175; length = 15)   # m
+ys_grid = range(-0.125, 0.125; length = 11)   # m
+px = Float64[]
+py = Float64[]
+ux = Float64[]
+uy = Float64[]
+logE = Float64[]
+for x in xs_grid, y in ys_grid
+    r_near = min(hypot(x - a, y), hypot(x + a, y))    # distance to the nearer charge
+    r_near < 0.01 && continue                          # skip points almost on top of a charge
+    Ex, Ey, _ = efield(x, y, 0.0, dip)
+    E = hypot(Ex, Ey)
+    push!(px, x); push!(py, y)
+    push!(ux, Ex / E); push!(uy, Ey / E)
+    push!(logE, log10(E))
+end
+println(length(px), " arrows; field strength from ", round(10^minimum(logE); sigdigits = 3), " to ", round(10^maximum(logE); sigdigits = 3), " N/C")
+```
+
+```{julia}
+#| label: fig-arrows
+#| fig-cap: "The electric field of a +1 nC charge (red dot, right) and a -1 nC charge (blue dot, left), 10 cm apart, in the plane that contains both. Every arrow has the same length and points along the field; its colour is log10 of the field strength in N/C. No arrow is drawn at the charges."
+#| fig-alt: "Equal-scale grid of 163 short arrows of one length, 15 columns by 11 rows, for x from about minus 0.175 to 0.175 metres and y from minus 0.125 to 0.125 metres, with a colour bar from dark purple at about 2.2 to yellow at about 4.2. A red dot at x = 0.05 and a blue dot at x = minus 0.05 sit on the line y = 0, where two grid points have no arrow. Between the dots the arrows point left, from red towards blue. Beside the red dot they point away from it, and beside the blue dot towards it. On the axis outside the dots the arrows point right on both sides. Higher up, the arrows turn from pointing left in the middle to pointing up on the red side and down on the blue side, and the lower half mirrors the upper. The brightest yellow arrows are next to the two dots and the darkest purple ones are in the corners."
+arrow_len = 0.02   # m, every arrow is drawn this long
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+pl = arrows2d!(ax, px, py, arrow_len .* ux, arrow_len .* uy; color = logE, align = :center)
+Colorbar(fig[1, 2], pl; label = "log10 of E in N/C")
+scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
+fig
+```
+
+@fig-arrows shows the pattern: arrows leave the red charge, enter the blue one,
+and point from red to blue between them. The brightest arrows, the strongest field,
+are beside the charges.
+
+### Field lines by walking
+
+A field line has tangent $\hat E$. Walk along it a small distance $ds$ at a time
+and you trace it: $\vec x \leftarrow \vec x + ds\,\hat E(\vec x)$. This is the Euler
+method of Chapter 1 with the distance $s$ along the line in the place of the time.
+The field direction is the unit vector from `unit_field`.
+
+Euler is only first order. A line curves, a straight step leaves it on the outside
+of the bend, and the error adds up. So we also write the
+**midpoint step**: take the field direction at the half-step. Both steps have the
+same signature, so `trace` takes the one we want as the keyword `step`, a function
+passed as a value as in Chapter 3.
+
+`trace` stops when the line leaves the box or comes within $2\,ds$ of a negative
+charge, where the unit-vector walk would turn erratic and the line is finished.
+That second test is the helper `at_sink`: it loops over the charges and returns
+`true` as soon as it finds a negative one close enough, using the `&&` idiom of
+Chapter 1. The helper's `return` inside the loop leaves the whole function at once.
+
+```{julia}
+#| label: tracer
+function unit_field(x, y, charges)
+    Ex, Ey, _ = efield(x, y, 0.0, charges)
+    E = hypot(Ex, Ey)
+    return Ex / E, Ey / E
+end
+
+function step_euler(x, y, ds, charges)
+    ux, uy = unit_field(x, y, charges)
+    return x + ds * ux, y + ds * uy
+end
+
+function step_midpoint(x, y, ds, charges)
+    ux, uy = unit_field(x, y, charges)
+    vx, vy = unit_field(x + ds / 2 * ux, y + ds / 2 * uy, charges)   # direction at the midpoint
+    return x + ds * vx, y + ds * vy
+end
+
+function at_sink(x, y, r, charges)       # is (x, y) within r of a negative charge?
+    for (qi, xi, yi, zi) in charges
+        qi < 0 && hypot(x - xi, y - yi) < r && return true
+    end
+    return false
+end
+
+function trace(x0, y0, charges; step, ds, box, nmax = 100_000)
+    xs = [x0]
+    ys = [y0]
+    x, y = x0, y0
+    for n in 1:nmax
+        x, y = step(x, y, ds, charges)
+        push!(xs, x)
+        push!(ys, y)
+        (abs(x) > box || abs(y) > box) && break      # left the picture
+        at_sink(x, y, 2ds, charges) && break         # arrived at a negative charge
+    end
+    return xs, ys
+end
+```
+
+We start 16 lines on a small circle of radius 5 mm around the $+$ charge, evenly
+spaced in angle, count where they end, and list the start angles of those that leave
+the box. `count(f, list)` counts the entries for
+which the little function `f` returns `true`; `l -> ...` defines such a function in
+place.
+
+```{julia}
+#| label: lines
+n_lines = 16
+r_start = 0.005      # m, lines start on a small circle around the + charge
+ds_line = 1e-3       # m, step along the line
+lines_xy = []
+for n in 1:n_lines
+    ang = 2π * (n - 1) / n_lines
+    xs, ys = trace(a + r_start * cos(ang), r_start * sin(ang), dip; step = step_midpoint, ds = ds_line, box = 0.2)
+    push!(lines_xy, (xs, ys))
+end
+arrived = count(l -> hypot(l[1][end] + a, l[2][end]) < 0.005, lines_xy)
+println(arrived, " of ", n_lines, " lines end on the negative charge; ", n_lines - arrived, " leave the 0.2 m box")
+println("steps per line: from ", minimum(length(l[1]) for l in lines_xy), " to ", maximum(length(l[1]) for l in lines_xy))
+left_box = [360 * (n - 1) / n_lines for n in 1:n_lines if hypot(lines_xy[n][1][end] + a, lines_xy[n][2][end]) >= 0.005]
+println("start angles (degrees) of the lines that leave: ", left_box)
+```
+
+```{julia}
+#| label: fig-lines
+#| fig-cap: "Sixteen field lines of the dipole, started evenly in angle on a small circle around the positive charge (red). Eleven end on the negative charge (blue). The other five leave the picture; the two we follow farther in the checks come back and end on the negative charge."
+#| fig-alt: "Equal-scale axes from minus 0.2 to 0.2 metres both ways, with a red dot at x = 0.05 and a blue dot at x = minus 0.05 on y = 0. Black curves leave the red dot. One straight line runs along the axis from the red dot to the blue dot. Five nested arcs above the axis and five mirror-image arcs below run from the red dot to the blue dot; their tops are at about y = 0.015, 0.03, 0.05, 0.09 and 0.155 metres, and the outermost pair bulge a little beyond the dots, to x of about minus 0.07 and 0.07. Five more lines leave the red dot towards the right and exit the frame: one straight along the axis to the right edge, two curving up and down to the right edge at y of about plus and minus 0.085, and two curving up and down to leave through the top and bottom edges at x of about 0.13. No two lines cross."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+for (xs, ys) in lines_xy
+    lines!(ax, xs, ys; color = :black, linewidth = 1.5)
+end
+scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
+xlims!(ax, -0.2, 0.2)
+ylims!(ax, -0.2, 0.2)
+fig
+```
+
+@fig-lines shows the lines bunching near the charges and never crossing. They do
+not cross because the field has one direction at each point; the picture shows
+that, and we do not test it.
+
+We wrote our own tracer instead of calling Makie's `streamplot!` for four reasons.
+It is Chapter 1's idea applied in space, not a new black box. We can stop lines on
+charges and count where each one ends. We can start lines where we choose. And we
+can measure its error against an exact invariant, as we do below. `streamplot!`
+draws a fine picture for free and is the right tool when a picture is all you
+want; a problem asks you to compare the two.
+
+### A charged rod and a ring as sums
+
+A continuous charge is a very large number of small point charges. For the rod,
+`rod_charges(n)` returns $n$ equal charges $Q/n$ at the centres of $n$ equal pieces
+along the rod, and we ask for the field at the point $(d, 0, 0)$. For the ring,
+`ring_charges(N)` puts $N$ equal charges at the middle of $N$ equal arcs of a ring
+in the $y$-$z$ plane, whose axis is the $x$ axis. The rod prints three distances
+against the closed form. The ring prints three points on its axis against the
+closed form and against a point charge, and then $N = 1, 2, 3$.
+
+```{julia}
+#| label: rod
+Q_rod = 5.0 * nC       # C, total charge on the rod
+L_rod = 1.0            # m, rod length (the rod lies along the y axis, centred on the origin)
+λ_rod = Q_rod / L_rod  # C/m, charge per unit length
+rod_charges(n) = [(Q_rod / n, 0.0, -L_rod / 2 + (j - 0.5) * L_rod / n, 0.0) for j in 1:n]
+E_rod(d) = k_e * Q_rod / (d * sqrt(d^2 + (L_rod / 2)^2))     # N/C, closed form at distance d from the middle
+println("rod of ", Q_rod / nC, " nC and ", L_rod, " m; E_x at distance d from the middle, 256 point charges:")
+rod_err = zeros(3)
+for (j, d) in enumerate((0.5, 0.1, 0.02))
+    E = efield(d, 0.0, 0.0, rod_charges(256))[1]
+    rod_err[j] = E / E_rod(d) - 1
+    println("  d = ", d, " m: ", round(E; digits = 3), " N/C, closed form ", round(E_rod(d); digits = 3), ", relative error ", round(rod_err[j]; sigdigits = 2))
+end
+```
+
+```{julia}
+#| label: ring
+R_ring = 0.1           # m, ring radius (the ring lies in the y-z plane, axis along x)
+Q_ring = 5.0 * nC      # C
+ring_charges(N) = [(Q_ring / N, 0.0, R_ring * cos(2π * (j - 0.5) / N), R_ring * sin(2π * (j - 0.5) / N)) for j in 1:N]
+E_ring_axis(z) = k_e * Q_ring * z / (z^2 + R_ring^2)^1.5
+println("on the axis, 64 pieces:")
+for z in (0.05, 0.1, 0.5)
+    E = efield(z, 0.0, 0.0, ring_charges(64))
+    println("  z = ", z, " m: E_x = ", round(E[1]; digits = 3), " N/C (formula ", round(E_ring_axis(z); digits = 3), "), transverse ", round(hypot(E[2], E[3]); sigdigits = 2), "; point charge would give ", round(k_e * Q_ring / z^2; digits = 1))
+end
+for N in (1, 2, 3)
+    E = efield(0.1, 0.0, 0.0, ring_charges(N))
+    println("  N = ", N, ": E_x = ", round(E[1]; digits = 3), ", transverse ", round(hypot(E[2], E[3]); sigdigits = 2))
+end
+```
+
+The rod agrees with its closed form to two parts in a million or better. The ring
+agrees too, but notice the last three lines. Even $N = 1$, a single point charge
+off the axis, gives the same $E_x$. On the axis every piece contributes the same
+$E_x$ by symmetry, and for $N \ge 2$ the transverse parts cancel, so the agreement
+does not depend on $N$. It tests the geometry of the code, not the accuracy of the
+sum. We come back to this in the checks.
+
+```{julia}
+#| label: fig-rodring
+#| fig-cap: "Left: field of a 5 nC, 1 m rod at distance d from its middle, as the sum of 512 point charges (dots), the closed form (line), the infinite-line value 2kλ/d (dashed) and the point-charge value kQ/d² (dotted). Right: field of a 5 nC ring of radius 0.1 m on its axis, the sum of 64 charges (dots), the closed form (line) and the point-charge value (dotted)."
+#| fig-alt: "Left panel, logarithmic axes, distance from 0.01 to about 3 metres and field from 10 to 1e6 newtons per coulomb: blue dots lie on a solid blue line all the way. The line follows a straight dashed gray line down from about 9000 at d = 0.01 up to d of about 0.3, then bends below the dashed line and meets a steeper dotted gray line near d = 0.5, which it follows down to 10 at d of about 2. The dotted line is far above the solid one at small d, at about 4e5 for d = 0.01. Right panel, linear axes, z from 0 to 0.6 metres and field from 0 to 2500: blue dots on a blue curve rise from 0 at z = 0 to a peak of about 1700 near z = 0.07 and then fall. A dotted gray curve starts above the top of the plot at small z, stays above the blue curve until about z = 0.4, and joins it by 0.5 to 0.6. Both legends are in the upper right corners and hide no data."
+d_vals = 10 .^ range(-2, 0.5; length = 40)           # m, log-spaced from 0.01 to about 3.2
+z_vals = range(0.0, 0.6; length = 60)                # m
+E_rod_num = [efield(d, 0.0, 0.0, rod_charges(512))[1] for d in d_vals]
+E_ring_num = [efield(z, 0.0, 0.0, ring_charges(64))[1] for z in z_vals]
+fig = Figure(size = (720, 340))
+ax1 = Axis(fig[1, 1]; xlabel = "distance d from the rod (m)", ylabel = "E (N/C)", title = "rod, 1 m long", xscale = log10, yscale = log10)
+scatter!(ax1, d_vals, E_rod_num; label = "sum of 512 charges")
+lines!(ax1, d_vals, E_rod.(d_vals); label = "closed form")
+lines!(ax1, d_vals, 2k_e * λ_rod ./ d_vals; color = :gray, linestyle = :dash, label = "infinite line")
+lines!(ax1, d_vals, k_e * Q_rod ./ d_vals .^ 2; color = :gray, linestyle = :dot, label = "point charge")
+ylims!(ax1, 10, 1e6)
+axislegend(ax1; position = :rt)
+ax2 = Axis(fig[1, 2]; xlabel = "distance z along the axis (m)", ylabel = "E (N/C)", title = "ring, radius 0.1 m")
+scatter!(ax2, z_vals, E_ring_num; label = "sum of 64 charges")
+lines!(ax2, z_vals, E_ring_axis.(z_vals); label = "closed form")
+lines!(ax2, z_vals[2:end], k_e * Q_ring ./ z_vals[2:end] .^ 2; color = :gray, linestyle = :dot, label = "point charge")
+ylims!(ax2, 0, 2500)
+axislegend(ax2; position = :rt)
+fig
+```
+
+In @fig-rodring the rod follows the $1/d$ line close to it and the $1/d^2$ line far
+away, and the ring's field rises from zero, peaks, and falls. (`10 .^ range(-2, 0.5;
+length = 40)` gives 40 values spaced evenly in the *logarithm*, which is what a
+logarithmic axis wants. The ring's point-charge curve leaves out $z = 0$, where it
+is infinite.)
+
+### Flux through a closed surface
+
+To test Gauss's law we cut a closed surface into patches and add $\vec E\cdot\hat n\,dA$.
+For a sphere of radius $R$ we use the polar angle $\theta$ and the azimuth $\varphi$
+in midpoint cells: `n_th` cells in $\theta$, `n_ph` in $\varphi$, patch area
+$R^2\sin\theta\,d\theta\,d\varphi$, and outward normal
+$(\sin\theta\cos\varphi, \sin\theta\sin\varphi, \cos\theta)$. The function returns
+the outward part (patches where $\vec E\cdot\hat n > 0$) and the inward part
+separately, because that is what makes the "charge outside" case convincing.
+
+We try four cases, listed as tuples `(name, charges, Q_in)`. The loop unpacks the
+list with `for (j, (name, ch, Q_in)) in enumerate(cases)`: the position `j`, then
+the three entries. One case is a $+1$ nC and a $-1$ nC charge inside, placed
+asymmetrically (at $+5$ cm and $-2$ cm) on purpose. A symmetric dipole's flux
+cancels by reflection and would prove nothing. Results are printed in units of
+$q/\epsilon_0$.
+
+```{julia}
+#| label: gauss-sphere
+function flux_sphere(charges; R, n_th, n_ph)
+    dth = π / n_th
+    dph = 2π / n_ph
+    out = 0.0
+    inn = 0.0
+    for i in 1:n_th, j in 1:n_ph
+        θ = (i - 0.5) * dth
+        φ = (j - 0.5) * dph
+        nx, ny, nz = sin(θ) * cos(φ), sin(θ) * sin(φ), cos(θ)           # outward unit normal
+        Ex, Ey, Ez = efield(R * nx, R * ny, R * nz, charges)
+        dΦ = (Ex * nx + Ey * ny + Ez * nz) * R^2 * sin(θ) * dth * dph      # E . n dA
+        if dΦ > 0
+            out += dΦ
+        else
+            inn += dΦ
+        end
+    end
+    return out + inn, out, inn
+end
+
+R_s = 0.1   # m, sphere radius
+cases = [
+    ("1 nC at the centre",           [(q, 0.0, 0.0, 0.0)],                          q),
+    ("1 nC off centre, at 6 cm",     [(q, 0.06, 0.0, 0.0)],                         q),
+    ("+1 nC and -1 nC inside",       [(q, 0.05, 0.0, 0.0), (-q, -0.02, 0.0, 0.0)],  0.0),
+    ("1 nC outside, at 15 cm",       [(q, 0.15, 0.0, 0.0)],                         0.0),
+]
+println("flux through a sphere of radius ", R_s, " m, in units of q/eps0 (40 x 80 patches):")
+Φ_sphere = zeros(length(cases))
+for (j, (name, ch, Q_in)) in enumerate(cases)
+    Φ, out, inn = flux_sphere(ch; R = R_s, n_th = 40, n_ph = 80)
+    Φ_sphere[j] = Φ
+    println("  ", rpad(name, 28), " net ", round(Φ * eps0 / q; digits = 5), " (enclosed ", Q_in / q, "), outward part ", round(out * eps0 / q; digits = 4), ", inward part ", round(inn * eps0 / q; digits = 4))
+end
+```
+
+For a charge outside, the outward and inward parts are each far from zero, and
+they cancel. A cube is a different closed surface. Its six faces have normals along
+the coordinate axes, so the flux is the sum of $E_x$ on the two faces perpendicular
+to $x$, and so on. We put $+1$ nC and $+2$ nC inside and $-3$ nC outside, so the
+enclosed charge is 3 nC, and then a single charge outside.
+
+```{julia}
+#| label: gauss-cube
+function flux_cube(charges; h, n)         # cube of half-side h, n x n patches per face
+    dA = (2h / n)^2
+    s = [-h + (i - 0.5) * 2h / n for i in 1:n]        # patch centres along a face
+    total = 0.0
+    for u in s, v in s
+        total += dA * (efield(h, u, v, charges)[1] - efield(-h, u, v, charges)[1] +
+                       efield(u, h, v, charges)[2] - efield(u, -h, v, charges)[2] +
+                       efield(u, v, h, charges)[3] - efield(u, v, -h, charges)[3])
+    end
+    return total
+end
+three = [(q, 0.03, 0.0, 0.0), (2q, -0.04, 0.02, 0.0), (-3q, 0.0, 0.2, 0.0)]   # the last one is outside
+Φ_cube = flux_cube(three; h = 0.1, n = 40)
+Φ_cube_out = flux_cube([(q, 0.15, 0.0, 0.0)]; h = 0.1, n = 40)
+println("cube of side 0.2 m around +1 nC and +2 nC, with -3 nC outside: ", round(Φ_cube * eps0 / q; digits = 4), " q/eps0 (enclosed 3)")
+println("cube with 1 nC outside: ", round(Φ_cube_out * eps0 / q; sigdigits = 2), " q/eps0")
+```
+
+## Checking the result
+
+Each check below says whether it is a real test or true by construction, and what
+tolerance it uses and why.
+
+### The constants and the origin
+
+The value of $k_e$ must be the constant of nature, about $8.99\times10^9$, to three
+digits. That catches a mistyped $\epsilon_0$ or a wrong power of ten. The field at
+the origin against $2k_eq/a^2$ is only a transcription check, since the code and
+the paper use the same formula, but it catches a wrong exponent or sign slip.
+
+```{julia}
+#| label: check-constants
+@assert abs(k_e / 8.99e9 - 1) < 1e-3
+@assert abs(E0[1] + 2k_e * q / a^2) < 1e-9 * 2k_e * q / a^2
+@assert abs(E0[2]) < 1e-9 && abs(E0[3]) < 1e-9
+println("k_e and the field at the origin agree with the numbers on paper")
+```
+
+### The far field of the dipole
+
+This is a real test: the dipole formulas come from paper and are not derived from
+the sum. The formula is the leading term in $a/r$, so the leftover should shrink
+like $(a/r)^2$, a factor of 4 each time $r$ doubles. We assert that the deviation
+at $r = 20a$ is below 1 %, twice the leftover we expect there, and that the
+ratios on doubling are within 0.2 of 4.
+
+```{julia}
+#| label: check-dipole
+println("far field of the dipole (exact two-charge sum / dipole formula - 1):")
+dev_axis = zeros(3)
+dev_perp = zeros(3)
+for (j, r) in enumerate((10a, 20a, 40a))
+    Ea = efield(r, 0.0, 0.0, dip)[1]                    # on the axis
+    Eb = efield(0.0, r, 0.0, dip)[1]                    # on the perpendicular bisector
+    dev_axis[j] = Ea / (2k_e * p / r^3) - 1
+    dev_perp[j] = Eb / (-k_e * p / r^3) - 1
+    println("  r = ", r / a, " a: axis ", round(100 * dev_axis[j]; sigdigits = 3), " %, bisector ", round(100 * dev_perp[j]; sigdigits = 3), " %")
+end
+println("axis deviation ratios for r doubling: ", round.(dev_axis[1:2] ./ dev_axis[2:3]; digits = 2), "; bisector: ", round.(dev_perp[1:2] ./ dev_perp[2:3]; digits = 2))
+@assert abs(dev_axis[2]) < 0.01 && abs(dev_perp[2]) < 0.01
+@assert all(abs.(dev_axis[1:2] ./ dev_axis[2:3] .- 4) .< 0.2)
+@assert all(abs.(dev_perp[1:2] ./ dev_perp[2:3] .- 4) .< 0.2)
+```
+
+### The tracer against an exact invariant
+
+Five of the 16 lines left the 0.2 m box. Did they escape? For a pair with equal
+and opposite charges every line from the $+$ charge ends on the $-$ charge, so
+they should come back. We follow two of the five in a box of 3 m with a step of
+2 mm. They start at 22.5 and 45 degrees, two of the angles printed above. (Of the five, we leave out
+the line along the axis.) We assert that they end within 5 mm of the $-$ charge. The
+stop radius is $2\,ds = 4$ mm, so this only says that the line ended on the charge.
+
+```{julia}
+#| label: check-return
+for ang in (22.5, 45.0)
+    xs, ys = trace(a + r_start * cosd(ang), r_start * sind(ang), dip; step = step_midpoint, ds = 2e-3, box = 3.0)
+    println("start angle ", ang, " degrees, box 3 m: farthest point ", round(maximum(hypot.(xs, ys)); digits = 2), " m, ends ",
+            round(1000 * hypot(xs[end] + a, ys[end]); digits = 1), " mm from the negative charge")
+    @assert hypot(xs[end] + a, ys[end]) < 0.005
+end
+```
+
+Now the real test of the tracer. The function $\psi$ is constant along a true
+field line, so its drift along a traced line is a measure of the tracer's error.
+This is a fact from paper that we also test: if either the tracer or $\psi$ were
+wrong, the drift would not shrink with $ds$ at the expected order. We expect
+first order for Euler (the drift halves when $ds$ halves) and second order for the
+midpoint step (the drift quarters). We measure only at points more than 5 mm from
+either charge: the last few millimetres next to a charge, where the stopping rule
+acts, are noisy.
+The comprehension below, `[... for (x, y) in zip(xs, ys)]`, walks two lists
+together. Assertions: the midpoint drift at $ds = 1$ mm is below $10^{-3}$ (the
+value we see is well below), the Euler ratios are within 0.2 of 2 and the midpoint
+ratios within 0.4 of 4. The first assertion also fails for Euler, whose drift at
+1 mm is much larger.
+
+```{julia}
+#| label: check-psi
+ψ(x, y) = q * ((x - a) / hypot(x - a, y) - (x + a) / hypot(x + a, y))
+x_s, y_s = a + r_start * cosd(60), r_start * sind(60)
+function psi_drift(step, ds)
+    xs, ys = trace(x_s, y_s, dip; step = step, ds = ds, box = 0.2)
+    far = [min(hypot(x - a, y), hypot(x + a, y)) > 0.005 for (x, y) in zip(xs, ys)]   # skip the last few mm next to a charge
+    return maximum(abs.(ψ.(xs[far], ys[far]) .- ψ(x_s, y_s))) / q
+end
+dss = [1e-3, 5e-4, 2.5e-4, 1.25e-4]
+drift_euler = [psi_drift(step_euler, ds) for ds in dss]
+drift_mid = [psi_drift(step_midpoint, ds) for ds in dss]
+for j in eachindex(dss)
+    println("ds = ", dss[j], " m: Euler drift ", round(drift_euler[j]; sigdigits = 3), ", midpoint drift ", round(drift_mid[j]; sigdigits = 3))
+end
+println("ratios when ds is halved, Euler: ", round.(drift_euler[1:3] ./ drift_euler[2:4]; digits = 2), ", midpoint: ", round.(drift_mid[1:3] ./ drift_mid[2:4]; digits = 2))
+@assert drift_mid[1] < 1e-3
+@assert all(abs.(drift_euler[1:3] ./ drift_euler[2:4] .- 2) .< 0.2)
+@assert all(abs.(drift_mid[1:3] ./ drift_mid[2:4] .- 4) .< 0.4)
+```
+
+The drift is in units of $q$, since $\psi$ is. The ratios say first and second
+order, as Chapters 1 and 3 taught.
+
+### The rod
+
+The closed form comes from paper, so this is a real test. We assert that 256
+pieces agree with it to $10^{-5}$, five times the worst error printed above. The
+infinite line is a second real test with a different tolerance: at $d = 2$ cm the
+rod's field is below $2k_e\lambda/d$ by the finite-length correction $2d^2/L^2$,
+which is 0.08 %. That tolerance of 0.2 % is physics, not numerics: the rod is
+simply not infinite.
+
+```{julia}
+#| label: check-rod
+E_line = 2k_e * λ_rod / 0.02
+println("infinite line at 2 cm: ", round(E_line; digits = 1), " N/C; the rod's ", round(E_rod(0.02); digits = 1), " N/C is ",
+        round(100 * (1 - E_rod(0.02) / E_line); digits = 2), " % lower")
+E_num = efield(0.02, 0.0, 0.0, rod_charges(256))[1]
+@assert all(abs.(rod_err) .< 1e-5)
+@assert abs(E_num / E_line - 1) < 0.002
+```
+
+### The sum is a quadrature
+
+Adding $n$ equal point charges at the centres of $n$ pieces is exactly the
+**midpoint rule** for the integral over the rod: the integrand's value at the
+middle of each piece, times the piece's width. So we can compare it with a rule of
+Chapter 4. We redefine `trapezoid` here and apply it to the $x$-field integrand at
+$d = 0.1$ m. Nothing is asserted in this cell; the checks are in the rod cell above.
+
+```{julia}
+#| label: rod-quadrature
+trapezoid(f, h) = h * (sum(f) - (f[1] + f[end]) / 2)
+dE_x(s, d) = k_e * λ_rod * d / (d^2 + s^2)^1.5       # N/C, x field at (d, 0, 0) from the piece of rod at height s, per metre
+function rod_rules(n, d)
+    h = L_rod / n
+    f = dE_x.(-L_rod / 2 .+ (0:n) .* h, d)
+    E_mid = efield(d, 0.0, 0.0, rod_charges(n))[1]
+    return E_mid / E_rod(d) - 1, trapezoid(f, h) / E_rod(d) - 1
+end
+println("relative error of E_x at d = 0.1 m:")
+for n in (16, 32, 64, 128)
+    e_mid, e_trap = rod_rules(n, 0.1)
+    println("  n = ", n, " (h = ", L_rod / n, " m): point charges ", round(e_mid; sigdigits = 2), ", trapezoid ", round(e_trap; sigdigits = 2))
+end
+println("point charges at d = 0.02 m:")
+for n in (16, 32, 64, 128)
+    println("  n = ", n, " (h = ", L_rod / n, " m): ", round(rod_rules(n, 0.02)[1]; sigdigits = 2))
+end
+```
+
+The midpoint and trapezoid errors have opposite signs, and each falls by about 4
+when $n$ doubles from 32 to 128. At $d = 0.02$ m the point-charge sum is poor until
+the pieces (62.5 mm at $n = 16$, down to 7.8 mm at $n = 128$) are smaller than the
+distance $d$. A rule's order is a promise for pieces small compared with the scale on
+which the integrand varies, and that scale here is the distance from the rod.
+
+### The ring
+
+Part of the ring check is true by construction, and we say which. The on-axis
+$E_x$ equals the closed form, and the transverse part vanishes, by symmetry for
+any $N \ge 2$ (as the $N = 1, 2, 3$ lines showed). These tests of $10^{-9}$
+relative check the code's geometry and not the accuracy of the sum. Two tests are
+real. First, the largest on-axis field over $z$ from 0 to 0.4 m, scanned in steps
+of 0.1 mm, sits at $R/\sqrt2$ to within $10^{-3}$ m. Second, far from the ring in
+its own plane the field tends to $k_eQ/r^2$, with a deviation that falls like
+$1/r^2$. We use $r = 8R$ and $16R$ in the plane of the ring, where the deviation
+is largest. The sign of the deviation depends on the angle from the axis, and
+the cell prints it at $8R$ for four angles: near one of them it is almost zero and
+a test there would hardly be a test.
+
+```{julia}
+#| label: check-ring
+E64 = efield(0.1, 0.0, 0.0, ring_charges(64))
+@assert abs(E64[1] - E_ring_axis(0.1)) < 1e-9 * E_ring_axis(0.1)
+@assert hypot(E64[2], E64[3]) < 1e-9 * E_ring_axis(0.1)
+z_scan = range(0.0, 0.4; length = 4001)
+Ex_scan = [efield(z, 0.0, 0.0, ring_charges(64))[1] for z in z_scan]
+println("strongest axis field at z = ", round(z_scan[argmax(Ex_scan)]; digits = 4), " m; R/sqrt(2) = ", round(R_ring / sqrt(2); digits = 4), " m")
+@assert abs(z_scan[argmax(Ex_scan)] - R_ring / sqrt(2)) < 1e-3
+# far field, in the plane of the ring
+dev_ring = zeros(2)
+for (j, r_far) in enumerate((8 * R_ring, 16 * R_ring))
+    E_far = efield(0.0, r_far, 0.0, ring_charges(64))
+    E_mag = hypot(E_far[1], E_far[2], E_far[3])
+    dev_ring[j] = E_mag / (k_e * Q_ring / r_far^2) - 1
+    println("in the ring's plane at ", r_far / R_ring, " R: |E| = ", round(E_mag; digits = 3), " N/C, ", round(100 * dev_ring[j]; sigdigits = 3), " % above the point-charge value")
+end
+println("ratio of the two deviations: ", round(dev_ring[1] / dev_ring[2]; digits = 2))
+for ang in (0.0, 30.0, 60.0, 90.0)     # angle from the axis, at r = 8R
+    Ea = efield(8 * R_ring * cosd(ang), 8 * R_ring * sind(ang), 0.0, ring_charges(64))
+    println("  ", ang, " degrees from the axis: ", round(100 * (hypot(Ea[1], Ea[2], Ea[3]) / (k_e * Q_ring / (8 * R_ring)^2) - 1); sigdigits = 3), " % away from the point-charge value")
+end
+@assert abs(dev_ring[2]) < 0.005 && abs(dev_ring[1] / dev_ring[2] - 4) < 0.4
+```
+
+### Gauss's law
+
+The answers $Q_\text{enclosed}/\epsilon_0$ come from Gauss's law, not from our sum.
+The surface sums only call `efield`, so they test that `efield` has the
+inverse-square form *and* that the patch sum is right. They do not test $k_e$ on
+its own, because $k_e$ is defined from $\epsilon_0$ and the factor $4\pi$ is shared.
+The charge-outside case is the instructive one: the outward part and the inward
+part cancel to a small residue. A sphere and a cube are different surfaces, and
+agreement with the same $Q_\text{enclosed}$ is what "any closed surface" means. We
+assert $10^{-3}$ in units of $q/\epsilon_0$, a few times the worst error printed
+above. The cell also prints how the centre-case error falls as the grid is refined;
+it falls by about 4 each time $n$ doubles.
+
+```{julia}
+#| label: check-gauss
+for (j, (name, ch, Q_in)) in enumerate(cases)
+    @assert abs(Φ_sphere[j] * eps0 / q - Q_in / q) < 1e-3
+end
+@assert abs(Φ_cube * eps0 / q - 3) < 1e-3
+@assert abs(Φ_cube_out * eps0 / q) < 1e-3
+println("all six fluxes agree with Q_enclosed / eps0 to 1e-3 (in units of q/eps0)")
+err_grid = [flux_sphere(cases[1][2]; R = R_s, n_th = n, n_ph = 2n)[1] * eps0 / q - 1 for n in (20, 40, 80)]
+println("centre-case error for n_th = 20, 40, 80: ", round.(err_grid; sigdigits = 2))
+```
+
+## Exploration
+
+### Does a charge follow a field line?
+
+A proton is released from rest where the field points toward the $-$ charge, at
+$(0, 3\text{ cm})$, on the perpendicular bisector. There the field is exactly along
+$-x$. Most other release points send it out of the picture: the cell below tries four. We step the proton with the Euler-Cromer order
+of Chapter 3, velocity first and then position, with the state $[x, y, v_x, v_y]$
+and acceleration $qE/m$. The run stops within 1 cm of the $-$ charge or at the box.
+
+The check is an energy balance, a real test. The kinetic energy at the end should
+equal the electric potential energy the proton lost, $e\,(V_\text{start} - V_\text{end})$,
+where $V = k_e\sum q_i/r_i$ is the potential. Chapter 11 explains the potential; here
+we only use it as a second formula, different from the force, for the same physics.
+So agreement tests the force, the sign and the integration. The method is first
+order in `dt`, so the gap shrinks as `dt` does, and we assert it below $10^{-3}$ at
+$dt = 5\times10^{-11}$ s, more than twice what we see.
+
+```{julia}
+#| label: proton
+function simulate_charge(x0, y0, charges; q_test, m, dt, stop_r, box = 0.3, nmax = 1_000_000)
+    u = [x0, y0, 0.0, 0.0]                        # x, y, vx, vy: released from rest
+    xs = [x0]
+    ys = [y0]
+    for n in 1:nmax
+        Ex, Ey, _ = efield(u[1], u[2], 0.0, charges)
+        u[3] += q_test * Ex / m * dt              # velocity first
+        u[4] += q_test * Ey / m * dt
+        u[1] += u[3] * dt                         # then position, with the new velocity
+        u[2] += u[4] * dt
+        push!(xs, u[1])
+        push!(ys, u[2])
+        (at_sink(u[1], u[2], stop_r, charges) || abs(u[1]) > box || abs(u[2]) > box) && break
+    end
+    return xs, ys, u
+end
+function potential(x, y, charges)              # V in volts, in the plane z = 0
+    V = 0.0
+    for (qi, xi, yi, zi) in charges
+        V += k_e * qi / hypot(x - xi, y - yi)
+    end
+    return V
+end
+
+x_r, y_r = 0.0, 0.03     # m, release point, on the perpendicular bisector
+for dt in (1e-10, 5e-11, 2.5e-11)
+    xs, ys, u = simulate_charge(x_r, y_r, dip; q_test = e_charge, m = m_proton, dt = dt, stop_r = 0.01)
+    K = 0.5 * m_proton * (u[3]^2 + u[4]^2)
+    dU = e_charge * (potential(x_r, y_r, dip) - potential(xs[end], ys[end], dip))
+    println("dt = ", dt, " s: ", length(xs) - 1, " steps, kinetic energy ", round(K; sigdigits = 4), " J, potential energy lost ", round(dU; sigdigits = 4), " J, relative gap ", round((K - dU) / dU; sigdigits = 2))
+end
+xs_p, ys_p, u_p = simulate_charge(x_r, y_r, dip; q_test = e_charge, m = m_proton, dt = 5e-11, stop_r = 0.01)
+K_p = 0.5 * m_proton * (u_p[3]^2 + u_p[4]^2)
+dU_p = e_charge * (potential(x_r, y_r, dip) - potential(xs_p[end], ys_p[end], dip))
+speed_p = hypot(u_p[3], u_p[4])
+println("release field ", round.(efield(x_r, y_r, 0.0, dip)[1:2]; digits = 1), " N/C; speed at the end ", round(speed_p; sigdigits = 3), " m/s (", round(speed_p / 2.998e8; sigdigits = 2), " c), time ", round((length(xs_p) - 1) * 5e-11 * 1e6; digits = 3), " microseconds")
+@assert abs(K_p - dU_p) < 1e-3 * dU_p
+fl_x, fl_y = trace(x_r, y_r, dip; step = step_midpoint, ds = 1e-3, box = 0.3)
+gap = maximum(minimum(hypot.(fl_x .- x, fl_y .- y)) for (x, y) in zip(xs_p, ys_p))
+println("largest distance of the proton's path from the field line through its release point: ", round(1000 * gap; digits = 1), " mm")
+for (x0, y0) in ((0.065, 0.01), (0.06, 0.03), (0.05, 0.03), (0.07, 0.02))     # other release points
+    xs, ys, _ = simulate_charge(x0, y0, dip; q_test = e_charge, m = m_proton, dt = 1e-10, stop_r = 0.01)
+    println("released at ", (x0, y0), " m: the run ends at (", round(xs[end]; digits = 2), ", ", round(ys[end]; digits = 2), ") m")
+end
+```
+
+The proton ends at a speed of about 0.0013 of the speed of light, so treating it
+without relativity is fine. The last line measures how far the path strays from the
+field line through the release point: for each point of the proton's path, the
+distance to the nearest point of the line, then the largest of those.
+
+```{julia}
+#| label: fig-proton
+#| fig-cap: "A proton released from rest at the black dot, in the field of the dipole, and the field line through the same point (dashed). The proton's path bends away from the field line."
+#| fig-alt: "Equal-scale plot, x from minus 0.1 to 0.1 metres and y from minus 0.02 to 0.05. A red dot at x = 0.05 and a blue dot at x = minus 0.05 lie on y = 0, and a small black dot sits at x = 0, y = 0.03. A dashed gray line runs from the black dot left and down in a smooth curve to the blue dot. A solid orange line starts at the same black dot and runs left above the dashed line, curving down more gently, and ends at about x = minus 0.056, y = 0.008, up and to the left of the blue dot and short of it. The largest gap between the two curves is about 11 millimetres. The legend is in the upper right and covers nothing."
+fig = Figure(size = (640, 320))
+ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+lines!(ax, fl_x, fl_y; color = :gray, linestyle = :dash, label = "field line")
+lines!(ax, xs_p, ys_p; color = :darkorange, label = "proton released from rest")
+scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
+scatter!(ax, [x_r], [y_r]; color = :black, markersize = 8)
+xlims!(ax, -0.1, 0.1)
+ylims!(ax, -0.02, 0.05)
+axislegend(ax; position = :rt)
+fig
+```
+
+@fig-proton shows that the proton does not follow the field line. It starts
+along it, since the field there points along the line, but its inertia carries it
+on in a straighter path while the line bends. A field line is where a *massless*
+charge would go, one with no inertia, which is why we call the lines a picture of
+the field and not of trajectories. The path ends because the run stops 1 cm from
+the $-$ charge; the endpoint is not a landing.
+
+::: {#nte-fields .callout-note title="Computational idea: fields on grids and numerical field lines"}
+A field is a function of position, so we can sample it on a grid of points and
+draw it, or follow it. Superposition makes the sampling easy: sum the contribution
+of every charge, and treat a continuous charge as many small ones (that sum is a
+quadrature). A field line is found by Euler's method with the distance along the
+line in place of the time, so its error is first order, and the midpoint step makes
+it second order. Draw a field with arrows of equal length and a colour for the
+strength, because the field changes by orders of magnitude. Test the answers
+against an invariant, a closed form or Gauss's law, and remember that an agreement
+by symmetry says nothing about the sum.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **Four charges on a square.** Four equal charges $+q$ ($q$ = 1 nC) sit at the
+   corners of a square of half-side 5 cm. Predict the field at the centre when all
+   four are positive; when one is changed to $-q$; when two neighbours are changed
+   to $-q$. Then compute them.
+2. **A charge in a cube.** A 3 nC charge sits at the centre of a cube of side
+   0.2 m. Predict the flux in units of $q/\epsilon_0$ and in N m²/C. What changes
+   if the cube is halved, or the charge is moved to 1 cm from a face? Then run it.
+3. **An electron.** Release an electron at the proton's release point. Predict the
+   ratio of its acceleration to the proton's, and the direction it starts to move.
+
+### Modify the code
+
+4. **Same-sign pair.** Give the dipole's second charge the same sign. Predict the
+   field at the origin. Trace lines that start on the $+$ charge on the right at
+   180, 170 and 120 degrees. What happens to the first one, and why?
+5. **A rod that is not uniform.** Make the rod's charge density rise linearly from
+   zero at the bottom to $2\lambda$ at the top, with the same total charge. Predict
+   whether $E_x$ and $E_y$ at $(0.1, 0, 0)$ change; then compute.
+
+### Build from scratch
+
+6. **Field lines of any list of charges.** Write `field_lines(charges)` that
+   starts lines around every positive charge, with more lines from the bigger
+   charge, and returns the list of traced lines. Use it on a $+2q$, $-q$ pair and
+   count how many lines from the $+2q$ charge end on the $-q$ charge. Then draw
+   the same field with `streamplot!` and compare.
+
+### Reflection
+
+7. What did the numerical field lines, flux tables and error tables tell you that
+   the formulas alone did not? Why was the ring field on the axis a poor test of
+   the sum, and why did the proton not follow a field line?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Predict 1.** All four positive: zero by symmetry, each pair of opposite corners
+cancelling. Changing one to $-q$ is the same as adding $-2q$ at that corner, whose
+field at the centre has magnitude $2k_eq/(2a_s^2) = k_eq/a_s^2$ = 3595.0 N/C and
+points toward the changed corner. Changing two neighbours adds two such fields at 90
+degrees: $\sqrt2\,k_eq/a_s^2$ = 5084.1 N/C, toward the midpoint of the changed pair.
+The alternating pattern $+-+-$ is zero too. The code prints $(0, 0, 0)$, then
+$(2542.1, 2542.1, 0)$ (the corner flipped is $(1, 1)$, and
+$2542.1\sqrt2 = 3595.0$), then $(5084.1, 0, 0)$, then $(0, 0, 0)$ N/C.
+
+```julia
+a_s = 0.05      # m, half the side of the square
+corners = ((1, 1), (-1, 1), (-1, -1), (1, -1))
+function square_field(signs)
+    ch = [(s * q, cx * a_s, cy * a_s, 0.0) for (s, (cx, cy)) in zip(signs, corners)]
+    return efield(0.0, 0.0, 0.0, ch)
+end
+println("all +:           ", round.(square_field((1, 1, 1, 1)); digits = 1), " N/C")
+println("one flipped:     ", round.(square_field((-1, 1, 1, 1)); digits = 1), " N/C; k_e q/a^2 = ", round(k_e * q / a_s^2; digits = 1))
+println("two flipped:     ", round.(square_field((-1, 1, 1, -1)); digits = 1), " N/C; sqrt(2) k_e q/a^2 = ", round(sqrt(2) * k_e * q / a_s^2; digits = 1))
+println("alternating:     ", round.(square_field((1, -1, 1, -1)); digits = 1), " N/C")
+```
+
+**Predict 2.** $\Phi = 3q/\epsilon_0$ = 338.8 N m²/C, independent of the cube's size
+and of where inside the charge sits. The run gives 3.00046 $q/\epsilon_0$ at the
+centre, the same for the halved cube (everything scales), and 3.00019 with the charge
+at $x = 0.09$ m, so all agree to better than $5\times10^{-4}$ at $n = 40$. Refining to
+$n = 160$ for the charge near a face gives 3.00001.
+
+```julia
+for (label, x_q, n) in (("centre", 0.0, 40), ("side halved", 0.0, 40), ("at x = 0.09", 0.09, 40), ("at x = 0.09, n = 160", 0.09, 160))
+    h = label == "side halved" ? 0.05 : 0.1
+    println(label, ": ", round(flux_cube([(3q, x_q, 0.0, 0.0)]; h = h, n = n) * eps0 / q; digits = 5), " q/eps0; 3 q/eps0 = ", round(3q / eps0; digits = 1), " N m^2/C")
+end
+```
+
+**Predict 3.** The charge has the same size, so the acceleration ratio is
+$m_p/m_e$ = 1836.2. The field at the release point is along $-x$ and the electron is
+pushed opposite to it, so it starts off in the $+x$ direction, with an acceleration of
+$7.973\times10^{14}$ m/s².
+
+```julia
+println("m_p / m_e = ", round(m_proton / m_electron; digits = 1), "; electron acceleration ", round.(efield(x_r, y_r, 0.0, dip)[1:2] .* (-e_charge) ./ m_electron; sigdigits = 4), " m/s^2")
+```
+
+**Modify 4.** At the origin the two fields cancel exactly: the code prints $(0, 0, 0)$.
+A line that starts heading for the origin (180 degrees) runs into that zero, where
+the field has no direction. It takes all 100000 steps of 1 mm and still ends within
+1 mm of the origin (at $(-0.001, 0)$), so it has been bouncing back and forth there. The
+other two take 230 and 202 steps and leave through the top of the box. A fix is a
+stopping rule for a field near zero, or starting lines slightly off the axis. It is
+also why lines start on a charge and end on a charge or at infinity, never at a null
+point.
+
+```julia
+same = [(q, a, 0.0, 0.0), (q, -a, 0.0, 0.0)]
+println("field at the origin: ", efield(0.0, 0.0, 0.0, same))
+for ang in (180.0, 170.0, 120.0)
+    xs, ys = trace(a + r_start * cosd(ang), r_start * sind(ang), same; step = step_midpoint, ds = 1e-3, box = 0.2)
+    println("start angle ", ang, ": ", length(xs) - 1, " steps, ends at (", round(xs[end]; digits = 4), ", ", round(ys[end]; digits = 4), ")")
+end
+```
+
+**Modify 5.** $E_x$ does not change: the integrand is even in $s$ and the change in
+density is odd, so what the top half gains in its $x$ contribution the bottom half
+loses. $E_y$ is no longer zero: the top end carries more charge and pushes the test
+charge down. The run gives $E_x = 881.302$ N/C for both rods and $E_y = -239.403$ N/C
+for the linear one.
+
+```julia
+n_rod = 256
+λ_lin(s) = 2 * Q_rod / L_rod^2 * (s + L_rod / 2)            # C/m, rises linearly from 0 to 2 lambda
+s_mid = [-L_rod / 2 + (j - 0.5) * L_rod / n_rod for j in 1:n_rod]
+lin = [(λ_lin(s) * L_rod / n_rod, 0.0, s, 0.0) for s in s_mid]
+println("total charge ", round(sum(c[1] for c in lin) / nC; digits = 6), " nC")
+println("linear:  ", round.(efield(0.1, 0.0, 0.0, lin); digits = 3))
+println("uniform: ", round.(efield(0.1, 0.0, 0.0, rod_charges(n_rod)); digits = 3))
+```
+
+**Build 6.** The code finds that 7 of the 16 lines from the $+2q$ charge end on the
+$-q$ charge, close to the half we expect (the $-q$ charge can absorb only half the
+lines). It is not exactly half because lines started evenly in angle in the plane are
+not equal-flux lines of a three-dimensional field; we did not test why it is 7 and
+not 8, so we claim only "about half". `streamplot!` runs with the field written as a
+function that takes a `Point2f` and returns one. In the picture it draws many curves
+with arrowheads along the field, but they do not start on the charges, so unlike our
+lines they cannot be counted by where they end.
+
+```julia
+function field_lines(charges; per_unit = 8, r_start = 0.005, ds = 1e-3, box = 0.3)
+    all_lines = []
+    q_min = minimum(abs(c[1]) for c in charges)
+    for (qi, xi, yi, zi) in charges
+        qi > 0 || continue
+        n = round(Int, per_unit * qi / q_min)               # more lines from a bigger charge
+        for m in 1:n
+            ang = 2π * (m - 1) / n
+            push!(all_lines, trace(xi + r_start * cos(ang), yi + r_start * sin(ang), charges; step = step_midpoint, ds = ds, box = box))
+        end
+    end
+    return all_lines
+end
+two_one = [(2q, 0.05, 0.0, 0.0), (-q, -0.05, 0.0, 0.0)]
+ls = field_lines(two_one)
+ends_on_minus = count(l -> hypot(l[1][end] + 0.05, l[2][end]) < 0.005, ls)
+println(length(ls), " lines from the +2q charge, ", ends_on_minus, " end on the -q charge")
+
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; aspect = DataAspect())
+f2d(pt) = Point2f(efield(pt[1], pt[2], 0.0, two_one)[1:2]...)     # a Point2f in, a vector out
+streamplot!(ax, f2d, -0.2..0.2, -0.15..0.15)
+fig
+```
+
+**Reflection.** The ring check on the axis is exact for any $N$ by symmetry, so it
+tested the code's geometry and not the sum; only the rod at $d = 0.02$ m
+showed that the pieces must be closer than the distance to the rod. The proton has
+inertia, so its path leaves the field line it started on; only massless or heavily
+damped charges would follow it. The flux tables showed what Gauss's law means: for a
+charge outside, the inward and outward parts are each about 0.127 $q/\epsilon_0$ and
+cancel.
+:::
