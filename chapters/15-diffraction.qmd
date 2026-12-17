@@ -96,7 +96,7 @@ println("first single-slit minimum λL/a = ", round(1e3 * λ * L / a; digits = 3
 println("Fresnel number a²/(λL) = ", round(a^2 / (λ * L); digits = 4))
 ```
 
-The Fresnel number is 0.0105, small enough to trust the far-field formulas at 1.5 m.
+The Fresnel number is 0.0105, small enough to trust the far-field formulas at 1.5 m for these slits (the gratings below are wider, and we will see that they are not).
 
 ### Adding up the waves
 
@@ -207,7 +207,7 @@ The slope on a log-log plot is the number we want, and `xscale = log2` puts powe
 #| label: timing
 best_time(f, x; reps) = minimum([@elapsed(f(x)) for _ in 1:reps])
 Ns = [2^7, 2^9, 2^11, 2^13]
-t_dft = [best_time(dft, rand(N); reps = 1) for N in Ns]
+t_dft = [best_time(dft, rand(N); reps = N <= 512 ? 3 : 1) for N in Ns]
 t_fft = [best_time(fft, rand(N); reps = 20) for N in Ns]
 for i in eachindex(Ns)
     println("N = ", lpad(Ns[i], 5), "   dft ", lpad(round(1e3 * t_dft[i]; digits = 3), 9), " ms   fft ", lpad(round(1e3 * t_fft[i]; digits = 4), 8), " ms   ratio ", round(t_dft[i] / t_fft[i]; digits = 0))
@@ -220,8 +220,8 @@ println("log-log slope: dft ", round(loglog_slope(t_dft, Ns); digits = 2), ", ff
 
 ```{julia}
 #| label: fig-timing
-#| fig-cap: "Time to compute an N-point transform by the direct sum and by the FFT (best of 20 runs for the FFT, one run for the direct sum)."
-#| fig-alt: "Log-log axes, number of samples from 2^7 to 2^13 on the horizontal axis and time in seconds on the vertical axis. The direct-sum line (blue) is almost straight and steep, rising from under a millisecond at N = 128 to a few seconds at N = 8192. The FFT line (orange) lies far below, from about 2e-5 seconds at N = 128 to about 2e-4 seconds at N = 8192; it is nearly flat at the left and bends upward at the right. The legend sits at the upper left, clear of both lines."
+#| fig-cap: "Time to compute an N-point transform by the direct sum and by the FFT (best of 20 runs for the FFT; best of 3 for the direct sum at N up to 512, one run above)."
+#| fig-alt: "Log-log axes, number of samples from 2^7 to 2^13 on the horizontal axis and time in seconds on the vertical axis. The direct-sum line (blue) is almost straight and steep, rising from about 0.4 milliseconds at N = 128 to between 1 and 2 seconds at N = 8192 (timings vary from run to run). The FFT line (orange) lies far below, from about 1e-5 seconds at N = 128 to somewhere between 8e-5 and 2e-4 seconds at N = 8192; it is nearly flat at the left and bends upward at the right. The legend sits at the upper left, clear of both lines."
 fig = Figure(size = (640, 420))
 ax = Axis(fig[1, 1]; xlabel = "number of samples N", ylabel = "time (s)", xscale = log2, yscale = log10)
 scatterlines!(ax, Ns, t_dft; label = "direct sum")
@@ -232,7 +232,7 @@ fig
 
 The direct sum has a slope near 2 (@fig-timing): doubling $N$ quadruples the time. The FFT's slope is far below 2, but its line is not
 straight and its slope is *not* the theoretical $\approx 1$: at these sizes its time is mostly fixed overhead, so we
-make no claim about $N\log N$ from this plot. The ratio of the times, over ten thousand at $N = 8192$ in the run shown (it varies from run to run), is also not purely the algorithm: FFTW is a heavily tuned library
+make no claim about $N\log N$ from this plot. The ratio of the times, about ten thousand at $N = 8192$ (9000 to 19000 in the runs we made), is also not purely the algorithm: FFTW is a heavily tuned library
 and our `dft` is a naive loop, so the slope is the clean message and the ratio is only a rough size. The assertions are loose (slope between 1.8 and 2.2, ratio above 100) so a busy machine cannot trip them. In two dimensions the gap is much larger, as we shall see.
 
 ### The far-field calculator
@@ -303,6 +303,8 @@ discrete form it holds for *any* array, so it is a check on our bookkeeping of `
 ```{julia}
 #| label: one-slit
 I_exact = sinc_pi.(a .* y1 ./ (λ * L)) .^ 2
+println(count(inwin), " screen points in the 30 mm window")
+@assert count(inwin) > 1000 "the sinc comparison needs many points in its window, or it tests nothing"
 println("largest difference from sinc² for |y| < 30 mm: ", maximum(abs.(I1[inwin] .- I_exact[inwin])))
 @assert maximum(abs.(I1[inwin] .- I_exact[inwin])) < 1e-3
 
@@ -319,6 +321,12 @@ zs = filter(>(0), zero_crossings(y1, E1))[1:4]
 println("dark fringes (mm): ", round.(1e3 .* zs; digits = 3), "   m λL/a: ", round.(1e3 .* (1:4) .* λ * L / a; digits = 3))
 @assert all(abs.(zs ./ ((1:4) .* λ * L / a) .- 1) .< 0.002)
 println("largest |imaginary part| / largest |E|: ", maximum(abs.(imag.(E1))) / maximum(abs.(E1)))
+
+c_off = 1e-3                                         # m, an off-centre slit has a known phase: E_c = E_0 cis(-2π c y/(λL))
+_, E_off = fraunhofer(slit(x, c_off, a, dx), dx; λ, L)
+phase_err = maximum(abs.(E_off .- E1 .* cis.(-2π * c_off .* y1 ./ (λ * L)))) / maximum(abs.(E1))
+println("off-centre slit: largest |E_c - E_0 cis(-2π c y/(λL))| / largest |E| = ", phase_err)
+@assert phase_err < 1e-3                             # fixes the sign of the exponent and the direction of the shift
 
 P_aperture = sum(abs2.(A_slit)) * dx
 P_screen = sum(abs2.(E1)) / (length(E1) * dx)
@@ -409,8 +417,13 @@ the Fraunhofer formula is an approximation with a range, and the check is able t
 
 `grating` makes `Nslit` slits a distance `d` apart. We measure the full width at half maximum (FWHM) of the central peak
 by interpolating the two half-maximum crossings (`fwhm_central`; `while` loops walk outwards from the peak). The window must hold the grating:
-40 slits at 0.5 mm are 20 mm wide, so we use $2^{16}$ samples here. The width times the number of slits should be a constant, and 0.886 is the
-standard large-$N$ value for the width of the peak of the $\sin^2(N\phi)/\sin^2\phi$ pattern.
+40 slits at 0.5 mm are 20 mm wide, so we use $2^{16}$ samples here. The width times the number of slits should be a constant. Near the peak the
+pattern is $\sin^2(N\phi)/(N\phi)^2$ with $\phi = \pi d y/(\lambda L)$; its half-maximum is at $N\phi = 1.3916$, so the full width at half maximum is
+$2\times 1.3916/\pi \cdot \lambda L/(Nd) = 0.886\,\lambda L/(Nd)$, a large-$N$ result.
+
+**A warning about the geometry.** The wall at 1.5 m is *not* in the far field for these gratings: the Fresnel number, with the half-width of the
+grating in place of $a$, is printed in the table (1.2 for 5 slits, 101 for 40). So the numbers below are what the Fraunhofer formula gives, a test of the code against that
+formula, and not a prediction for a 40-slit grating 1.5 m from a wall. After the table a direct sum with exact distances shows by how much the real width differs.
 
 ```{julia}
 #| label: grating
@@ -425,7 +438,7 @@ function fwhm_central(y, I)
 end
 Ng = 2^16
 xg = (-Ng÷2:Ng÷2-1) .* dx
-println("slits   FWHM (µm)   FWHM × slits (µm)   dim peaks between orders 0 and 1")
+println("slits   Fresnel number   FWHM (µm)   FWHM × slits (µm)   dim peaks between orders 0 and 1")
 fw = Float64[]
 ndim = Int[]
 Nlist = (5, 10, 20, 40)
@@ -435,11 +448,14 @@ for Nslit in Nlist
     between = (yg .> 0.02 * λ * L / d) .& (yg .< 0.98 * λ * L / d)
     push!(fw, fwhm_central(yg, Ig))
     push!(ndim, length(local_maxima(yg[between], Ig[between]; floor = 0.0)))
-    println(lpad(Nslit, 5), lpad(round(1e6 * fw[end]; digits = 1), 13), lpad(round(1e6 * fw[end] * Nslit; digits = 0), 16), lpad(ndim[end], 24))
+    println(lpad(Nslit, 5), lpad(round(((Nslit - 1) * d / 2 + a / 2)^2 / (λ * L); sigdigits = 3), 17), lpad(round(1e6 * fw[end]; digits = 1), 13), lpad(round(1e6 * fw[end] * Nslit; digits = 0), 16), lpad(ndim[end], 24))
 end
 println("0.886 λL/d = ", round(1e6 * 0.886 * λ * L / d; digits = 0), " µm")
 @assert all(abs.(fw .* collect(Nlist) ./ (0.886 * λ * L / d) .- 1) .< 0.02)
 @assert ndim == collect(Nlist) .- 2
+yz = range(-100e-6, 100e-6, length = 201)            # a fine window around the central peak
+Ez = screen_field(vcat((slit_points(c) for c in d .* ((1:40) .- 20.5))...), yz; λ, L)
+println("40 slits, direct sum with exact distances: FWHM ", round(1e6 * fwhm_central(yz, abs2.(Ez) ./ maximum(abs2.(Ez))); digits = 1), " µm, against ", round(1e6 * fw[end]; digits = 1), " µm from the FFT")
 ```
 
 ```{julia}
@@ -459,7 +475,8 @@ fig
 ```
 
 The width times the slit count stays near 1683 $\mu$m, the large-$N$ value (the 5-slit grating is 1.7% high, the others better: 0.886 is a large-$N$ limit),
-and exactly $N-2$ dim peaks sit between the principal ones. @fig-grating shows the principal maxima staying where they are and keeping
+and exactly $N-2$ dim peaks sit between the principal ones. The direct sum for 40 slits gives 48.9 $\mu$m against the FFT's 42.1 $\mu$m (the last printed line), as the Fresnel numbers warned.
+The qualitative message does not depend on this: more slits, narrower peaks, in the same places. @fig-grating shows the principal maxima staying where they are and keeping
 their relative heights (set by the single-slit envelope) while they narrow. This is why a grating separates colours so well.
 
 ### Sampling: padding and aliasing
@@ -469,7 +486,7 @@ points, $\Delta y = \lambda L/(N\,\mathrm{d}x)$ with $N\,\mathrm{d}x$ the window
 old screen points do not change. **The sample spacing `dx`** sets how *far out* the screen can be described: the screen runs over $\pm\lambda L/(2\,\mathrm{d}x)$. This is
 the **Nyquist limit**: to describe a wiggle one needs at least two samples per wiggle, and the transform has nothing beyond it. Structure
 that lies beyond is not lost, it **aliases**: it wraps around and adds to the pattern inside. The cell pads 64 samples to 1024 and compares the
-shared points. (They agree to $10^{-20}$ of the maximum, by construction: the padded transform is the same sum at more frequencies.)
+shared points. (They agree to rounding, by construction: the padded transform is the same sum at more frequencies.)
 
 ```{julia}
 #| label: padding
@@ -482,7 +499,7 @@ yp, Ep = fraunhofer(Ac, dxc; λ, L, npad = 1024)
 println("no padding: ", length(yc), " screen points, spacing ", round(1e3 * (yc[2] - yc[1]); digits = 3), " mm;  padded: ", length(yp), " points, spacing ", round(1e3 * (yp[2] - yp[1]); digits = 3), " mm")
 println("screen half-width λ L/(2 dx) = ", round(1e3 * λ * L / (2dxc); digits = 1), " mm in both cases")
 shared = [argmin(abs.(yp .- yy)) for yy in yc]
-println("padded and unpadded values at the shared points differ by ", maximum(abs.(Ep[shared] .- Ec)))
+println("padded and unpadded values at the shared points differ by ", maximum(abs.(Ep[shared] .- Ec)), ", which is ", maximum(abs.(Ep[shared] .- Ec)) / maximum(abs.(Ec)), " of the largest |E|")
 @assert maximum(abs.(Ep[shared] .- Ec)) < 1e-12 * maximum(abs.(Ec))
 ```
 
@@ -615,7 +632,7 @@ axislegend(ax; position = :rt)
 fig
 ```
 
-The FFT and the Airy formula agree to $4\times10^{-5}$ over 12 mm, which includes three dark rings (@fig-2d, right). About 84% of the light
+The FFT and the Airy formula agree to $4\times10^{-5}$ over 12 mm, which includes six dark rings at 2.32, 4.24, 6.15, 8.05, 9.95 and 11.85 mm (@fig-2d, right). About 84% of the light
 falls inside the first dark ring. The rectangle's pattern (middle) is narrower along the aperture's long side (x), as the 1-D slit result says: wide opening, narrow pattern.
 
 ## Checking the result
@@ -627,16 +644,16 @@ worth having if it can fail, so the last table breaks the code on purpose.
 |---|---|---|---|
 | two-source spacing = $\lambda L/d$ | 0.3% (peaks refined on a 5 $\mu$m grid) | spacings within 5e-5 of it (digits printed) | real: the sum uses exact distances |
 | `dft` = `fft` | $10^{-12}$ (rounding) | $2.9\times10^{-15}$ | by construction: same sum |
-| direct slope in (1.8, 2.2); ratio > 100 | wide, for a noisy machine | slope 1.96 to 2.01 and ratio $10^4$ in the runs we made | measurement of cost |
+| direct slope in (1.8, 2.2); ratio > 100 | wide, for a noisy machine | slope 1.96 to 2.01 and ratio about $10^4$ in the runs we made | measurement of cost |
 | slit vs $\mathrm{sinc}^2$ | $10^{-3}$ (edge pixel) | $2.7\times10^{-4}$ | real |
 | four dark fringes at $m\lambda L/a$ | 0.2% (interpolation) | to printed digits | real |
 | Parseval | $10^{-12}$ (rounding) | relative difference printed as 0.0 | theorem: tests `dx` bookkeeping only |
 | two slits vs $\cos^2\mathrm{sinc}^2$ | $10^{-3}$ | $2.4\times10^{-4}$ | real |
 | direct 21-point sum vs FFT | $5\times10^{-3}$ (approximation) | $1.4\times10^{-3}$ | real: tests Fraunhofer itself |
 | grating FWHM $\times N$; $N-2$ dim peaks | 2% (large-$N$ constant) | largest miss 1.7% ($N = 5$); $N-2$ exactly | real |
-| padded = unpadded at shared points | $10^{-12}$ | $10^{-20}$ | by construction |
+| padded = unpadded at shared points | $10^{-12}$ relative | 1.4e-20 absolute (1.4e-16 relative) | by construction |
 | error ratio per halving of `dx` in (3.5, 4.5) | second order | 3.8, 3.95, 3.99 | real convergence statement |
-| first Airy ring at $1.2197\,\lambda L/D$ | 0.2% | see the printed ring position | real: Bessel zeros are independent |
+| first Airy ring at $1.2197\,\lambda L/D$ | 0.2% | 2.317 mm against 2.316 mm predicted (within a pixel of 0.116 mm) | real: Bessel zeros are independent |
 | FFT vs Airy formula | $10^{-3}$ | $4.0\times10^{-5}$ | real |
 | Parseval in 2-D | $10^{-10}$ | agree to 15 digits printed | theorem |
 
@@ -652,13 +669,14 @@ Every cell of the chapter was extracted to a script, one line was changed at a t
 | no `ifftshift` on the input | the dark-fringe check, with "zeros" at 0.014, 0.043, 0.072, 0.101 mm: a sign change at every sample. The sinc check **passes** at $2.7\times10^{-4}$, since the intensity does not see the mistake |
 | no `* dx` in `fraunhofer` | Parseval only; the sinc and dark-fringe checks pass, because we divide by the maximum |
 | padding on one side only (`off = 0`) | the padding check: the values at shared points differ by $1.9\times10^{-4}$, against $10^{-12}$ |
-| no $\lambda$ in $y = \lambda L f$ | the dark-fringe check; the sinc check passes without testing anything, because the wrong axis puts only the centre point in its $\pm30$ mm window |
+| no $\lambda$ in $y = \lambda L f$ | the dark-fringe check, and now the `count(inwin) > 1000` assertion (the wrong axis puts only the centre point in the $\pm30$ mm window, where the sinc check alone would pass without testing anything) |
 | `fftfreq(npad, dx)` in place of `1/dx` | the sinc check |
+| `ifft(…) * N` in place of `fft`, or the slit offset mirrored | the off-centre slit check (the sign of the exponent and the direction of a shift were invisible to every symmetric aperture) |
 
 The last two were our own additions. The no-`ifftshift` row is the reason to look at the field and not only the
 intensity: every intensity check is blind to a shift of the origin, because moving the origin multiplies the transform by a phase. The no-`dx` row shows why we have a
 theorem in the list: Parseval is true for any array, but it is the only place the `dx` factor is *tested*. The no-$\lambda$ row is a warning about our own tests:
-a check whose window contains one point proves nothing, and it is the dark-fringe check that saved us.
+a check whose window contains one point proves nothing, so the sinc check now asserts that its window holds more than 1000 points, and the dark-fringe check catches the mistake independently.
 
 ## Exploration
 
