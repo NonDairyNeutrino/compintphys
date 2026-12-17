@@ -22,15 +22,16 @@ in Julia as a Quarto book.
 13. Magnetic Forces and Charged-Particle Motion
 14. Induction, Electromagnetic Waves, and FDTD
 15. Interference, Diffraction, and the FFT
-16. Ray Optics, Lenses, and Aberrations
+16. Ray Optics, Refraction, and Lenses
 17. Special Relativity and Fast Particles
-18. Quantization and Bound States
+18. Quantization, Wave Functions, and the Schrödinger Equation
 19. Wave Packets and Tunneling
-20. Atoms and Nuclei
+20. Atoms, Nuclei, and Fitting Data to Models
 
-Appendix: Julia Primer. Chapter order follows Knight's *Physics for Scientists and Engineers*. Chapters
-5 onward are provisional; see `docs/superpowers/specs/` for the design and the
-per-chapter outlines.
+Appendices: Julia Primer and an index of the computational ideas. Chapter order
+follows Knight's *Physics for Scientists and Engineers*. See
+`docs/superpowers/specs/` for the design and the per-chapter outlines, which
+record where a chapter departs from its outline.
 
 ## Building the book
 

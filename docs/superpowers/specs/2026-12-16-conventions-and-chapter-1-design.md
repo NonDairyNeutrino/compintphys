@@ -59,8 +59,46 @@ before chapter 2.
 | 3 | functions passed as arguments, `sum`/`maximum`, multiple methods |
 | 4 | `sum` over arrays for quadrature, `diff`, `cumsum`, anonymous functions |
 | 5-7 | structs for parameters, `map`, matrices |
-| 8 | `FFTW`, 2D arrays, `record` for animation |
+| 6 | `Observable`, `record` and `video_html` for animation (first video; see A4) |
+| 8 | direct sums for spectra (no FFT); 2D arrays |
+| 15 | `FFTW` (the first FFT in the book), `cis`, `abs2`, complex arrays |
 | 9+ | `rand`/`randn`, `Statistics`, `\` linear solve, `LinearAlgebra.eigen`, complex numbers |
+
+## A4. Conventions as written (chapters 2 to 20)
+
+Recorded after drafting; where this differs from A1 to A3, this section wins.
+
+- **Plumbing exports** `physics_theme`, `set_physics_theme!` and `video_html`.
+- **Animation.** Build the figure with Observables, write it with Makie's
+  `record` to a temporary mp4, then show it with `video_html(path; alt = ...)`,
+  which embeds the bytes as a base64 data-URI `<video>` (no autoplay, no
+  separate file). `fig-alt` has no effect on a video, so the description goes
+  in `alt=` and in a paragraph of prose. First used in Chapter 6; also Chapter
+  14. The embedded video makes pages heavy, so animations are used sparingly.
+- **Packages.** Third-party packages are allowed per chapter, are listed in
+  `Project.toml`, and are detected from the chapter's `using`/`import` lines by
+  `scripts/selfcontained.py`, which generates the exported notebook's setup
+  cell. The only addition so far is FFTW, for Chapter 15. Chapters otherwise
+  use the standard library and CairoMakie.
+- **Ideas index.** `appendices/ideas-index.qmd` has one line per chapter, in
+  order, in the form `N. **Idea name** (Chapter K): @nte-slug.`, optionally
+  followed by a sentence. Each chapter has exactly one `{#nte-slug ...}` callout
+  with title "Computational idea: ...".
+- **"What each check can see."** From Chapter 13 on (and in Chapters 14 to 19),
+  a late section or table lists mistakes deliberately injected into the code
+  (the cells extracted, one line changed at a time) against the check that
+  noticed each, including rows where nothing notices. Earlier chapters state
+  mutation results in prose.
+- **Problems with solutions.** Each chapter ends with Predict then run, Modify
+  the code, Build from scratch, and Reflection, numbered continuously, then a
+  single collapsed `::: {.callout-tip collapse="true" title="Solutions"}`
+  callout holding the solutions. Solution code and numbers are run, not
+  assumed.
+- **Names.** SI base values with unit comments; `dt` ASCII; Greek allowed for
+  physical quantities (`beta`, `gamma` in Chapter 17). Constants follow
+  Chapter 10 and 13 (`k_e`, `e_charge`, `m_electron`, `m_proton`, `mu0`,
+  `eps0`, `c_light`); quantum chapters use eV, nm and
+  `hbar2_2m = 0.0381 eV nm^2`.
 
 ---
 

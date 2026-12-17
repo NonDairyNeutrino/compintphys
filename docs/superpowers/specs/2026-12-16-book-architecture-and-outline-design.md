@@ -1,5 +1,7 @@
 # Computational Introductory Physics: Architecture and Outline
 
+> Note: `2026-12-16-chapter-outlines.md` is authoritative; its numbering, ordering (the FFT is Chapter 15, not 16) and titles supersede this document.
+
 Status: draft for review, 2026-12-16
 
 ## 1. Vision
