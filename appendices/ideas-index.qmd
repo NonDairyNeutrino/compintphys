@@ -15,6 +15,7 @@ in the order they appear, with a link to the box where each is explained.
 10. **Fields on grids and numerical field lines** (Chapter 10): @nte-fields.
 11. **Iterative solvers (relaxation)** (Chapter 11): @nte-relaxation.
 12. **Linear solves and stiffness** (Chapter 12): @nte-linear-solve.
+13. **Structure-preserving integration (the Boris method)** (Chapter 13): @nte-boris.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->

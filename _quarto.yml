@@ -26,6 +26,7 @@ book:
     - chapters/10-electric-fields.qmd
     - chapters/11-potential.qmd
     - chapters/12-circuits.qmd
+    - chapters/13-magnetic.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd

@@ -1,0 +1,903 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/13-magnetic.ipynb
+---
+
+# Magnetic Forces and Charged-Particle Motion {#sec-magnetic}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+In a teaching tube, an electron gun fires electrons into a field of one
+millitesla. The beam bends into a circle about a centimetre across, and each
+electron goes around it 28 million times a second.
+Three questions follow.
+
+1. What circle, and how fast? Paper answers this in two lines.
+2. If we *simulate* the electron, does it stay on that circle? A magnetic force
+   never does work, so the kinetic energy must not change at all, and that makes
+   a very sharp test of a time-stepping method. Earlier chapters taught us that a
+   method can invent or destroy energy. Here we find out how to build one that
+   cannot.
+3. What changes when the field is not uniform, as in a magnetic bottle, or when
+   an electric field joins in?
+
+The field must itself come from somewhere: from currents. So the chapter has two
+computations, a *particle pusher* and a *field calculator*, and we join them in the
+last section to follow an electron in the field of two coils.
+
+## The pen-and-paper model
+
+Knight Chapter 29 covers this in full. Here is what we need.
+
+**The Lorentz force.** A charge $q$ moving with velocity $\vec v$ in electric
+and magnetic fields $\vec E$ and $\vec B$ feels $\vec F = q(\vec E + \vec v\times\vec B)$,
+so $\vec a = (q/m)(\vec E + \vec v\times\vec B)$. Charge and mass enter only
+through the ratio $q/m$. For an electron $q/m = -e/m_e = -1.7588\times10^{11}$ C/kg.
+
+**No work.** $\vec v\times\vec B$ is perpendicular to $\vec v$, so the magnetic power
+$\vec F\cdot\vec v$ is zero. A magnetic force turns the velocity and never changes
+its length: kinetic energy is constant in a pure magnetic field.
+
+**A circle.** In a uniform $\vec B$ with $\vec v\perp\vec B$, $qvB = mv^2/r$ gives
+$$
+r = \frac{mv}{|q|B},\qquad \omega = \frac{|q|B}{m},\qquad T = \frac{2\pi m}{|q|B}.
+$$
+The period does not depend on the speed: a faster particle goes around a bigger
+circle in the same time (the idea behind the cyclotron). A velocity component along
+$\vec B$ is untouched, so the general path is a helix. For $\vec B$ along $+z$ a
+positive charge circles clockwise seen from $+z$ and a negative charge
+counter-clockwise. We will test this, because it is the one thing a sign error can
+break without changing radius, period or energy.
+
+**Adding $\vec E$.** Take $\vec E\perp\vec B$. In a frame moving at
+$\vec v_d = \vec E\times\vec B/B^2$ the electric field vanishes, so the motion is a
+circle plus a drift at speed $E/B$ that does not depend on the charge, the mass or
+the sign. A particle released from rest traces a cycloid; for $\vec E = E\hat y$,
+$\vec B = B\hat z$ and a proton,
+$$
+x = r_c(\omega t - \sin\omega t),\qquad y = r_c(1-\cos\omega t),\qquad r_c = \frac{E}{B\omega}.
+$$
+If $v = E/B$ the two forces cancel exactly (a velocity selector).
+
+**Currents make fields.** The Biot-Savart law gives the field of a current element,
+$d\vec B = (\mu_0 I/4\pi)\,d\vec l\times\hat r/r^2$. We will use three closed forms as
+references. On the axis of a circular loop of radius $R$,
+$B_z = \mu_0IR^2/[2(R^2+z^2)^{3/2}]$, which is $\mu_0I/2R$ at the centre. For a straight
+wire of half-length $L$ at distance $d$ from its middle,
+$B = (\mu_0I/4\pi d)\,2L/\sqrt{L^2+d^2}$, which tends to $\mu_0I/2\pi d$ as $L\to\infty$.
+And the force on a current element is $d\vec F = I\,d\vec l\times\vec B$, so two parallel
+wires carrying $I_1$ and $I_2$ a distance $d$ apart attract with $F/L = \mu_0I_1I_2/2\pi d$.
+
+**Non-uniform fields: a fact to test, not derive.** When $B$ changes little over
+one gyration, the quantity $\mu = mv_\perp^2/2B$ is *approximately* conserved
+(an adiabatic invariant). Since the speed is constant, a particle that crosses the
+mid-plane, where the field is $B_\text{mid}$, at pitch angle $\alpha_0$ (the angle
+between $\vec v$ and $\vec B$) turns back where $B = B_\text{mid}/\sin^2\alpha_0$. If
+that exceeds the largest field $B_\text{max}$ the particle escapes: the loss cone is
+$\sin^2\alpha_c = B_\text{mid}/B_\text{max}$. We will measure how well it holds.
+
+Everything here is non-relativistic. The code prints the electron's speed as a
+fraction of the speed of light, which it gets from the two constants of
+electromagnetism: $c = 1/\sqrt{\epsilon_0\mu_0}$. The constants and our running
+example, an electron at $10^6$ m/s (2.8 eV) in 1 mT, are in the first cell.
+
+```{julia}
+#| label: constants
+eps0 = 8.8541878128e-12       # C^2/(N m^2), vacuum permittivity
+mu0 = 4π * 1e-7               # T m/A, permeability of free space (CODATA 2018 differs by 5e-10, relative)
+e_charge = 1.602176634e-19    # C, elementary charge
+m_electron = 9.1093837015e-31 # kg
+m_proton = 1.67262192369e-27  # kg
+c_light = 1 / sqrt(eps0 * mu0) # m/s
+
+B0 = 1e-3                     # T, uniform field along z
+speed = 1e6                   # m/s, electron speed (2.8 eV)
+qm_e = -e_charge / m_electron # C/kg, electron charge-to-mass ratio
+ω = abs(qm_e) * B0            # rad/s, gyrofrequency
+r_g = speed / ω               # m, gyroradius
+T_g = 2π / ω                  # s, gyration period
+println("c = ", round(c_light; sigdigits = 7), " m/s; the electron's speed is ", round(speed / c_light; sigdigits = 2), " c")
+println("ω = ", round(ω; sigdigits = 6), " rad/s, f = ", round(ω / 2π / 1e6; digits = 2), " MHz")
+println("r = ", round(r_g * 1e3; digits = 3), " mm, T = ", round(T_g * 1e9; digits = 2), " ns")
+```
+
+## The computational model
+
+### Three-vectors
+
+The state of the particle is two 3-vectors, a position `x` and a velocity `v`, each
+a plain list of three numbers. Julia adds them and multiplies them by a number as
+whole vectors, so `x + v * dt` is the Euler update with no loop over components.
+For the cross product we need `using LinearAlgebra`, a standard library that
+ships with Julia and needs no installation. It provides `cross(u, v)` for
+$\vec u\times\vec v$, `dot(u, v)` for $\vec u\cdot\vec v$ and `norm(v)` for $|\vec v|$
+(met in Chapter 4). The first cell checks the right-hand rule: $\hat x\times\hat z = -\hat y$.
+
+```{julia}
+#| label: vectors
+using LinearAlgebra
+x_hat = [1.0, 0.0, 0.0]
+z_hat = [0.0, 0.0, 1.0]
+println(cross(x_hat, z_hat), " ", dot(x_hat, z_hat), " ", norm(x_hat))
+@assert cross(x_hat, z_hat) == [0.0, -1.0, 0.0]
+```
+
+The fields are *functions of position*, `E(x)` and `B(x)`, each returning a
+3-vector, and a function is passed to another function as in Chapter 3. Uniform
+and non-uniform fields then use the same code. Here are two steppers. A step
+function takes `(x, v, dt, qm, E, B)` and returns the new `(x, v)`. The first is
+Euler's method on vectors, and its physics line is a copy of the paper:
+`a = qm * (E(x) + cross(v, B(x)))` is $\vec a = (q/m)(\vec E + \vec v\times\vec B)$.
+`trajectory` runs any step function and stores the states in two $3\times(n+1)$
+matrices, in which each column is the state at one instant.
+
+```{julia}
+#| label: euler-trajectory
+function euler_step(x, v, dt, qm, E, B)
+    a = qm * (E(x) + cross(v, B(x)))      # m/s^2
+    return x + v * dt, v + a * dt
+end
+
+function trajectory(step, x0, v0; qm, E, B, dt, nsteps)
+    X = zeros(3, nsteps + 1)               # m, column i is the position at time (i-1) dt
+    V = zeros(3, nsteps + 1)               # m/s
+    X[:, 1] = x0
+    V[:, 1] = v0
+    x, v = x0, v0
+    for i in 1:nsteps
+        x, v = step(x, v, dt, qm, E, B)
+        X[:, i+1] = x
+        V[:, i+1] = v
+    end
+    return X, V
+end
+
+speeds(V) = [norm(V[:, i]) for i in 1:size(V, 2)]    # m/s, the length of each column
+E_none(x) = [0.0, 0.0, 0.0]                           # V/m
+B_uniform(x) = [0.0, 0.0, B0]                         # T
+x_start = [r_g, 0.0, 0.0]                             # m, on the +x axis ...
+v_start = [0.0, speed, 0.0]                           # m/s, ... moving along +y
+```
+
+### Euler fails, and we can say exactly how
+
+The acceleration is perpendicular to $\vec v$, so after one Euler step
+$|\vec v'|^2 = |\vec v|^2 + |\vec a|^2\mathrm{dt}^2 = |\vec v|^2\,[1 + (\omega\,\mathrm{dt})^2]$.
+Every step multiplies the kinetic energy by exactly $1 + (\omega\,\mathrm{dt})^2$. This is
+the factor Chapter 3 found for the oscillator, and it is not a coincidence: in the plane
+perpendicular to $\vec B$ the velocity obeys the same equation as an oscillator.
+Take $\omega\,\mathrm{dt} = 0.1$, about 63 steps per gyration, which is not a coarse step.
+We predict 1.01 per step and run five gyrations.
+
+```{julia}
+#| label: euler-run
+dt = 0.1 / ω                           # s, so that ω dt = 0.1
+nsteps = round(Int, 5 * 2π / 0.1)      # five gyrations
+Xe, Ve = trajectory(euler_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = nsteps)
+ke_ratio = (speeds(Ve)[end] / speed)^2
+predicted = (1 + (ω * dt)^2)^nsteps
+println("steps = ", nsteps, ", KE ratio = ", round(ke_ratio; digits = 3), ", (1 + (ω dt)^2)^steps = ", round(predicted; digits = 3))
+println("per gyration: ", round((1 + (ω * dt)^2)^(2π / (ω * dt)); digits = 3), "; final radius / initial radius = ", round(norm(Xe[1:2, end]) / r_g; digits = 3))
+@assert abs(ke_ratio / predicted - 1) < 1e-10
+```
+
+The kinetic energy has grown by a factor of 22.7 and the orbit has spiralled out to
+4.8 times its radius. The agreement with $(1+(\omega\,\mathrm{dt})^2)^n$ is a real test of
+the Euler code against an algebraic identity. We assert $10^{-10}$ relative:
+the identity is exact algebra, and rounding over 314 steps is about $10^{-15}$. It is
+a statement about Euler, not about our final method. Halving $\mathrm{dt}$ only slows
+the growth: the factor $1 + (\omega\,\mathrm{dt})^2$ exceeds 1 for every step size.
+
+### The Boris step
+
+We want a step that turns the velocity *without* changing its length, whatever
+$\mathrm{dt}$. The **Boris** method builds the turn into the update, in five visible moves.
+
+1. Drift half a step: `x = x + v * dt / 2`.
+2. Half an electric kick: `v = v + qm * E(x) * dt / 2`.
+3. Rotate `v` about `B`. With `t = qm * B(x) * dt / 2` and `s = 2t / (1 + t·t)`, set
+   `v' = v + v × t` and then `v = v + v' × s`.
+4. The other half electric kick.
+5. The other half drift.
+
+The electric kicks do work and change the speed; the rotation never does. The
+two cross products are a rotation matrix written without sines and cosines. The
+vector `t` points along $\vec B$ and its length is $\tan(\theta/2)$, where $\theta$ is
+the angle the velocity turns through, and the factor `2/(1 + t·t)` is what makes
+the length of $\vec v$ come out unchanged. The rotation preserves length *not by being
+accurate but by being a rotation*. Its angle is $\theta = 2\arctan(\omega\,\mathrm{dt}/2) =
+\omega\,\mathrm{dt}\,[1 - (\omega\,\mathrm{dt})^2/12 + \cdots]$, slightly less than the true
+$\omega\,\mathrm{dt}$. That lag is the whole error of the method in a uniform field. With
+$\vec B = 0$ the step reduces to drift, kick, drift, the other ordering of the
+kick-drift-kick of Chapter 6. Because we drift half a step before and half a step after,
+`x` and `v` always belong to the same instant.
+
+```{julia}
+#| label: boris
+function boris_step(x, v, dt, qm, E, B)
+    x = x + v * dt / 2                      # drift half a step
+    v = v + qm * E(x) * dt / 2              # half an electric kick
+    t = qm * B(x) * dt / 2                  # points along B; its length is tan(θ/2)
+    s = 2t / (1 + dot(t, t))
+    v = v + cross(v + cross(v, t), s)       # rotate about B: length of v unchanged
+    v = v + qm * E(x) * dt / 2              # the other half kick
+    x = x + v * dt / 2                      # the other half drift
+    return x, v
+end
+
+Xb, Vb = trajectory(boris_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = nsteps)
+speed_change = maximum(abs.(speeds(Vb) ./ speed .- 1))
+off_circle = maximum(abs.([norm(Xb[1:2, i]) for i in 1:size(Xb, 2)] ./ r_g .- 1))
+println("Boris: largest relative speed change = ", speed_change)
+println("Boris: largest distance of a point from the circle of radius r, divided by r = ", off_circle)
+@assert speed_change < 1e-12
+```
+
+The speed changes by less than $10^{-15}$, which is rounding. **This is true by
+construction**: the rotation preserves length for any `dt`, so the assertion tells us
+only that we typed the rotation correctly (leaving out the factor in `s` makes it fail,
+as we will see), not that the orbit is right. The honest tests come below. The second
+number is the largest distance of any computed position from the circle of radius $r$.
+It is also rounding, and it too follows from the construction: the positions are the
+corners of a regular polygon inscribed in a circle of radius
+$|\vec v|\,\mathrm{dt}/[2\tan(\theta/2)]$, which is exactly $v/\omega$.
+
+```{julia}
+#| label: fig-gyro-spiral
+#| fig-cap: "Euler's method and the Boris method for an electron circling in a 1 mT field, five gyrations at ω dt = 0.1. Left: the paths in the xy plane against the exact circle (dashed gray). Right: kinetic energy relative to its starting value on a logarithmic axis; the black dots are (1 + (ω dt)²)ⁿ."
+#| fig-alt: "Left panel, equal-scale axes in millimetres from about minus 25 to 27. A blue spiral starts on a dashed gray circle of radius 5.7 millimetres at the centre and winds outward through five turns to a radius of about 27 millimetres. An orange circle lies on the dashed circle and stays there; the gray shows as dashes on either side of the orange line. Right panel, kinetic energy over initial on a logarithmic axis with ticks at 1, 2, 5, 10 and 20, against time in gyrations from 0 to 5. A blue line rises in a straight line from 1 to about 22.7 and black dots lie on it. An orange line stays at 1. Each panel has its legend below it."
+tt = (0:nsteps) * dt / T_g
+fig = Figure(size = (760, 380))
+ax1 = Axis(fig[1, 1]; xlabel = "x (mm)", ylabel = "y (mm)", aspect = DataAspect())
+θc = range(0, 2π, length = 200)
+lines!(ax1, r_g * cos.(θc) * 1e3, r_g * sin.(θc) * 1e3; color = :gray, linestyle = :dash, linewidth = 6, label = "exact circle")
+lines!(ax1, Xe[1, :] * 1e3, Xe[2, :] * 1e3; label = "Euler")
+lines!(ax1, Xb[1, :] * 1e3, Xb[2, :] * 1e3; label = "Boris", linewidth = 2, color = :orange)
+Legend(fig[2, 1], ax1; orientation = :horizontal)
+ax2 = Axis(fig[1, 2]; xlabel = "t / T", ylabel = "kinetic energy / initial", yscale = log10, yticks = [1, 2, 5, 10, 20])
+lines!(ax2, tt, (speeds(Ve) ./ speed) .^ 2; label = "Euler")
+lines!(ax2, tt, (speeds(Vb) ./ speed) .^ 2; label = "Boris", color = :orange)
+scatter!(ax2, tt[1:20:end], (1 + (ω * dt)^2) .^ (0:20:nsteps); color = :black, markersize = 6, label = "(1 + (ω dt)²)ⁿ")
+Legend(fig[2, 2], ax2; orientation = :horizontal)
+fig
+```
+
+@fig-gyro-spiral shows it. Euler's electron starts on the circle and spirals out for
+as long as we run; Boris stays on the circle. (The Euler spiral is not a sign that the
+step is too large. It is a property of the method.)
+
+### A field calculator
+
+To find the field of a current we add up Biot-Savart contributions. A wire is a list
+of points, and the straight pieces between neighbours are the current elements
+$d\vec l$. The field at $\vec r$ is the sum of $(\mu_0I/4\pi)\,d\vec l\times\vec d/|\vec d|^3$,
+with $\vec d$ the vector from the *middle* of a piece to $\vec r$. Evaluating at the
+middle makes this a midpoint rule over the pieces, the quadrature of Chapter 4. In
+`loop_points` and `wire_points` each point is a 3-vector, built by a comprehension
+with a list inside it, and `N + 1` points make `N` pieces. The loop is a polygon with
+`N` sides, not a circle. In `biot_savart`, `B += ...` adds to a local `B`.
+
+```{julia}
+#| label: biot-savart
+function biot_savart(r, pts, I)           # T, field at r from the path through pts carrying I amperes
+    B = zeros(3)
+    for k in 1:length(pts)-1
+        dl = pts[k+1] - pts[k]                 # m, current element
+        d = r - (pts[k] + pts[k+1]) / 2        # m, from the middle of the piece to r
+        B += cross(dl, d) / norm(d)^3
+    end
+    return mu0 * I / (4π) * B
+end
+loop_points(R, N; zc = 0.0) = [[R * cos(θ), R * sin(θ), zc] for θ in range(0, 2π, length = N + 1)]   # circle of radius R at height zc, counter-clockwise from +z
+wire_points(L, N; d = 0.0) = [[d, 0.0, z] for z in range(-L, L, length = N + 1)]                      # straight wire along z at x = d, current toward +z
+```
+
+## Checking the result
+
+For each check we ask whether it can fail: is it a real test, or true by
+construction?
+
+### The gyroradius and the period
+
+We start the electron at $(r, 0, 0)$ moving along $+y$, so the circle is centred on
+the origin. The radius is measured as half the $x$-extent of the path, and the
+period from the times at which $y$ crosses zero going upward. The function
+`upward_crossings` is the one of Chapter 6, interpolating linearly between the two
+steps that straddle $y = 0$. `measure_orbit` returns two numbers, and the later cells
+pick them out of the returned tuple with `[1]`. We use 80 steps per gyration and ten
+gyrations. The extent is read from sampled points, so it can be too small by up to
+$1 - \cos(\pi/80) = 7.7\times10^{-4}$; our tolerance is $10^{-3}$. At 80 steps per
+gyration the period error is $5\times10^{-4}$ (see below), and $10^{-3}$ is twice that.
+
+```{julia}
+#| label: measure
+function upward_crossings(t, y)            # times at which y goes from negative to positive
+    times = Float64[]
+    for i in 2:length(t)
+        if y[i-1] < 0 && y[i] >= 0
+            s = -y[i-1] / (y[i] - y[i-1])               # fraction of the step at which y = 0
+            push!(times, t[i-1] + s * (t[i] - t[i-1]))
+        end
+    end
+    return times
+end
+
+function measure_orbit(step; steps_per_gyro, ngyro)
+    dt = T_g / steps_per_gyro
+    n = steps_per_gyro * ngyro
+    X, _ = trajectory(step, [r_g, 0.0, 0.0], [0.0, speed, 0.0]; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = n)
+    c = upward_crossings((0:n) * dt, X[2, :])
+    period = (c[end] - c[1]) / (length(c) - 1)           # s, mean gap between crossings
+    radius = (maximum(X[1, :]) - minimum(X[1, :])) / 2   # m, half the extent in x
+    return period, radius
+end
+
+period, radius = measure_orbit(boris_step; steps_per_gyro = 80, ngyro = 10)
+println("radius: measured ", round(radius * 1e3; digits = 4), " mm, formula ", round(r_g * 1e3; digits = 4), " mm, relative difference ", radius / r_g - 1)
+println("period: measured ", round(period * 1e9; digits = 4), " ns, formula ", round(T_g * 1e9; digits = 4), " ns, relative difference ", period / T_g - 1)
+println("largest possible sampling error of the extent: ", round(1 - cos(π / 80); sigdigits = 2))
+@assert abs(radius / r_g - 1) < 1e-3
+@assert abs(period / T_g - 1) < 1e-3
+```
+
+These come from independent formulas, so they are real tests, with limits: the
+radius is exact in the Boris method (see above), so its check can catch a gross
+error, such as a rotation `t` without its factor $1/2$, but not a poor step size. The period
+is the sensitive one.
+
+### The order of the method
+
+Halve `dt` three times and watch the period error. The comprehension
+`[f(k) for k in nper]` builds a list of results, one for each `k`. The paper
+estimate of the error is the lag per step, $\theta - \omega\,\mathrm{dt} \approx -(\omega\,\mathrm{dt})^3/12$,
+accumulated over $T/\mathrm{dt}$ steps, giving a relative period error of about
+$(\omega\,\mathrm{dt})^2/12$. The cell prints it next to the measurement.
+
+```{julia}
+#| label: order
+nper = [20, 40, 80, 160]                # steps per gyration
+perr = [abs(measure_orbit(boris_step; steps_per_gyro = k, ngyro = 10)[1] / T_g - 1) for k in nper]
+for k in 1:length(nper)
+    println("steps per gyration ", nper[k], ": period error ", round(perr[k]; sigdigits = 4), ", (ω dt)^2/12 = ", round((2π / nper[k])^2 / 12; sigdigits = 4))
+end
+slope = (log(perr[end]) - log(perr[1])) / (log(1 / nper[end]) - log(1 / nper[1]))
+println("slope = ", round(slope; digits = 3))
+@assert abs(slope - 2) < 0.05
+```
+
+The slope is 2: Boris is second order, and the error is the phase lag, which the paper
+estimate reproduces to better than 1%. A first-order method would give a slope of 1. We assert a
+slope within 0.05 of 2.
+
+### The sense of rotation
+
+The checks so far cannot see a sign error: flipping the direction of the rotation
+leaves speed, radius and period unchanged (the mutation table in the solutions shows this).
+So we test the direction itself. A proton and an electron start at the origin moving
+along $+x$ in a field along $+z$. The $z$ component of $\vec r\times\vec v$ is
+$xv_y - yv_x$, positive for counter-clockwise motion. The proton must be clockwise
+(negative) and the electron counter-clockwise. The anonymous function
+`x -> [0.0, 0.0, 1.0]` is a field of 1 T everywhere.
+
+```{julia}
+#| label: sense
+qm_p = e_charge / m_proton              # C/kg, proton charge-to-mass ratio
+Xp, Vp = trajectory(boris_step, [0.0, 0.0, 0.0], [1e5, 0.0, 0.0]; qm = qm_p, E = E_none, B = x -> [0.0, 0.0, 1.0], dt = 1e-9, nsteps = 50)
+Lz_p = Xp[1, end] * Vp[2, end] - Xp[2, end] * Vp[1, end]
+Xn, Vn = trajectory(boris_step, [0.0, 0.0, 0.0], [1e5, 0.0, 0.0]; qm = qm_e, E = E_none, B = x -> [0.0, 0.0, 1.0], dt = 1e-12, nsteps = 50)
+Lz_n = Xn[1, end] * Vn[2, end] - Xn[2, end] * Vn[1, end]
+println("proton x vy - y vx = ", round(Lz_p; digits = 2), " (clockwise if negative), electron: ", round(Lz_n; digits = 4))
+@assert Lz_p < 0 && Lz_n > 0
+```
+
+### A long run: Boris against RK4
+
+Is Boris simply better? Chapter 7's RK4 is fourth order, so we write it for the pair
+`(x, v)` (its signature here differs from Chapter 7's) and run both for 1000
+gyrations at 20 steps per gyration. `phase_error` measures how far the particle's
+angle has fallen behind (negative) or got ahead of the true $\omega t$, in radians. It
+unwraps the polar angle by adding or subtracting $2\pi$ whenever it jumps by more than $\pi$, so it
+can count many turns. The loop over `(("RK4", Xr, Vr), ("Boris", Xq, Vq))` unpacks
+each triple in its header.
+
+```{julia}
+#| label: long-run
+function rk4_step(x, v, dt, qm, E, B)
+    f(x, v) = (v, qm * (E(x) + cross(v, B(x))))          # d(x, v)/dt
+    k1x, k1v = f(x, v)
+    k2x, k2v = f(x + dt / 2 * k1x, v + dt / 2 * k1v)
+    k3x, k3v = f(x + dt / 2 * k2x, v + dt / 2 * k2v)
+    k4x, k4v = f(x + dt * k3x, v + dt * k3v)
+    return x + dt / 6 * (k1x + 2k2x + 2k3x + k4x), v + dt / 6 * (k1v + 2k2v + 2k3v + k4v)
+end
+
+steps_g = 20                              # steps per gyration
+ngyro = 1000
+dt = T_g / steps_g
+n = steps_g * ngyro
+Xr, Vr = trajectory(rk4_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = n)
+Xq, Vq = trajectory(boris_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = n)
+
+function phase_error(X, dt)               # rad, angle of the position minus ω t
+    ang = [atan(X[2, i], X[1, i]) for i in 1:size(X, 2)]
+    for i in 2:length(ang)
+        while ang[i] - ang[i-1] > π; ang[i] -= 2π; end
+        while ang[i] - ang[i-1] < -π; ang[i] += 2π; end
+    end
+    return ang .- ω * dt * (0:size(X, 2)-1)
+end
+for (name, X, V) in (("RK4", Xr, Vr), ("Boris", Xq, Vq))
+    s = speeds(V)
+    println(name, ": KE/KE0 at the end = ", round((s[end] / speed)^2; digits = 4), ", radius/r = ", round(norm(X[1:2, end]) / r_g; digits = 4), ", phase error = ", round(phase_error(X, dt)[end]; digits = 3), " rad (", round(phase_error(X, dt)[end] / 2π; digits = 2), " gyrations)")
+end
+@assert maximum(abs.(speeds(Vq) ./ speed .- 1)) < 1e-9
+```
+
+```{julia}
+#| label: fig-gyro-longrun
+#| fig-cap: "A thousand gyrations at 20 steps per gyration. Left: kinetic energy for RK4 and Boris relative to the start. Right: how far each method's position lags the true orbit, in gyrations."
+#| fig-alt: "Left panel, kinetic energy over initial against gyrations from 0 to 1000, vertical range 0.7 to 1.05. A blue line for RK4 falls smoothly, bending slightly, from 1.0 to about 0.77 at 1000 gyrations. An orange line for Boris is flat at 1.0. Right panel, phase error in gyrations against gyrations. The orange Boris line falls in a straight line from 0 to about minus 8.1 at 1000 gyrations. The blue RK4 line stays near 0 on this scale and ends at about minus 0.08. Each panel has its legend below it."
+tg = (0:n) * dt / T_g
+fig = Figure(size = (760, 340))
+ax1 = Axis(fig[1, 1]; xlabel = "gyrations", ylabel = "kinetic energy / initial")
+lines!(ax1, tg, (speeds(Vr) ./ speed) .^ 2; label = "RK4")
+lines!(ax1, tg, (speeds(Vq) ./ speed) .^ 2; label = "Boris", color = :orange)
+ylims!(ax1, 0.7, 1.05)
+Legend(fig[2, 1], ax1; orientation = :horizontal)
+ax2 = Axis(fig[1, 2]; xlabel = "gyrations", ylabel = "phase error (gyrations)")
+lines!(ax2, tg, phase_error(Xr, dt) / 2π; label = "RK4")
+lines!(ax2, tg, phase_error(Xq, dt) / 2π; label = "Boris", color = :orange)
+Legend(fig[2, 2], ax2; orientation = :horizontal)
+fig
+```
+
+@fig-gyro-longrun is a trade-off, and neither method is better. RK4 loses energy
+steadily, 23% in 1000 gyrations at this step, and its radius shrinks to 0.876 of the
+true one, but its phase is nearly right (0.08 gyrations behind). Boris keeps the energy and the radius to rounding but runs slow: its
+period is too long by 0.8% (the 20-step row of the order table), so after 1000
+gyrations the electron is 8.1 gyrations behind. We say what each conserves, and
+the question decides. For the guiding centre, confinement and energy over many
+gyrations, choose Boris. For a short, accurate trajectory with the correct phase,
+choose RK4 at a smaller step; a problem tries both at 200 steps per gyration.
+
+### The $\vec E\times\vec B$ drift
+
+A proton and an electron start at rest in $\vec E = 10^4$ V/m along $y$ and
+$\vec B = 0.1$ T along $z$, and we run 20 gyrations at 100 steps each. The drift
+speed is $E/B = 10^5$ m/s along $+x$ for both. A `Dict`, a lookup table
+from names to values, holds each run so the figure cell can find it. The error is
+the displacement divided by the paper's $(E/B)\cdot 20T$, minus one. Then we halve `dt`
+for the proton and measure the order, and compare the proton's path with the paper's cycloid.
+
+```{julia}
+#| label: exb
+E0 = 1e4                 # V/m, electric field along y
+Bd = 0.1                 # T, magnetic field along z
+v_drift = E0 / Bd        # m/s, predicted drift speed
+E_y(x) = [0.0, E0, 0.0]
+B_z(x) = [0.0, 0.0, Bd]
+res = Dict()
+for (name, qm) in (("proton", qm_p), ("electron", qm_e))
+    ω_c = abs(qm) * Bd                   # rad/s
+    T_c = 2π / ω_c                       # s
+    X, _ = trajectory(boris_step, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]; qm = qm, E = E_y, B = B_z, dt = T_c / 100, nsteps = 2000)
+    res[name] = (X, ω_c)
+    drift_error = X[1, end] / (v_drift * 20 * T_c) - 1
+    println(name, ": drift error after 20 gyrations ", round(drift_error; sigdigits = 4), "; r_c = ", round(v_drift / ω_c * 1e3; sigdigits = 4), " mm, T = ", round(T_c * 1e9; sigdigits = 4), " ns")
+    @assert abs(drift_error) < 1e-3
+end
+
+T_p = 2π / (qm_p * Bd)                   # s, proton gyration period
+derr = Float64[]
+for k in [25, 50, 100, 200]              # steps per gyration
+    X, _ = trajectory(boris_step, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]; qm = qm_p, E = E_y, B = B_z, dt = T_p / k, nsteps = 20k)
+    push!(derr, abs(X[1, end] / (v_drift * 20 * T_p) - 1))
+end
+dslope = (log(derr[end]) - log(derr[1])) / (log(1 / 200) - log(1 / 25))
+println("proton drift error for 25, 50, 100, 200 steps per gyration: ", round.(derr; sigdigits = 3), ", slope ", round(dslope; digits = 2))
+@assert abs(dslope - 2) < 0.1
+
+X_p, ω_p = res["proton"]
+r_c = v_drift / ω_p
+phase = (0:300) * (T_p / 100) * ω_p      # ω t for the first 3 gyrations
+dev_x = maximum(abs.(X_p[1, 1:301] / r_c .- (phase .- sin.(phase))))
+dev_y = maximum(abs.(X_p[2, 1:301] / r_c .- (1 .- cos.(phase))))
+println("largest deviation from the exact cycloid over 3 gyrations: ", round(dev_x; sigdigits = 2), " r_c in x, ", round(dev_y; sigdigits = 2), " r_c in y")
+```
+
+```{julia}
+#| label: fig-exb-drift
+#| fig-cap: "Cycloids of a proton and an electron released from rest in perpendicular E and B fields, with lengths in units of each particle's drift gyroradius r_c = E/(Bω). The dashed gray curve is the exact cycloid for the proton."
+#| fig-alt: "Wide, thin plot with equal-scale axes, x from 0 to about 19 and y from minus 2 to 2, with its legend to the right. The proton's blue path makes three arches above the x axis, each 2 high and 6.3 wide, touching the axis at cusps at x = 0, 6.3, 12.6 and 18.8. The electron's orange path makes three arches below the axis, 2 deep, with cusps at the same places. Both advance to the right. A dashed gray curve, the exact cycloid, lies on the proton's path."
+fig = Figure(size = (760, 300))
+ax = Axis(fig[1, 1]; xlabel = "x / r_c", ylabel = "y / r_c", aspect = DataAspect())
+for (name, col) in (("proton", :blue), ("electron", :orange))
+    X, ω_c = res[name]
+    r_cyc = v_drift / ω_c
+    npts = 3 * 100 + 1
+    lines!(ax, X[1, 1:npts] / r_cyc, X[2, 1:npts] / r_cyc; label = name, color = col)
+end
+tc = range(0, 3 * 2π, length = 300)
+lines!(ax, tc .- sin.(tc), 1 .- cos.(tc); color = :gray, linestyle = :dash, linewidth = 2, label = "exact cycloid (proton)")
+Legend(fig[1, 2], ax)
+fig
+```
+
+Both particles drift along $+x$ at $E/B$ and the proton follows the cycloid of
+@fig-exb-drift to within 0.006 $r_c$. This tests the sign handling and the electric kicks, which the speed
+check could not. The electron's error equals the proton's to ten digits. That is
+**true by construction**: scale lengths by $E/(B\omega)$ and times by $1/\omega$ and the two
+problems are the same, so the electron adds no information about accuracy, only about
+signs. The tolerance $10^{-3}$ is three times the observed error at 100 steps; at 50
+steps the error is $1.3\times10^{-3}$ and the assertion would fail.
+
+### Fields from currents
+
+Three checks of the Biot-Savart sum against closed forms. First the loop. The
+sum is a polygon, not the circle of the closed form, so the agreement is a genuine
+convergence test, and its error should fall as $1/N^2$. Then a finite wire, and the
+long-wire limit, where the shortfall from $\mu_0I/2\pi d$ should be $d^2/2L^2$.
+Finally the force between two parallel wires: `force_on` adds
+$I_2\,d\vec l\times\vec B$ over the pieces of wire 2, with $\vec B$ the sum for wire 1.
+This composes the field sum with the force law, so both cross products and the sign
+are tested at once.
+
+```{julia}
+#| label: check-biot-savart
+R_loop = 0.05            # m
+I_loop = 2.0             # A
+Bz_exact(z) = mu0 * I_loop * R_loop^2 / (2 * (R_loop^2 + z^2)^1.5)    # T, on the axis of the loop
+Ns = [8, 16, 32, 64, 128]
+errs0 = [abs(biot_savart([0.0, 0.0, 0.0], loop_points(R_loop, N), I_loop)[3] / Bz_exact(0.0) - 1) for N in Ns]
+println("loop centre: closed form ", round(Bz_exact(0.0) * 1e6; digits = 3), " μT; errors for N = 8 to 128: ", round.(errs0; sigdigits = 3))
+sl = log(errs0[1] / errs0[end]) / log(Ns[end] / Ns[1])
+println("slope ", round(sl; digits = 2))
+@assert abs(sl - 2) < 0.1
+@assert errs0[end] < 1e-3
+B_off = biot_savart([0.0, 0.0, 0.05], loop_points(R_loop, 128), I_loop)
+println("on the axis at z = 5 cm: ", round.(B_off * 1e6; sigdigits = 4), " μT (closed form ", round(Bz_exact(0.05) * 1e6; sigdigits = 4), " μT); the transverse parts cancel by symmetry")
+
+d_w = 0.1                # m, distance from the wire
+Lh = 0.5                 # m, half-length of the wire
+Bw_exact = mu0 * I_loop / (4π * d_w) * 2Lh / sqrt(Lh^2 + d_w^2)    # T
+Bw = biot_savart([d_w, 0.0, 0.0], wire_points(Lh, 64), I_loop)
+println("1 m wire at 10 cm: sum ", round.(Bw * 1e6; sigdigits = 5), " μT, closed form ", round(Bw_exact * 1e6; sigdigits = 5), " μT, relative error ", round(Bw[2] / Bw_exact - 1; sigdigits = 2))
+@assert abs(Bw[2] / Bw_exact - 1) < 1e-4
+Bw_inf = mu0 * I_loop / (2π * d_w)       # T, infinitely long wire
+for Lh2 in [1.0, 10.0, 100.0]
+    B_wire = biot_savart([d_w, 0.0, 0.0], wire_points(Lh2, 20000), I_loop)
+    println("half-length ", Lh2, " m: B / (μ0 I / 2π d) = ", round(B_wire[2] / Bw_inf; sigdigits = 8), ", 1 - d^2/2L^2 = ", round(1 - d_w^2 / (2Lh2^2); sigdigits = 8))
+end
+
+function force_on(pts2, I2, pts1, I1)     # N, force on path 2 from path 1
+    F = zeros(3)
+    for k in 1:length(pts2)-1
+        dl = pts2[k+1] - pts2[k]
+        rm = (pts2[k] + pts2[k+1]) / 2
+        F += I2 * cross(dl, biot_savart(rm, pts1, I1))
+    end
+    return F
+end
+wire1 = wire_points(50.0, 4000)                                       # 100 m long
+wire2 = [[d_w, 0.0, z] for z in range(-0.5, 0.5, length = 11)]       # 1 m long, 10 cm away
+F = force_on(wire2, 1.0, wire1, 1.0)
+println("force on 1 m of wire 2 (1 A each): ", F, " N; μ0 I1 I2 / (2π d) = ", mu0 / (2π * d_w), " N; relative difference ", round(F[1] / (-mu0 / (2π * d_w)) - 1; sigdigits = 2), ", d^2/2L^2 = ", d_w^2 / (2 * 50.0^2))
+@assert F[1] < 0 && abs(F[1] / (-mu0 / (2π * d_w)) - 1) < 1e-4
+```
+
+The loop error falls by 4 each time $N$ doubles, and at $N = 128$ it is $5\times10^{-4}$,
+inside our $10^{-3}$. The wire at 64 pieces is within $10^{-5}$ of the closed form,
+and our $10^{-4}$ tolerance is more than 20 times the observed error. The long-wire
+shortfall matches $d^2/2L^2$: the infinite-wire formula is a limit, and we see how fast.
+The force on wire 2 points along $-x$, toward wire 1, so parallel currents attract, at
+$2.0\times10^{-6}$ N per metre; the finite length of wire 1 (100 m) accounts for the
+relative difference of $-2\times10^{-6}$, which is $-d^2/2L^2$. The sum agrees with the closed forms, not
+with the law $d\vec B = \cdots$ itself, which we take from the paper.
+
+```{julia}
+#| label: fig-biot-savart
+#| fig-cap: "Biot-Savart sums for a loop of radius 5 cm carrying 2 A. Left: B_z along the axis from a 32-sided polygon (dots) against the closed form (line). Right: relative error of B_z at the centre against the number of sides, on logarithmic axes, with a slope of minus 2 for reference (dashed)."
+#| fig-alt: "Left panel, B_z in microtesla against z from minus 15 to 15 centimetres: a bell-shaped blue curve peaks at about 25 at z = 0 and falls to about 0.8 at both ends. Orange dots, 31 of them, lie on the curve everywhere. Right panel, both axes logarithmic: relative error at the centre against the number of sides N from 8 to 128. Blue points fall from about 0.14 at N = 8 to about 5e-4 at N = 128 in a nearly straight line, and a dashed gray line of slope minus 2 through the first point runs just above and parallel to them. Each panel has its legend below it."
+zz = range(-0.15, 0.15, length = 121)
+z_pts = range(-0.15, 0.15, length = 31)
+fig = Figure(size = (760, 340))
+ax1 = Axis(fig[1, 1]; xlabel = "z (cm)", ylabel = "B_z (μT)")
+lines!(ax1, zz * 100, Bz_exact.(zz) * 1e6; label = "closed form")
+scatter!(ax1, z_pts * 100, [biot_savart([0.0, 0.0, z], loop_points(R_loop, 32), I_loop)[3] for z in z_pts] * 1e6; color = :orange, markersize = 8, label = "sum, N = 32")
+Legend(fig[2, 1], ax1; orientation = :horizontal)
+ax2 = Axis(fig[1, 2]; xlabel = "segments N", ylabel = "relative error of B_z at the centre", xscale = log10, yscale = log10)
+scatterlines!(ax2, Ns, errs0; label = "loop")
+lines!(ax2, Ns, errs0[1] .* (Ns[1] ./ Ns) .^ 2; color = :gray, linestyle = :dash, label = "slope -2")
+Legend(fig[2, 2], ax2; orientation = :horizontal)
+fig
+```
+
+### What the checks can and cannot see
+
+A check that cannot fail teaches nothing, so we mutated the Boris step to see which
+checks notice. The solutions give the table. In short: a rotation whose sign is
+flipped passes the speed, radius and period checks and is caught only by the sense of rotation and the drift; a rotation
+angle wrong by the factor in `t` (no $1/2$) is caught by the period, the radius and the
+drift but not by the speed; and a missing half kick passes everything except the
+$\vec E\times\vec B$ drift. The speed check alone catches only a rotation that is not a rotation. We
+ran each of these mutations through the chapter's own cells, and each one fails an assertion.
+
+## Exploration
+
+### A magnetic bottle
+
+Now we put the two computations together. Two coils of radius 10 cm, at
+$z = \pm15$ cm, each carry 2000 ampere-turns (a loop with current $NI$ stands for $N$
+turns of current $I$). The field at any point is two Biot-Savart sums, evaluated inside every Boris step.
+The closed-form `Baxis(z)` gives the field on the axis; the generator
+`sum(... for s in (-z_coil, z_coil))` is a comprehension without brackets, adding one term
+for each coil. We find $B_\text{max}$ by scanning $z$, not at the coil plane, and predict
+the loss cone and the turning point of an electron that crosses $z = 0$ at 60 degrees to the axis.
+
+```{julia}
+#| label: bottle-setup
+R_coil = 0.10            # m, coil radius
+z_coil = 0.15            # m, coils sit at z = -z_coil and +z_coil
+NI = 2000.0              # A, ampere-turns in each coil
+coil_lo = loop_points(R_coil, 64; zc = -z_coil)
+coil_hi = loop_points(R_coil, 64; zc = z_coil)
+B_bottle(x) = biot_savart(x, coil_lo, NI) + biot_savart(x, coil_hi, NI)    # T
+Baxis(z) = sum(mu0 * NI * R_coil^2 / (2 * (R_coil^2 + (z - s)^2)^1.5) for s in (-z_coil, z_coil))   # T, on the axis
+B_mid = Baxis(0.0)
+z_scan = range(-0.2, 0.2; length = 2001)
+B_max = maximum(Baxis.(z_scan))
+println("B at the middle: ", round(B_mid * 1e3; digits = 3), " mT (Biot-Savart sum ", round(B_bottle([0.0, 0.0, 0.0])[3] * 1e3; digits = 3), " mT); largest on the axis: ", round(B_max * 1e3; digits = 3), " mT; ratio ", round(B_max / B_mid; digits = 3))
+println("loss cone: ", round(rad2deg(asin(sqrt(B_mid / B_max))); digits = 1), " degrees")
+
+ω_b = abs(qm_e) * B_mid              # rad/s, gyrofrequency at the middle
+T_b = 2π / ω_b                       # s
+pitch = deg2rad(60)                  # angle between v and B at z = 0
+z_fine = range(0, z_coil, length = 100001)
+z_pred = z_fine[findfirst(Baxis.(z_fine) .>= B_mid / sin(pitch)^2)]     # m, first z where B reaches B_mid / sin^2(pitch)
+println("gyroradius at the middle ", round(speed * sin(pitch) / ω_b * 1e3; digits = 3), " mm, predicted turning point ", round(z_pred * 1e3; digits = 2), " mm")
+```
+
+The sum at the middle is 0.05% below the closed form, as expected for a 64-sided
+polygon (the loop table above: error $\propto 1/N^2$). The 60 degree electron is outside the loss cone and
+the 20 degree one is inside it. We run both for 1.8 microseconds, 40 steps per
+gyration at the middle field. Then we compute $\mu = mv_\perp^2/2B$ from the particle's own
+position and velocity at every instant, with $v_\perp^2 = v^2 - v_\parallel^2$, and find
+the bounce period from upward crossings of $z = 0$ (the first crossing is the one at
+$t = 0$, which the rule misses, so one gap is found).
+
+```{julia}
+#| label: bottle-run
+dt = T_b / 40                        # s
+nb = round(Int, 1.8e-6 / dt)         # steps
+Xt, Vt = trajectory(boris_step, [0.0, 0.0, 0.0], speed * [sin(pitch), 0.0, cos(pitch)]; qm = qm_e, E = E_none, B = B_bottle, dt = dt, nsteps = nb)
+Xs, Vs = trajectory(boris_step, [0.0, 0.0, 0.0], speed * [sin(deg2rad(20)), 0.0, cos(deg2rad(20))]; qm = qm_e, E = E_none, B = B_bottle, dt = dt, nsteps = nb)
+println("60 degrees: z runs from ", round(minimum(Xt[3, :]) * 1e3; digits = 2), " to ", round(maximum(Xt[3, :]) * 1e3; digits = 2), " mm; relative to the prediction: ", round(-minimum(Xt[3, :]) / z_pred - 1; sigdigits = 2), " and ", round(maximum(Xt[3, :]) / z_pred - 1; sigdigits = 2))
+println("20 degrees: z reaches ", round(maximum(Xs[3, :]); digits = 2), " m, past the coil at ", z_coil, " m, at t = ", round((findfirst(Xs[3, :] .> z_coil) - 1) * dt * 1e6; digits = 2), " μs")
+@assert abs(maximum(Xt[3, :]) / z_pred - 1) < 0.01 && abs(-minimum(Xt[3, :]) / z_pred - 1) < 0.01
+@assert maximum(Xs[3, :]) > z_coil
+
+Bt = [norm(B_bottle(Xt[:, i])) for i in 1:size(Xt, 2)]                                  # T, field at the particle
+vpar = [dot(Vt[:, i], B_bottle(Xt[:, i])) / Bt[i] for i in 1:size(Xt, 2)]               # m/s, velocity component along B
+mu_t = m_electron * (speeds(Vt) .^ 2 .- vpar .^ 2) ./ (2 * Bt)                          # J/T, the magnetic moment
+println("μ at the start ", round(mu_t[1]; sigdigits = 4), " J/T; largest relative spread over the run ", round((maximum(mu_t) - minimum(mu_t)) / mu_t[1]; sigdigits = 3))
+println("local maxima of μ in the first 10 gyrations at the middle field: ", count(i -> mu_t[i] > mu_t[i-1] && mu_t[i] > mu_t[i+1], 2:400))
+cz = upward_crossings((0:nb) * dt, Xt[3, :])
+println("bounce period ", round.(diff(cz) * 1e6; digits = 4), " μs; largest relative speed change ", round(maximum(abs.(speeds(Vt) ./ speed .- 1)); sigdigits = 2))
+```
+
+```{julia}
+#| label: fig-magnetic-bottle
+#| fig-cap: "An electron in a two-coil magnetic bottle. Top left: the field on the axis (blue); the dashed orange line is B_mid / sin²(60°) and the dotted verticals mark where the field first reaches it. Top right: z against time for a 60 degree electron (trapped, orange) and a 20 degree electron (escapes, gray); dashed black lines mark the coil planes. Bottom: μ = m v_perp² / 2B relative to its starting value."
+#| fig-alt: "Top left panel, field on the axis in millitesla against z from minus 25 to 25 centimetres. The blue curve has two maxima of about 13 millitesla at z = plus and minus 15 centimetres and a minimum of about 4.3 at z = 0, and reaches about 4.6 at the ends. A dashed orange horizontal line at about 5.7 meets the curve near z = plus and minus 5 centimetres and also near plus and minus 24 centimetres. Dotted orange vertical lines stand at about plus and minus 5.3 centimetres. Top right panel, z in centimetres against time in microseconds from 0 to 1.8. An orange curve oscillates between about plus and minus 5.3 centimetres with a period of about 0.65 microseconds, close to a sine wave. A gray line rises steadily from the start, crosses the upper dashed coil line at 15 centimetres near 0.17 microseconds and leaves the plot at 20 centimetres. The legend sits in the lower right and covers the right end of the lower dashed line. Bottom panel, full width: mu over its starting value against time, a filled band between 1.0000 and 1.0005 that is widest near t = 0, 0.33, 0.66, 0.98, 1.31 and 1.64 microseconds and narrowest between them."
+tb = (0:nb) * dt * 1e6
+fig = Figure(size = (760, 600))
+ax1 = Axis(fig[1, 1]; xlabel = "z (cm)", ylabel = "B on the axis (mT)")
+z_plot = range(-0.25, 0.25, length = 400)
+lines!(ax1, z_plot * 100, Baxis.(z_plot) * 1e3)
+hlines!(ax1, [B_mid / sin(pitch)^2 * 1e3]; color = :orange, linestyle = :dash)
+vlines!(ax1, [-z_pred, z_pred] * 100; color = :orange, linestyle = :dot)
+ax2 = Axis(fig[1, 2]; xlabel = "t (μs)", ylabel = "z (cm)")
+lines!(ax2, tb, Xs[3, :] * 100; color = :gray, label = "20° (escapes)")
+lines!(ax2, tb, Xt[3, :] * 100; color = :orange, label = "60° (trapped)")
+hlines!(ax2, [-z_coil, z_coil] * 100; color = :black, linestyle = :dash)
+ylims!(ax2, -20, 20)
+axislegend(ax2; position = :rb)
+ax3 = Axis(fig[2, 1:2]; xlabel = "t (μs)", ylabel = "μ / μ(0)")
+lines!(ax3, tb, mu_t ./ mu_t[1])
+fig
+```
+
+@fig-magnetic-bottle shows the result. The 60 degree electron bounces between
+$\pm52.7$ mm, about 0.12% inside the prediction of 52.78 mm, with a bounce period of about
+0.655 μs, while the 20 degree electron leaves the bottle. This is *consistent with* a
+loss cone of 35.1 degrees, but one trapped and one escaping orbit do not locate the boundary
+(a problem does). The speed stays constant to $10^{-14}$ (the rotation
+is exact even in a non-uniform field), but that is again by construction.
+
+How well is $\mu$ conserved? Its relative spread over about 2.75 bounces is $5\times10^{-4}$, at
+a gyroradius of 1.15 mm. That is the honest report: $\mu$ is conserved to
+that level *at this gyroradius*, not exactly. It is computed from the electron's own
+position and velocity, not from its guiding centre, and it oscillates about once per
+gyration (the cell counted 11 local maxima in the first 10 gyrations at the middle field), too fast for the figure to resolve. The plotted
+band is that oscillation, widest each time the electron crosses the middle and
+narrowest at the turning points; we did not investigate why. We see no trend over the run, but we ran only about 2.75 bounces, and the invariant is
+asymptotic: a longer time can accumulate more. The problems vary the speed to show how the spread grows with the gyroradius.
+
+::: {#nte-boris .callout-note title="Computational idea: structure-preserving integration"}
+Some quantities a simulation should keep exactly, whatever the step. A magnetic
+force turns a velocity without changing its length, so kinetic energy must not
+change. Euler's method adds a piece perpendicular to the velocity at every step and
+so multiplies the energy by $1 + (\omega\,\mathrm{dt})^2$; it spirals outward for any
+step. The Boris method builds the turn into the update: half an electric kick, a
+rotation through an angle that preserves length exactly, and half a kick again. The
+speed is then conserved to rounding and the cost is a phase error, second order in
+`dt`. A method that respects the structure of the physics removes a whole kind of
+error and gives up nothing in order, but it is not better at everything: choose it for
+the question asked.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **A 1 MeV proton in 1 T.** Predict its speed, radius and period (one electron-volt
+   is `e_charge` joules). Then simulate it for ten gyrations at 80 steps each and
+   measure the radius and the period.
+2. **Euler per gyration.** For Euler with $\omega\,\mathrm{dt} = 0.1$, predict the factor by
+   which the kinetic energy grows in one gyration. Then run 63 steps.
+3. **A velocity selector.** A proton in $E = 10^4$ V/m (along $y$) and $B = 0.1$ T (along
+   $z$) is launched along $+x$ at 0.9, 1.0 and 1.1 times $E/B$. Predict which goes straight
+   and which way the others bend, then run it.
+
+### Modify the code
+
+4. **Break the Boris step.** Make each of these changes in turn: flip the sign of the
+   rotation, leave out the factor $1/2$ in `t`, replace `s` by `t`, keep only the first
+   half kick, and remove the electric kicks. Predict which of the chapter's checks
+   (speed, radius, period, sense of rotation, drift) notice each, then run them.
+5. **A bigger gyroradius.** Repeat the bottle with the speed set to $3\times10^5$ and
+   $3\times10^6$ m/s (scale the run time so the number of bounces is the same). Predict
+   how the spread in $\mu$ changes.
+6. **Longer and finer.** Run RK4 and Boris for 1000 gyrations at 200 steps per
+   gyration. Which has the smaller kinetic energy change, and which the smaller phase error?
+
+### Build from scratch
+
+7. **A mass spectrometer.** Singly charged ions of mass 12, 13 and 14 atomic mass units
+   enter a region $y \ge 0$ of uniform $B = 0.1$ T along $z$ with $v = 10^5$ m/s along $+y$,
+   and land back on $y = 0$. Predict where, then simulate with `boris_step` and a field
+   function that is zero for $y < 0$, interpolating the landing point between the two
+   steps that straddle $y = 0$.
+
+### Reflection
+
+8. What did the numerics tell you about Boris that the formula $r = mv/|q|B$ did not?
+   Which of our checks could not see a sign error, and why?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Predict 1.** $v = \sqrt{2K/m}$ = 1.384e7 m/s (0.046 $c$), $r = mv/eB$ = 0.14450 m and
+$T = 2\pi m/eB$ = 65.59 ns. The simulation starts at $(r, 0, 0)$ with $B = 1$ T and gives a
+radius 6.5e-7 below the formula and a period 5.1e-4 above it (65.63 ns), the same
+numbers as the electron at 80 steps per gyration, because only $\omega\,\mathrm{dt}$ matters.
+Relativistically the kinetic energy is 1.07e-3 of the rest energy, so the true radius and
+period are about 0.1% larger than these; the non-relativistic answer is good to that level.
+
+```julia
+K = 1e6 * e_charge                                  # J, 1 MeV
+v1 = sqrt(2K / m_proton); r1 = m_proton * v1 / e_charge; T1 = 2π * m_proton / e_charge
+println(v1, " m/s = ", v1 / c_light, " c; r = ", r1, " m; T = ", T1, " s; K / (m c^2) = ", K / (m_proton * c_light^2))
+X1, _ = trajectory(boris_step, [r1, 0.0, 0.0], [0.0, v1, 0.0]; qm = qm_p, E = E_none, B = x -> [0.0, 0.0, 1.0], dt = T1 / 80, nsteps = 800)
+c1 = upward_crossings((0:800) * T1 / 80, X1[2, :])
+println("radius ", (maximum(X1[1, :]) - minimum(X1[1, :])) / 2 / r1 - 1, ", period ", (c1[end] - c1[1]) / (length(c1) - 1) / T1 - 1)
+```
+
+**Predict 2.** $(1 + 0.01)^{63}$ = 1.872 (or 1.869 for the 62.8 steps of an exact gyration). The
+run of 63 Euler steps with `dt = 0.1 / ω` gives 1.872.
+
+**Predict 3.** Only 1.0 goes straight: its largest $|y|$ is 4e-17 m, which is rounding. At
+0.9 the magnetic force is smaller than $qE$, so the proton is pushed toward $+y$; at 1.1 it is
+larger and the proton bends toward $-y$. Both deviate by at most 2.09 mm, a cycloid in
+the drift frame. After three gyrations $x$ is 0.19679, 0.19678 and 0.19678 m for
+0.9, 1.0 and 1.1, all close to $(E/B)\cdot3T$ = 0.19678 m.
+
+```julia
+for f in (0.9, 1.0, 1.1)
+    Xs3, _ = trajectory(boris_step, zeros(3), [f * E0 / Bd, 0.0, 0.0]; qm = qm_p, E = E_y, B = B_z, dt = T_p / 100, nsteps = 300)
+    println(f, ": y from ", minimum(Xs3[2, :]), " to ", maximum(Xs3[2, :]), ", x at the end ", Xs3[1, end])
+end
+```
+
+**Modify 4.** The variants below were run through the chapter's checks (80 steps per
+gyration; the drift at 100 steps per gyration for the proton). Each entry is
+the relative speed change, the relative period error, the relative radius error, the
+proton's $xv_y - yv_x$ and the relative drift error:
+
+| variant | speed | period | radius | sense | drift |
+|---|---|---|---|---|---|
+| correct | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | 3.29e-4 |
+| rotation sign flipped | 4.4e-16 | 5.14e-4 | -6.5e-7 | **+96.7** | **-2.00** |
+| `t` without the 1/2 | 6.7e-16 | **-0.499** | **-0.500** | -104.0 | **-0.499** |
+| `s = t` | **0.22** | **0.997** | **0.937** | -333.8 | **0.997** |
+| only the first half kick | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-0.500** |
+| no electric kicks | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-1.00** |
+
+(A bold entry fails its check; the period and radius are measured over four gyrations.) So the flipped sign is invisible to speed, radius and period and is caught by
+the sense of rotation and the drift. A rotation angle that is wrong by a factor 2 is caught by
+the period, the radius and the drift, but not by the speed. The speed check catches only
+`s = t`, which is not a rotation. The two missing-kick variants are caught only by the
+drift. The code is `boris_variant`, with the five changes as keyword flags.
+
+```julia
+function boris_variant(; flip = false, half = true, s_is_t = false, first_kick_only = false, no_kicks = false)
+    return function (x, v, dt, qm, E, B)
+        x = x + v * dt / 2
+        no_kicks || (v = v + qm * E(x) * dt / 2)
+        t = qm * B(x) * dt / (half ? 2 : 1)
+        s = s_is_t ? t : 2t / (1 + dot(t, t))
+        v = flip ? v + cross(s, v + cross(t, v)) : v + cross(v + cross(v, t), s)
+        (no_kicks || first_kick_only) || (v = v + qm * E(x) * dt / 2)
+        x = x + v * dt / 2
+        return x, v
+    end
+end
+```
+
+Pass `boris_variant(flip = true)` and so on, wherever `boris_step` is used, to `measure_orbit`
+and `trajectory`. Not every change is a bug: doing one full kick before the rotation
+instead of two half kicks also gave a drift error of 3.29e-4, so we do not claim that the two half kicks are the
+only correct arrangement, only that the symmetric one is time-reversible.
+
+**Modify 5.** Gyroradii at the middle are 0.344, 1.148 and 3.444 mm. The turning points
+are $\pm$52.728, $\pm$52.72 and about $\pm$52.63 mm, against a prediction of 52.78 mm, and the spread of
+$\mu$ is 4.5e-5, 5.0e-4 and 4.5e-3: it grows by 11 and then 9 for each tripling of the
+speed, about the factor $3^2 = 9$ we expect if it grows like the gyroradius squared. The invariant is
+better for a smaller gyroradius. (The fastest electron, $3\times10^6$ m/s, is 1% of $c$.) The run:
+replace `speed` in the start velocity by `sp` and use `nb = round(Int, 1.8e-6 * 1e6 / sp / dt)`.
+
+**Modify 6.** RK4 at 200 steps per gyration ends with a kinetic energy ratio of 0.999997 and a
+phase error of $-5.1\times10^{-5}$ rad; Boris ends at 0.99999999999993 with a phase error of
+$-0.517$ rad. So the trade-off survives the finer step. Boris still keeps the energy to rounding while
+RK4 still loses some (2.7e-6 of it, down from 23%), and RK4 still has the smaller phase error
+(Boris's has fallen from 8.1 gyrations to 0.08, a factor of about 100 for ten times the steps, as
+second order promises). Use the `long-run` cell with `steps_g = 200`.
+
+**Build 7.** An ion goes half a circle and lands at $x = 2mv/eB$ = 0.24874, 0.26947 and
+0.29020 m, 2.07 cm apart. The simulation gives 0.2487425, 0.2694711 and 0.2901996 m,
+within 2.7e-7 of the formula (relative, at 100 steps per gyration, so a half gyration is 50 steps). The
+index shift in the code: `X[2, 2:end] .< 0` is numbered from the second column, so adding 1 gives the first column with $y < 0$.
+
+```julia
+amu = 1.66053906660e-27     # kg
+function land(mass_u; B_ms = 0.1, v_sel = 1e5)
+    qm = e_charge / (mass_u * amu)
+    dtm = (2π / (qm * B_ms)) / 100
+    X, _ = trajectory(boris_step, zeros(3), [0.0, v_sel, 0.0]; qm = qm, E = E_none, B = x -> x[2] >= 0 ? [0.0, 0.0, B_ms] : [0.0, 0.0, 0.0], dt = dtm, nsteps = 100)
+    i = findfirst(X[2, 2:end] .< 0) + 1                  # first column below y = 0
+    return X[1, i-1] + (X[1, i] - X[1, i-1]) * (0 - X[2, i-1]) / (X[2, i] - X[2, i-1])
+end
+println([land(m) for m in (12, 13, 14)], " m; paper ", [2m * amu * 1e5 / (e_charge * 0.1) for m in (12, 13, 14)])
+```
+
+**Reflection.** The formula gave the circle; the numerics showed that a method can keep
+the circle's energy exactly (Boris) and still be wrong about *where* on the circle the
+particle is, or keep the phase (RK4 at a fine step) and lose energy, so the right test
+depends on the question. Speed, radius and period could not see a sign error: a rotation
+in the wrong sense has the same length, the same radius and the same period. Only the
+sense of rotation and the drift could, and the drift needed the electric field. Boris
+conserving the speed is a property of the *method*, true by construction, and the
+real tests were the period (and its order), the drift, the Biot-Savart sums against closed forms
+and the bottle.
+
+:::
