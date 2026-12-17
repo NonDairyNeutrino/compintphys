@@ -1,0 +1,627 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/19-tunneling.ipynb
+---
+
+# Wave Packets and Tunneling {#sec-tunneling}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+An electron with 1 eV of kinetic energy, a de Broglie wavelength of about 1.2 nm, runs into a barrier 2 eV high and 0.5 nm thick. Classically it has too little energy to climb the barrier, so it always bounces back. A wave behaves differently. The wave function does not stop at the edge: it decays inside, and if the barrier is thin enough some of it comes out the other side. How much? And how does the answer change with the width of the barrier, or the energy of the electron?
+
+This is not a curiosity. The tip of a scanning tunneling microscope never touches the surface, and the current that crosses the gap depends exponentially on its width. An alpha particle leaves a nucleus by crossing a barrier it cannot classically climb. Both are the exponential of this chapter.
+
+Chapter 18 solved the time-independent equation: standing states with sharp energies. A particle that *arrives* is a moving packet, so now we need the time-dependent equation, and a time stepper. The stepper has a surprise in it. The obvious scheme, Euler's, fails here for a reason no choice of time step can cure, and the scheme that works is one whose central property (it cannot lose probability) is built into its algebra. That makes it a weak check of itself, so we will test the physics with checks that are not built in.
+
+## The pen-and-paper model
+
+Knight Chapters 39 and 40 have the full treatment. We need only the recap.
+
+**The equation.** The wave function obeys
+$$i\hbar\,\frac{\partial\psi}{\partial t} = H\psi, \qquad H\psi = -\frac{\hbar^2}{2m}\,\frac{\partial^2\psi}{\partial x^2} + V(x)\,\psi,$$
+with $|\psi|^2$ the probability per unit length and $\int|\psi|^2\,\mathrm{d}x = 1$. This is the equation of Chapter 18 with its right-hand side $E\psi$ replaced by $i\hbar\,\partial\psi/\partial t$. A state of definite energy just gets a rotating phase $e^{-iEt/\hbar}$, which is why Chapter 18 could ignore time.
+
+**A Gaussian packet.** A particle that is *somewhere* with a *nearly* definite momentum is
+$$\psi(x, 0) = (2\pi\sigma^2)^{-1/4}\,e^{-(x-x_0)^2/(4\sigma^2)}\,e^{ik_0x}.$$
+Here $|\psi|^2$ is a bump of standard deviation $\sigma$ centred on $x_0$, and the factor $e^{ik_0x}$ gives it mean momentum $\hbar k_0$. A bump of width $\sigma$ is made of waves with a spread of wave numbers $\sigma_k = 1/(2\sigma)$ (the uncertainty relation, with equality for a Gaussian), and so a spread of energy $\Delta E = (\hbar^2k_0/m)\,\sigma_k$.
+
+**Free motion.** The centre of the packet moves at the *group* velocity $\hbar k_0/m$ (not the phase velocity), and the packet spreads, because the wave-number components travel at different speeds:
+$$\sigma(t) = \sigma_0\sqrt{1 + \left(\frac{\hbar t}{2m\sigma_0^2}\right)^2}.$$
+We state this without derivation.
+
+**A rectangular barrier.** For a plane wave (a single energy $E$) meeting a barrier of height $V_0$ and width $a$, matching $\psi$ and $\psi'$ at the two edges gives the transmission probability
+$$T = \frac{1}{1 + \dfrac{V_0^2\sinh^2\kappa a}{4E(V_0 - E)}}, \qquad \kappa = \frac{\sqrt{2m(V_0 - E)}}{\hbar}\qquad (E < V_0).$$
+For $E > V_0$ replace $\kappa$ by $q = \sqrt{2m(E - V_0)}/\hbar$, $\sinh$ by $\sin$ and $V_0 - E$ by $E - V_0$. In the limit $E = V_0$ the formula becomes $T = 1/(1 + mV_0a^2/2\hbar^2)$. The reflection probability is $R = 1 - T$. For a wide barrier $\sinh\kappa a \approx e^{\kappa a}/2$, so $T \propto e^{-2\kappa a}$ and $\ln T$ falls with slope $-2\kappa$ against $a$. We take these on trust (Knight has the matching).
+
+**A caveat to say aloud.** That formula is for *one* energy. A packet has a spread of energies, so what a simulation produces is $T$ *averaged* over the packet's momentum distribution,
+$$T_\text{packet} = \int |\phi(k)|^2\,T(E_k)\,\mathrm{d}k, \qquad |\phi(k)|^2 \propto e^{-(k-k_0)^2/(2\sigma_k^2)}.$$
+We will compare with both and see which wins, and when.
+
+## The computational model
+
+### Units, and complex numbers
+
+We keep the units of Chapter 18, electron-volts and nanometres, and add femtoseconds for time. Then every number is of order one. We build $\hbar$ in eV fs and the electron mass in eV fs$^2$/nm$^2$ from the same SI constants, so that $\hbar^2/2m$ comes out as Chapter 18's 0.0381 eV nm$^2$. The first line is `using LinearAlgebra`, the standard library of Chapters 4, 12 and 18.
+
+```{julia}
+#| label: units
+using LinearAlgebra
+hbar_SI = 1.054571817e-34    # J s, reduced Planck constant
+m_e = 9.1093837015e-31       # kg, electron mass
+eV = 1.602176634e-19         # J per electronvolt
+hbar2_2m = hbar_SI^2 / (2m_e) / eV * 1e18   # eV nm^2, the combination hbar^2/2m (Chapter 18)
+hbar = hbar_SI / eV * 1e15   # eV fs, hbar with time in femtoseconds
+m = hbar^2 / (2 * hbar2_2m)  # eV fs^2/nm^2, the electron mass in these units
+println("m = ", round(m; digits = 4), " eV fs^2/nm^2,  hbar^2/2m = ", round(hbar2_2m; digits = 5), " eV nm^2")
+k_of_E(E) = sqrt(E / hbar2_2m)               # 1/nm, from E = hbar^2 k^2 / 2m
+println("E = 1 eV: k = ", round(k_of_E(1.0); digits = 4), " 1/nm, wavelength = ", round(2pi / k_of_E(1.0); digits = 4),
+        " nm, speed = ", round(hbar * k_of_E(1.0) / m; digits = 4), " nm/fs")
+@assert abs(hbar * k_of_E(1.0) / m - sqrt(2 * eV / m_e) * 1e-6) < 1e-9   # the same speed from SI, 1 m/s = 1e-6 nm/fs
+```
+
+The last two lines check the units: an electron of 1 eV has a wavelength of 1.23 nm and moves at 0.593 nm/fs, or 593 km/s. The `@assert` computes the speed again in SI, $\sqrt{2\,(1\ \text{eV})/m_e}$ in m/s, and converts (1 m/s is $10^{-6}$ nm/fs). The tolerance is $10^{-9}$ nm/fs: the same constants written two ways agree to round-off, and a slip in the factors $10^{15}$ or $10^{18}$ would not. This is the only place the conversion is tested. The simulation and the formulas below both use `hbar2_2m`, so no later comparison could see a wrong one.
+
+The wave function is now a *complex* vector, so new Julia is needed. Chapters 12 and 15 gave us `im`, `cis(θ)` ($=e^{i\theta}$), `abs2(z)` ($=|z|^2$, with no square root) and `real`. Two more are needed. `conj(z)` is the complex conjugate $\psi^*$, which we need for the mean energy $\int\psi^*H\psi\,\mathrm{d}x$. And `sum(abs2, psi)` sums `abs2` of every entry, a function given as the first argument of `sum`. Broadcasting (`.*`, `@.`) works on complex arrays just as on real ones.
+
+### Grid, Hamiltonian, packet
+
+The grid has cell centres $x_j = -L/2 + (j - \tfrac12)\,\mathrm{d}x$, so $x = 0$ falls on the *edge* between two cells (Chapter 18's grid had points at the walls instead). A barrier $|x| < a/2$ then contains exactly $a/\mathrm{d}x$ points, and `make_grid` asserts that the barrier has width $a$: with a point *at* 0 a barrier can come out one cell too wide. Each row of the Hamiltonian matrix is the equation at one grid point,
+$$(H\psi)_j = -\frac{\hbar^2}{2m}\,\frac{\psi_{j+1} - 2\psi_j + \psi_{j-1}}{\mathrm{d}x^2} + V_j\psi_j,$$
+the second difference of Chapter 8. The walls are the missing neighbours: $\psi = 0$ just outside the box, a hard wall that *reflects*. We keep the box large and stop each run before any weight reaches a wall (Problem 4 builds an absorbing edge instead).
+
+`Tridiagonal(lower, diag, upper)` stores only the three diagonals ($3N$ numbers instead of $N^2$) and Julia uses that structure in products and in solves. It is the cousin of Chapter 18's `SymTridiagonal`, without the symmetry requirement. `fill(v, n)` makes a vector of $n$ copies of `v`. In `make_grid(; L, dx, V0 = 0.0, a = 0.0)` the semicolon means "all keywords", and a bare `dx` passes the variable called `dx`.
+
+```{julia}
+#| label: grid
+function make_grid(; L, dx, V0 = 0.0, a = 0.0)
+    N = round(Int, L / dx)
+    x = [-L / 2 + (j - 1 / 2) * dx for j in 1:N]       # nm, cell centres; x = 0 is a cell edge
+    V = [abs(xj) < a / 2 ? V0 : 0.0 for xj in x]       # eV, a barrier of width a centred on x = 0
+    @assert abs(count(!iszero, V) * dx - (V0 == 0 ? 0.0 : a)) < 1e-9   # the barrier has the width a
+    return x, V
+end
+function hamiltonian(V; dx, kin = hbar2_2m)
+    t = kin / dx^2                                       # eV
+    return Tridiagonal(fill(-t, length(V) - 1), 2t .+ V, fill(-t, length(V) - 1))
+end
+function gaussian_packet(x; x0, k0, sigma, dx)
+    psi = @. exp(-(x - x0)^2 / (4 * sigma^2)) * cis(k0 * x)      # a complex vector
+    return psi ./ sqrt(sum(abs2, psi) * dx)                      # normalised: the sum of |psi|^2 dx is 1
+end
+norm2(psi; dx) = sum(abs2, psi) * dx
+mean_x(psi, x; dx) = sum(x .* abs2.(psi)) * dx
+width_x(psi, x; dx) = sqrt(sum(x .^ 2 .* abs2.(psi)) * dx - mean_x(psi, x; dx)^2)
+
+dx = 0.05                      # nm
+x, V = make_grid(; L = 160.0, dx)
+H = hamiltonian(V; dx)
+E0 = 1.0                       # eV
+k0 = k_of_E(E0)                # 1/nm
+sigma = 4.0                    # nm
+psi = gaussian_packet(x; x0 = -30.0, k0, sigma, dx)
+E_mean = real(sum(conj.(psi) .* (H * psi)) * dx)     # eV, <psi|H|psi>
+println(size(H), " grid points; norm = ", norm2(psi; dx), "; <x> = ", round(mean_x(psi, x; dx); digits = 6), " nm, width = ", round(width_x(psi, x; dx); digits = 6), " nm")
+println("mean energy <psi|H|psi> = ", E_mean, " eV")
+@assert abs(E_mean / E0 - 1) < 0.01
+```
+
+The mean energy is 0.995 eV, not 1.000, and the reason is the grid. A wave $e^{ikx}$ has grid kinetic energy $2(\hbar^2/2m)(1 - \cos k\,\mathrm{d}x)/\mathrm{d}x^2$, lower than $\hbar^2k^2/2m$ by the fraction $(k\,\mathrm{d}x)^2/12$, which is 0.55 % here ($k\,\mathrm{d}x = 0.256$). The packet's own spread adds back $\hbar^2/(8m\sigma^2) = 0.0006$ eV. That accounts for $0.0055 - 0.0006 = 0.0049$ eV, which is the missing amount (1 minus 0.9951). This is *numerical dispersion*, the disease Chapter 8's grid wave equation had: the grid makes short waves travel slower. The `@assert` tolerance of 1 % is that 0.5 % with room to spare, and it is a real check on the packet's momentum: a wrong phase factor, say `cis(2 * k0 * x)`, gives nearly four times the energy.
+
+### Euler's method fails
+
+The obvious scheme is Chapter 1's: $\psi_\text{new} = \psi - (i\,\mathrm{d}t/\hbar)\,H\psi$. For a Hermitian $H$ one step multiplies $\int|\psi|^2$ by
+$$\frac{\|(1 - i a H)\psi\|^2}{\|\psi\|^2} = 1 + a^2\,\frac{\langle H^2\rangle}{1} \qquad\text{with } a = \mathrm{d}t/\hbar,$$
+exactly, because the $i$ turns the cross terms into a sum of squares, which never cancels. The norm grows at every step and for every $\mathrm{d}t$. The cell checks the identity for the first step of `euler_norms` (a test of our code against that algebra, not of the physics) and then runs 40 steps, keeping the norm after each.
+
+```{julia}
+#| label: euler
+function euler_norms(H, psi; dt, nsteps, dx)
+    out = Float64[]
+    for n in 1:nsteps
+        psi = psi .- (im * dt / hbar) .* (H * psi)        # psi + dt * (-i H psi / hbar)
+        push!(out, norm2(psi; dx))
+    end
+    return out
+end
+dt = 0.1                      # fs
+growth_one = euler_norms(H, psi; dt, nsteps = 1, dx)[1] / norm2(psi; dx)
+growth_formula = 1 + (dt / hbar)^2 * sum(abs2, H * psi) / sum(abs2, psi)
+println("one Euler step: norm^2 grows by ", growth_one, ";  1 + (dt/hbar)^2 <H^2> = ", growth_formula)
+@assert abs(growth_one - growth_formula) < 1e-12
+Eu = euler_norms(H, psi; dt, nsteps = 40, dx)
+println("norm^2 after 1 and 10 steps: ", Eu[[1, 10]], ";  growth_formula^10 = ", growth_formula^10)
+println("order of magnitude (log10) of norm^2 after 20, 30, 40 steps: ", round.(log10.(Eu[[20, 30, 40]]); digits = 0))
+println("first step with norm^2 above 2: ", findfirst(>(2.0), Eu))
+lambda_max = 4 * hbar2_2m / dx^2            # eV, the largest eigenvalue of H on this grid, about
+println("highest grid mode: ", round(lambda_max; digits = 1), " eV, norm^2 per step times ", round(1 + (lambda_max * dt / hbar)^2; digits = 0))
+@assert Eu[10] < 1.3 && Eu[40] > 1e20
+```
+
+There are two stages. For about 14 steps the norm grows as the identity predicts for the smooth packet ($1.0229^{10} = 1.2542$ against the measured 1.2545 at step 10). Then it explodes. The grid has modes of very short wavelength, up to $\lambda_\text{max} \approx 4(\hbar^2/2m)/\mathrm{d}x^2 = 61$ eV, whose norm squared is multiplied per step by $1 + (\lambda_\text{max}\mathrm{d}t/\hbar)^2 = 87$. They start at round-off, $10^{-16}$ in amplitude, and take over when the product $10^{-32}\times87^n$ reaches 1, at $n \approx 16$ (observed: step 15). The exact values from step 20 on depend on round-off, so we quote only their orders of magnitude. Shrinking $\mathrm{d}t$ only *delays* the blow-up (Problem 3 shows by how much). The stability rule of Chapter 12 for decaying systems does not carry over, because here $H$'s eigenvalues give $|1 - i a E| > 1$ for any $a$.
+
+### Crank-Nicolson
+
+Average the "now" and "then" slopes, the trapezoid of Chapter 4 applied to time stepping:
+$$\left(1 + \frac{i\,\mathrm{d}t}{2\hbar}H\right)\psi_\text{new} = \left(1 - \frac{i\,\mathrm{d}t}{2\hbar}H\right)\psi_\text{old}.$$
+For an eigenstate with energy $E$ the step multiplies the state by $(1 - iaE)/(1 + iaE)$ with $a = \mathrm{d}t/2\hbar$. Numerator and denominator are complex conjugates, so the factor has modulus *exactly* 1: it only rotates the phase, by $-2\arctan(aE)$ against the true $-E\,\mathrm{d}t/\hbar$. The map is *unitary*. The norm cannot change, and the phase error is of order $\mathrm{d}t^2$.
+
+Each step is a tridiagonal linear solve $A\psi_\text{new} = B\psi_\text{old}$. Here `I` is the identity matrix (Chapter 18), and `lu(A)` is the LU *factorisation* of $A$: the elimination of Chapter 12 done once and stored. `F \ b` with a factorisation `F` is then only the cheap back-substitution. $A$ never changes during a run, so we factor it once. The cell prints the types to show that Julia kept the tridiagonal structure, and times the 1000 steps against solving `A \ b` afresh every step. (`@elapsed expr` gives the seconds `expr` took. The first call compiles, so we warm up.)
+
+```{julia}
+#| label: crank-nicolson
+function make_cn(H; dt)
+    alpha = dt / (2hbar)
+    A = I + (im * alpha) * H          # 1 + i H dt / 2 hbar
+    B = I - (im * alpha) * H          # 1 - i H dt / 2 hbar
+    return lu(A), B                   # factor A once; B is applied by multiplication
+end
+cn_step(F, B, psi) = F \ (B * psi)
+function evolve(F, B, psi, nsteps)
+    for n in 1:nsteps
+        psi = cn_step(F, B, psi)
+    end
+    return psi
+end
+function evolve_resolving(A, B, psi, nsteps)          # the same, solving with A from scratch each step
+    for n in 1:nsteps
+        psi = A \ (B * psi)
+    end
+    return psi
+end
+F, B = make_cn(H; dt)
+println(typeof(H), "\n", typeof(F))
+evolve(F, B, psi, 1); evolve_resolving(I + (im * dt / (2hbar)) * H, B, psi, 1)      # warm-up
+t_cn = @elapsed psi_1000 = evolve(F, B, psi, 1000)
+t_re = @elapsed evolve_resolving(I + (im * dt / (2hbar)) * H, B, psi, 1000)
+println("after 1000 CN steps (100 fs): norm - 1 = ", norm2(psi_1000; dx) - 1)
+println("time for 1000 steps: ", round(t_cn; digits = 2), " s with one factorisation, ", round(t_re; digits = 2), " s solving afresh each time")
+E_after = real(sum(conj.(psi_1000) .* (H * psi_1000)) * dx)
+println("mean energy after 1000 steps minus before: ", E_after - E_mean, " eV")
+@assert abs(norm2(psi_1000; dx) - 1) < 1e-10
+@assert abs(E_after - E_mean) < 1e-9
+```
+
+The norm differs from 1 by round-off only, accumulated over 1000 steps; the tolerance $10^{-10}$ allows a thousand times that. Both timings are small, and the factorisation is the faster of the two, but only by a modest factor. We use it because the matrix does not change, a habit that pays more in two dimensions. A dense matrix would cost a factorisation of order $N^3$; the tridiagonal one is of order $N$.
+
+Be honest about these two checks. The norm is conserved *by construction*, as is the mean energy: $\psi_\text{new}$ is a function of $H$ applied to $\psi$, so $\langle H\rangle$ cannot change either. They show that we typed the two signs, the factorisation and a Hermitian $H$ correctly. They say nothing about whether the packet moves at the right speed, spreads at the right rate or is transmitted by the right amount. For those we need checks that are not built in.
+
+## Checking the result
+
+### Group velocity
+
+The packet's centre should move at $\hbar k_0/m$.
+
+```{julia}
+#| label: group-velocity
+v_g = hbar * k0 / m                         # nm/fs
+moved = mean_x(psi_1000, x; dx) - mean_x(psi, x; dx)
+println("group velocity hbar k0/m = ", round(v_g; digits = 5), " nm/fs; distance in 100 fs = ", round(v_g * 100; digits = 3), " nm, simulated ", round(moved; digits = 3))
+println("relative difference ", moved / (v_g * 100) - 1)
+@assert abs(moved / (v_g * 100) - 1) < 0.02
+```
+
+The simulated packet is 1.7 % short. That is not noise, and it has two parts that we can compute. Grid dispersion cuts the group velocity by $\sin(k\,\mathrm{d}x)/(k\,\mathrm{d}x) = 0.98907$ (minus 1.09 %), and Crank-Nicolson's phase error by $1/(1 + (\omega\,\mathrm{d}t/2)^2) = 0.99426$ with $\omega = E/\hbar = 1.52$ fs$^{-1}$ (minus 0.57 %). The product is 0.98339, or $-1.66\,\%$, which is what we see. We used the coarse $\mathrm{d}x = 0.05$ nm and $\mathrm{d}t = 0.1$ fs on purpose, to make the dispersion visible. The tolerance of 2 % is those two effects. The later runs use $\mathrm{d}x = 0.0125$ nm, which makes the grid dispersion 16 times smaller, and the spreading cell also uses $\mathrm{d}t = 0.02$ fs, which makes the Crank-Nicolson error 25 times smaller.
+
+### Spreading
+
+A fresh packet with $\sigma_0 = 1$ nm in a 60 nm box, run on a finer grid ($\mathrm{d}t = 0.02$ fs: the width depends on the curvature of $\omega(k)$, which Crank-Nicolson resolves less well than the position), compared with the spreading law at 5 fs intervals. The law was used neither to build the packet nor the stepper, so this is a real test.
+
+```{julia}
+#| label: spreading
+function spreading(; sigma0, E0, times, dx = 0.0125, dt = 0.02, L = 60.0)
+    x, V = make_grid(; L, dx)
+    F, B = make_cn(hamiltonian(V; dx); dt)
+    psi = gaussian_packet(x; x0 = -15.0, k0 = k_of_E(E0), sigma = sigma0, dx)
+    widths = Float64[width_x(psi, x; dx)]
+    centres = Float64[mean_x(psi, x; dx)]
+    t_now = 0.0
+    for t in times
+        psi = evolve(F, B, psi, round(Int, (t - t_now) / dt))
+        t_now = t
+        push!(widths, width_x(psi, x; dx))
+        push!(centres, mean_x(psi, x; dx))
+    end
+    return widths, centres
+end
+sigma_exact(t; sigma0) = sigma0 * sqrt(1 + (hbar * t / (2m * sigma0^2))^2)
+ts = [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]   # fs
+w_sim, c_sim = spreading(; sigma0 = 1.0, E0 = 1.0, times = ts[2:end])
+w_exact = sigma_exact.(ts; sigma0 = 1.0)
+println("t (fs):           ", ts)
+println("sigma sim (nm):   ", round.(w_sim; digits = 4))
+println("sigma exact (nm): ", round.(w_exact; digits = 4))
+println("largest relative difference: ", maximum(abs.(w_sim ./ w_exact .- 1)))
+println("<x> at 25 fs: ", round(c_sim[end]; digits = 4), " nm, expected ", round(-15.0 + v_g * 25; digits = 4), " nm")
+@assert maximum(abs.(w_sim ./ w_exact .- 1)) < 0.005
+@assert abs((c_sim[end] + 15) / (v_g * 25) - 1) < 0.005
+w_wrong = 1.0 .+ hbar .* ts ./ (2m * 1.0)       # a wrong law: linear growth, no square root
+println("a linear-growth guess would give ", round(w_wrong[end]; digits = 3), " nm at 25 fs, against ", round(w_sim[end]; digits = 3), " nm simulated")
+```
+
+The largest difference is 0.22 %. We assert 0.5 %, about twice that: the check is meant to fail for a wrong law, not for the last digit. The centre moved as it should (the second assert; $-0.1867$ against $-0.1726$ nm out of 15 nm moved is the same 0.1 %). @fig-norm shows both results: on the left the two norms, Euler's exploding after its 14 quiet steps and Crank-Nicolson's flat at 1, on the right the widths.
+
+```{julia}
+#| label: fig-norm
+#| fig-cap: "Left: the norm squared of the wave function against step number for explicit Euler and for Crank-Nicolson at dt = 0.1 fs, on a logarithmic axis. Right: the width of a free packet (sigma0 = 1 nm) against time, from the spreading law (line) and from the simulation (dots)."
+#| fig-alt: "Two panels. Left, a logarithmic vertical axis: the blue Euler curve sits near 1 for about the first 14 steps, then rises steeply and from about step 20 climbs along a straight line to roughly 1e48 at step 40. The orange Crank-Nicolson line stays flat at 1 for all 40 steps. Right: a rising curve of packet width from 1.0 nm at 0 fs to about 1.76 nm at 25 fs, curving upward. Six orange dots at 0, 5, 10, 15, 20 and 25 fs lie on the curve."
+function cn_norms_run(F, B, psi; nsteps, dx)
+    out = Float64[]
+    for n in 1:nsteps
+        psi = cn_step(F, B, psi)
+        push!(out, norm2(psi; dx))
+    end
+    return out
+end
+cn_norms = cn_norms_run(F, B, psi; nsteps = 40, dx)
+println("CN norm^2 over 40 steps: min ", minimum(cn_norms), ", max ", maximum(cn_norms))
+fig = Figure(size = (900, 380))
+ax1 = Axis(fig[1, 1]; xlabel = "step number", ylabel = "norm squared", yscale = log10, title = "norm, dt = 0.1 fs")
+lines!(ax1, 1:40, Eu; label = "explicit Euler")
+lines!(ax1, 1:40, cn_norms; label = "Crank-Nicolson")
+axislegend(ax1; position = :lt)
+ax2 = Axis(fig[1, 2]; xlabel = "t (fs)", ylabel = "width sigma (nm)", title = "free packet, sigma0 = 1 nm")
+tt = 0:0.5:25
+lines!(ax2, tt, sigma_exact.(tt; sigma0 = 1.0); label = "spreading law")
+scatter!(ax2, ts, w_sim; color = :darkorange, label = "simulation")
+axislegend(ax2; position = :lt)
+fig
+```
+
+### Order of accuracy
+
+The Crank-Nicolson step is second order in $\mathrm{d}t$, and the three-point difference second order in $\mathrm{d}x$. We test both against the exact *continuum* free packet, in which $\sigma_0^2$ is replaced by the complex $s = \sigma_0^2 + i\hbar t/2m$. The prefactor $\sqrt{\sigma_0^2/s}$ matters: it is a phase, and the error we measure is the $L^2$ norm of the *difference* $\psi - \psi_\text{exact}$, which sees it. (Our first attempt left it out, and the errors did not shrink with $\mathrm{d}x$ at all.) We halve each step in turn with the other held small.
+
+```{julia}
+#| label: order
+function free_exact(x, t; x0, k0, sigma0)
+    s = sigma0^2 + im * hbar * t / (2m)                 # complex width parameter, sigma0^2 at t = 0
+    envelope = @. exp(-(x - x0 - hbar * k0 * t / m)^2 / (4 * s))
+    phase = @. cis(k0 * x - hbar * k0^2 * t / (2m))
+    return (2pi * sigma0^2)^(-1 / 4) * sqrt(sigma0^2 / s) .* envelope .* phase
+end
+function free_error(; dx, dt, tfin = 10.0, sigma0 = 1.0, E0 = 1.0, L = 40.0)
+    x, V = make_grid(; L, dx)
+    F, B = make_cn(hamiltonian(V; dx); dt)
+    k0 = k_of_E(E0)
+    psi = evolve(F, B, gaussian_packet(x; x0 = -8.0, k0, sigma = sigma0, dx), round(Int, tfin / dt))
+    return sqrt(sum(abs2, psi .- free_exact(x, tfin; x0 = -8.0, k0, sigma0)) * dx)     # L2 error
+end
+dts = [0.4, 0.2, 0.1, 0.05]                              # fs
+errs_dt = [free_error(; dx = 0.01, dt = d) for d in dts]
+println("dt errors (dx = 0.01): ", round.(errs_dt; sigdigits = 3), ", ratios ", round.(errs_dt[1:end-1] ./ errs_dt[2:end]; digits = 2))
+dxs = [0.16, 0.08, 0.04, 0.02]                           # nm
+errs_dx = [free_error(; dx = d, dt = 0.01) for d in dxs]
+println("dx errors (dt = 0.01): ", round.(errs_dx; sigdigits = 3), ", ratios ", round.(errs_dx[1:end-1] ./ errs_dx[2:end]; digits = 2))
+slope_dt = log(errs_dt[1] / errs_dt[3]) / log(dts[1] / dts[3])
+slope_dx = log(errs_dx[1] / errs_dx[4]) / log(dxs[1] / dxs[4])
+println("slope in dt (0.4 to 0.1 fs): ", round(slope_dt; digits = 2), ";  slope in dx (0.16 to 0.02 nm): ", round(slope_dx; digits = 2))
+@assert 1.7 < slope_dt < 2.2
+@assert abs(slope_dx - 2) < 0.15
+```
+
+An error that quarters when the step halves has slope 2. The $\mathrm{d}x$ ratios are 3.7, 3.9, 3.9; the $\mathrm{d}t$ ratios fall to 3.2 at the smallest step, which we read as the error nearing a floor set by the grid ($\mathrm{d}x = 0.01$ nm; we did not test that reading). So we take the time slope over the first three points, with a wider tolerance (1.7 to 2.2) than the space slope ($2 \pm 0.15$). Both are real tests against an exact solution that no part of our code used. @fig-conv shows them.
+
+```{julia}
+#| label: fig-conv
+#| fig-cap: "Error of the simulated free packet against the exact solution (L2 norm) against the time step (dx = 0.01 nm) and the grid spacing (dt = 0.01 fs), on logarithmic axes. The dashed line has slope 2 and is anchored at the smallest dx point."
+#| fig-alt: "Log-log axes, error against step. Two lines slope up to the right. The orange dx line runs from about 0.016 at dx = 0.02 nm to about 0.89 at 0.16 nm, and follows a dashed gray slope-2 guide through all four of its points. The blue dt line lies lower and to the right, from about 0.013 at dt = 0.05 fs to about 0.56 at 0.4 fs, with a slightly shallower slope between its two smallest points. The legend sits at the upper left."
+fig = Figure(size = (560, 400))
+ax = Axis(fig[1, 1]; xscale = log10, yscale = log10, xlabel = "step (dt in fs, dx in nm)", ylabel = "error against exact packet")
+scatterlines!(ax, dts, errs_dt; label = "dt (dx = 0.01 nm)")
+scatterlines!(ax, dxs, errs_dx; label = "dx (dt = 0.01 fs)")
+lines!(ax, [0.02, 0.4], errs_dx[end] .* ([0.02, 0.4] ./ 0.02) .^ 2; color = :gray, linestyle = :dash, label = "slope 2")
+axislegend(ax; position = :lt)
+fig
+```
+
+### Scattering from a barrier
+
+Now the physics. The exact $T(E)$ is a function with three branches, and `T_packet` averages it over the packet's Gaussian distribution in $k$ by a plain Riemann sum over $\pm6\sigma_k$. `scatter_run` starts a packet 40 nm to the left of the barrier, runs for the time $2|x_0|/v_g$ in which it would travel twice that distance, and sums $|\psi|^2$ on each side of $x = 0$. This only means something because the packet is by then entirely clear of the barrier and of the walls. It returns a *named tuple*, `(T = ..., R = ..., norm = ...)`, whose fields are read as `r.T`. The mask `p[x .> 0]` picks the entries of `p` where the condition holds (Chapter 1's `findall` idea in one step). At the thin-barrier limit the formula gives $T \to 1$, and at $E = V_0$ exactly it has its own branch.
+
+```{julia}
+#| label: scatter
+V0 = 2.0                       # eV, barrier height
+barrier_a = 0.5                # nm, barrier width
+function T_exact(E; V0, a)
+    if E < V0
+        kappa = sqrt((V0 - E) / hbar2_2m)
+        return 1 / (1 + V0^2 * sinh(kappa * a)^2 / (4E * (V0 - E)))
+    elseif E > V0
+        q = sqrt((E - V0) / hbar2_2m)
+        return 1 / (1 + V0^2 * sin(q * a)^2 / (4E * (E - V0)))
+    else                                    # E = V0 exactly: the limit of either formula
+        return 1 / (1 + V0 * a^2 / (4 * hbar2_2m))
+    end
+end
+function T_packet(E0; sigma, V0, a)          # the exact T averaged over the packet's k distribution
+    k0 = k_of_E(E0); dk = 1 / (2sigma)
+    ks = range(k0 - 6dk, k0 + 6dk, length = 2001)
+    w = @. exp(-(ks - k0)^2 / (2dk^2))
+    return sum(w .* [T_exact(hbar2_2m * k^2; V0, a) for k in ks]) / sum(w)
+end
+println("formula checks: T(1 eV) = ", round(T_exact(1.0; V0, a = barrier_a); digits = 5), ";  a -> 0: ", T_exact(1.0; V0, a = 1e-6))
+println("at E = V0: ", T_exact(2.0; V0, a = barrier_a), ", and just below and above: ", T_exact(2.0 - 1e-6; V0, a = barrier_a), ", ", T_exact(2.0 + 1e-6; V0, a = barrier_a),
+        ";  1/(1 + m V0 a^2 / 2 hbar^2) = ", 1 / (1 + m * V0 * barrier_a^2 / (2hbar^2)))
+function scatter_run(E0; sigma, V0, a, x0 = -40.0, L = 160.0, dx = 0.0125, dt = 0.1)
+    x, V = make_grid(; L, dx, V0, a)
+    F, B = make_cn(hamiltonian(V; dx); dt)
+    k0 = k_of_E(E0)
+    psi = gaussian_packet(x; x0, k0, sigma, dx)
+    psi = evolve(F, B, psi, round(Int, 2 * abs(x0) / (hbar * k0 / m) / dt))     # long enough to travel 2|x0|
+    p = abs2.(psi) * dx
+    return (T = sum(p[x .> 0]), R = sum(p[x .< 0]), norm = sum(p))
+end
+Es = [0.3, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5, 4.0]   # eV
+sigma_wide = 6.0               # nm
+runs = [scatter_run(E; sigma = sigma_wide, V0, a = barrier_a) for E in Es]
+T_sim = [r.T for r in runs]
+T_avg = [T_packet(E; sigma = sigma_wide, V0, a = barrier_a) for E in Es]
+T_plane = [T_exact(E; V0, a = barrier_a) for E in Es]
+println("E (eV)   T_sim     T_packet  T_plane   (T_sim/T_packet - 1)")
+for k in eachindex(Es)
+    println(rpad(Es[k], 8), rpad(round(T_sim[k]; digits = 5), 10), rpad(round(T_avg[k]; digits = 5), 10), rpad(round(T_plane[k]; digits = 5), 10), round(T_sim[k] / T_avg[k] - 1; digits = 4))
+end
+println("largest |R + T - 1| = ", maximum(abs.([r.R + r.T - 1 for r in runs])))
+println("largest relative difference from T_packet: ", maximum(abs.(T_sim ./ T_avg .- 1)))
+@assert maximum(abs.(T_sim ./ T_avg .- 1)) < 0.01
+@assert all(abs.([r.R + r.T - 1 for r in runs]) .< 1e-9)
+```
+
+The first line shows that the formula returns 0.02355 at 1 eV, close to the 2 % we guessed at the start, and tends to 1 as the barrier vanishes. At $E = V_0$ the special branch agrees with the formula's limit from both sides and with the form of the paper section. The table is the result. The simulated $T$ rises from 0.0026 at 0.3 eV to 0.9992 at 3.5 eV, tracking the curve over two orders of magnitude. The largest departure from the packet average is 0.47 %, at 2.25 eV. Above the barrier height the transmission is still below 1 (0.906 at 3 eV, because a wave partly reflects from any change of potential) and reaches 0.9992 at 3.5 eV, where $qa = \pi$ and the barrier is exactly transparent, like a layer of glass one half-wavelength thick. Two cautions. First, $R + T = 1$ to $2\times10^{-12}$ is true by construction: it says no probability leaked into the walls, nothing more. Second, with $\sigma = 6$ nm the packet average and the plane-wave curve differ by at most about half a per cent, no more than the grid error, so *this scan cannot tell them apart*. The width scan below can.
+
+The grid error is real and second order. We repeat one energy at three grid spacings.
+
+```{julia}
+#| label: grid-error
+dxs_T = [0.05, 0.025, 0.0125]                               # nm
+err_T = [scatter_run(2.5; sigma = sigma_wide, V0, a = barrier_a, dx = d).T / T_packet(2.5; sigma = sigma_wide, V0, a = barrier_a) - 1 for d in dxs_T]
+println("relative error of T at 2.5 eV for dx = ", dxs_T, ": ", round.(err_T; digits = 4), ", ratios ", round.(err_T[1:end-1] ./ err_T[2:end]; digits = 2))
+@assert all(3.5 .< err_T[1:end-1] ./ err_T[2:end] .< 4.5)
+```
+
+The error is divided by 4 each time $\mathrm{d}x$ is halved, so it is second order, and it is why the scan uses 0.0125 nm: at 0.05 nm the error is 6.9 %, and the 1 % tolerance of the scan would fail. @fig-snap shows one run, at 1.5 eV, in three snapshots. In the middle one, at the moment the packet meets the barrier, the incoming and reflected waves have made a standing pattern in front of it, with a spacing of about half the wavelength, and a small tail leaks through.
+
+```{julia}
+#| label: fig-snap
+#| fig-cap: "Probability density of a 1.5 eV packet (sigma = 6 nm) meeting a 2 eV, 0.5 nm barrier (gray band), at three times. The middle panel covers a different horizontal range, -15 to 5 nm. At the end the transmitted probability is T = 0.078."
+#| fig-alt: "Three stacked panels of probability density against position. Top, t = 0 fs: one smooth bump centred near -40 nm with peak about 0.066 per nm, and a thin gray band at x = 0. Middle, t = 55 fs, zoomed to -15 to 5 nm: about thirty evenly spaced narrow peaks whose height grows toward the barrier, up to about 0.25 beside the gray band, with valleys close to but not exactly at zero; to the right of the band a small flat tail at about 0.005. Bottom, t = 110 fs: a larger bump near -40 nm with peak about 0.06 and a much smaller bump near +40 nm with peak about 0.005; nothing at the barrier."
+E_snap = 1.5
+dx_s = 0.0125; dt_s = 0.1
+xs, Vs = make_grid(; L = 160.0, dx = dx_s, V0, a = barrier_a)
+Fs, Bs = make_cn(hamiltonian(Vs; dx = dx_s); dt = dt_s)
+t_contact = 40.0 / (hbar * k_of_E(E_snap) / m)      # fs, time to reach the barrier at the group velocity
+snap_times = [0.0, t_contact, 2 * t_contact]
+function snapshots(F, B, psi, times; dt)
+    out = Vector{Vector{Float64}}()
+    t_prev = 0.0
+    for t in times
+        psi = evolve(F, B, psi, round(Int, (t - t_prev) / dt))
+        t_prev = t
+        push!(out, abs2.(psi))
+    end
+    return out
+end
+snaps = snapshots(Fs, Bs, gaussian_packet(xs; x0 = -40.0, k0 = k_of_E(E_snap), sigma = 6.0, dx = dx_s), snap_times; dt = dt_s)
+println("snapshot times (fs): ", round.(snap_times; digits = 1), "; probability right of the barrier at the last: ", round(sum(snaps[end][xs .> 0]) * dx_s; digits = 4), "; left: ", round(sum(snaps[end][xs .< 0]) * dx_s; digits = 4))
+fig = Figure(size = (800, 640))
+for (i, tsn) in enumerate(snap_times)
+    ax = Axis(fig[i, 1]; ylabel = "|psi|^2 (1/nm)", title = "t = " * string(round(tsn; digits = 0)) * " fs", xlabel = i == 3 ? "x (nm)" : "")
+    i == 2 ? xlims!(ax, -15, 5) : xlims!(ax, -70, 70)
+    vspan!(ax, -barrier_a / 2, barrier_a / 2; color = (:gray, 0.6))
+    lines!(ax, xs, snaps[i])
+end
+fig
+```
+
+### Tunneling against width
+
+At $E_0 = 1$ eV, half the barrier height, we scan the width. Classically $T = 0$ at every width. The packet average and the plane-wave formula are both compared with the simulation.
+
+```{julia}
+#| label: width-scan
+widths = [0.2, 0.4, 0.6, 0.8, 1.0, 1.2]    # nm
+Tw_sim = [scatter_run(1.0; sigma = sigma_wide, V0, a).T for a in widths]
+Tw_avg = [T_packet(1.0; sigma = sigma_wide, V0, a) for a in widths]
+Tw_plane = [T_exact(1.0; V0, a) for a in widths]
+println("a (nm)  T_sim        T_packet     T_plane")
+for k in eachindex(widths)
+    println(rpad(widths[k], 8), rpad(round(Tw_sim[k]; sigdigits = 5), 13), rpad(round(Tw_avg[k]; sigdigits = 5), 13), round(Tw_plane[k]; sigdigits = 5))
+end
+kappa1 = sqrt((V0 - 1.0) / hbar2_2m)
+slope(T) = (log(T[end]) - log(T[end-2])) / (widths[end] - widths[end-2])     # of ln T against a, last three widths
+println("slope of ln T vs a: simulation ", round(slope(Tw_sim); digits = 3), ", packet average ", round(slope(Tw_avg); digits = 3), ", plane wave ", round(slope(Tw_plane); digits = 3), ", -2 kappa = ", round(-2kappa1; digits = 3))
+println("largest |T_sim/T_packet - 1| = ", maximum(abs.(Tw_sim ./ Tw_avg .- 1)), ";  largest |T_plane/T_packet - 1| = ", maximum(abs.(Tw_plane ./ Tw_avg .- 1)))
+@assert maximum(abs.(Tw_sim ./ Tw_avg .- 1)) < 1e-3
+@assert abs(slope(Tw_sim) / (-2kappa1) - 1) < 0.01
+```
+
+$T$ falls from 0.40 at 0.2 nm to $1.9\times10^{-5}$ at 1.2 nm, a factor of about 22 000, as the barrier widens by a factor of 6. The packet average follows the simulation to $7\times10^{-5}$ (we assert $10^{-3}$), but the plane-wave formula at $E_0$ is off by up to 2.2 % (at 1.2 nm), so here the energy average matters and the simulation proves it. Averaging raises $T$ (already at 0.5 nm and 1 eV, the table above has 0.02363 for the packet and 0.02355 for the plane wave), as it would for a $T(E)$ that curves upward, and the effect grows with the width. The slope of $\ln T$ against $a$ over the last three widths is $-10.214$ for the simulation, against $-2\kappa = -10.246$: within 0.3 %, and we assert 1 %. We do not claim an exact $e^{-2\kappa a}$: the prefactor and the packet average shift the slope a little. @fig-transmission shows both scans.
+
+```{julia}
+#| label: fig-transmission
+#| fig-cap: "Transmission probability from the simulation (orange dots) and the exact plane-wave formula (blue line) on logarithmic axes. Left: against energy for a 0.5 nm, 2 eV barrier. Right: against barrier width at 1 eV; the dashed line is the large-a asymptote with slope -2 kappa, anchored at the last point."
+#| fig-alt: "Two panels with logarithmic vertical axes. Left: a blue curve of T against E from 0.2 to 4 eV, rising from about 0.002 at the left to about 1 near 3.5 eV and dipping slightly to about 0.97 at 4 eV; thirteen orange dots lie on it; legend at the lower right. Right: T against barrier width from 0.1 to 1.3 nm, falling from about 0.78 to about 0.00002, nearly straight on this axis beyond 0.5 nm; six orange dots lie on the curve, and a dashed orange line of the asymptote overlaps the curve at large width and lies above it at the smallest widths; legend at the upper right."
+fig = Figure(size = (900, 380))
+axT = Axis(fig[1, 1]; xlabel = "E (eV)", ylabel = "T", yscale = log10, title = "a = 0.5 nm, V0 = 2 eV")
+Efine = range(0.2, 4.0, length = 400)
+lines!(axT, Efine, [T_exact(E; V0, a = barrier_a) for E in Efine]; label = "plane wave, exact")
+scatter!(axT, Es, T_sim; color = :darkorange, label = "packet, simulated")
+axislegend(axT; position = :rb)
+axW = Axis(fig[1, 2]; xlabel = "barrier width a (nm)", ylabel = "T", yscale = log10, title = "E0 = 1 eV")
+afine = range(0.1, 1.3, length = 100)
+lines!(axW, afine, [T_exact(1.0; V0, a) for a in afine]; label = "plane wave, exact")
+lines!(axW, afine, Tw_plane[end] .* exp.(-2kappa1 .* (afine .- widths[end])); linestyle = :dash, label = "slope -2 kappa")
+scatter!(axW, widths, Tw_sim; color = :darkorange, label = "packet, simulated")
+axislegend(axW; position = :rt)
+fig
+```
+
+### A narrow packet
+
+The uncertainty relation $\sigma\,\sigma_k = \tfrac12$ is the trade. A packet narrow in space is broad in energy, and the plane-wave formula then stops describing it. With $\sigma = 1.5$ nm the spread is 0.13 eV, 13 % of $E_0$ (the $\sigma = 6$ nm packet's was 0.033 eV).
+
+```{julia}
+#| label: narrow
+sigma_narrow = 1.5
+r_nar = scatter_run(1.0; sigma = sigma_narrow, V0, a = 1.0, x0 = -20.0, L = 100.0)
+T_nar_avg = T_packet(1.0; sigma = sigma_narrow, V0, a = 1.0)
+T_nar_plane = T_exact(1.0; V0, a = 1.0)
+println("sigma = 1.5 nm, E0 = 1 eV, a = 1 nm: T_sim = ", round(r_nar.T; sigdigits = 4), ", T_packet = ", round(T_nar_avg; sigdigits = 4), ", T_plane(E0) = ", round(T_nar_plane; sigdigits = 4))
+println("energy spread 2 hbar2_2m k0 sigma_k: ", round(2 * hbar2_2m * k_of_E(1.0) / (2sigma_narrow); digits = 4), " eV (sigma = 1.5 nm), ", round(2 * hbar2_2m * k_of_E(1.0) / (2sigma_wide); digits = 4), " eV (sigma = 6 nm)")
+@assert abs(r_nar.T / T_nar_avg - 1) < 0.01
+@assert r_nar.T / T_nar_plane > 1.2
+```
+
+The simulation gives $1.853\times10^{-4}$, the packet average $1.854\times10^{-4}$ and the plane-wave formula $1.419\times10^{-4}$, so the plane-wave answer is 23 % too low (the simulation is 31 % above it). To compare with a plane-wave formula, use a packet wide in space and narrow in momentum, at the price of a larger box and a longer run. Or average the formula over the packet, as we did.
+
+### What each check can see
+
+The norm check passed for Crank-Nicolson, and told us little. We now break the code one line at a time and see which checks notice. The function `drift` rebuilds the free packet of the group-velocity cell on the same coarse grid (starting at $x = 0$ and running 500 steps, so that no run reaches a wall), with switches for four mistakes, and reports the norm error and the relative error in the distance travelled (the quantity of the group-velocity assert). `sgn = -1` swaps the two signs in the Crank-Nicolson matrices. `kin = 2 * hbar2_2m` doubles the kinetic term. `qfac = -1` writes the packet with $e^{-ik_0x}$, and `backward = true` replaces $B$ by the identity, which is backward Euler.
+
+```{julia}
+#| label: mutants
+function drift(; sgn = 1, kin = hbar2_2m, qfac = 1.0, backward = false)
+    Hm = hamiltonian(V; dx, kin)
+    alpha = dt / (2hbar)
+    A = I + sgn * (im * alpha) * Hm
+    Bm = backward ? I + 0 * Hm : I - sgn * (im * alpha) * Hm
+    p0 = gaussian_packet(x; x0 = 0.0, k0 = qfac * k0, sigma, dx)
+    p1 = evolve(lu(A), Bm, p0, 500)
+    return norm2(p1; dx) - 1, (mean_x(p1, x; dx) - mean_x(p0, x; dx)) / (v_g * 50) - 1
+end
+println("mistake                      norm - 1      distance error")
+for (name, kw) in (("none", (;)), ("signs swapped", (; sgn = -1)), ("kinetic term doubled", (; kin = 2hbar2_2m)),
+                   ("packet exp(-i k0 x)", (; qfac = -1.0)), ("backward Euler (B = 1)", (; backward = true)))
+    nrm, dist = drift(; kw...)
+    println(rpad(name, 28), rpad(round(nrm; sigdigits = 3), 14), round(dist; digits = 3))
+end
+@assert all(abs(drift(; kw...)[1]) < 1e-10 && abs(drift(; kw...)[2]) > 0.5 for kw in ((; sgn = -1), (; kin = 2hbar2_2m), (; qfac = -1.0)))
+@assert drift(; backward = true)[1] < -0.5
+```
+
+Three of the four mistakes leave the norm at 1 to round-off, and the distance error exposes every one of them: it is of order 1, against $-0.017$ for the correct code. Only the damped backward-Euler version is caught by the norm: it has lost 94 % of its probability after 500 steps, since each step multiplies an eigenstate by $1/(1 + iaE)$, of modulus below 1. The "signs swapped" and "packet exp(-i k0 x)" rows print identical numbers, and that is no accident. For a real $H$ the swapped step applied to $\psi$ is the complex conjugate of the correct step applied to $\psi^*$, and $\psi^*$ is the packet with $e^{-ik_0x}$: the swapped scheme evolves with $-H$, a unitary map that runs time backwards. The other checks have their own targets. The mean-energy assert catches a wrong phase factor of the form `cis(2 * k0 * x)`, and the width assert in `make_grid` catches a barrier of the wrong width.
+
+| check | tolerance | real test, or by construction? |
+|---|---|---|
+| mean energy of the packet | 1 % | real: the grid explains 0.5 % |
+| Euler growth identity | $10^{-12}$ | tests the code against algebra |
+| norm and mean energy after 1000 steps | $10^{-10}$ | by construction |
+| group velocity | 2 % | real, two explained corrections |
+| spreading law | 0.5 % | real |
+| order in $\mathrm{d}t$ and $\mathrm{d}x$ | slopes 1.7 to 2.2, $2 \pm 0.15$ | real, exact solution |
+| $T$ against packet average | 1 % | real, second order in $\mathrm{d}x$ |
+| $R + T = 1$ | $10^{-9}$ | by construction |
+
+## Exploration
+
+**Barrier width.** The width scan already did it: $T$ falls by a factor of about 22 000 over a 1 nm change in width. Change `V0` or the energy in the `scatter_run` calls and the slope $-2\kappa$ changes with $\sqrt{V_0 - E}$; a few runs will show it.
+
+**Energy through the barrier height.** The energy scan crosses $V_0 = 2$ eV without a jump from 0 to 1: $T$ climbs smoothly from 0.234 at 2 eV to 0.906 at 3 eV. Above $V_0$ it is not monotonic: 0.9992 at 3.5 eV (where $qa = \pi$) and 0.974 at 4 eV. Extend `Es` to 6 eV and see how often it returns to 1.
+
+**Resonances.** One barrier transmits a little at every energy; two barriers with a gap between them can transmit strongly at special energies. Problem 5 scans for that.
+
+::: {#nte-unitary-stepping .callout-note title="Computational idea: unitary time stepping"}
+Quantum evolution preserves the total probability, so a numerical method must too. Explicit Euler does not: each step multiplies the norm squared by $1 + (\mathrm{d}t/\hbar)^2\langle H^2\rangle$, and the grid's shortest waves blow up at any step size. Crank-Nicolson, $(1 + iH\,\mathrm{d}t/2\hbar)\psi_\text{new} = (1 - iH\,\mathrm{d}t/2\hbar)\psi_\text{old}$, is a unitary map, so the norm is exact to round-off and the method is second order in $\mathrm{d}t$; each step costs one tridiagonal solve with a matrix factored once. Because conservation is built in, it is a weak test of the answer: check the group velocity, the spreading and the transmission against formulas as well.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **Width.** At 1 eV, predict by how much $T$ falls when the barrier is widened from 0.5 nm to 1.0 nm, using only $\kappa$, then compare with the tables.
+2. **Packet width.** For $E_0 = 1$ eV and $a = 0.5$ nm, predict whether $\sigma = 2$ nm or $\sigma = 6$ nm gives the larger $T$, then run both (start at $x_0 = -20 - 3\sigma$ in a 160 nm box).
+3. **Euler.** Estimate the step at which Euler's norm squared first exceeds 2 for $\mathrm{d}t = 0.1$ and $0.01$ fs on the $\mathrm{d}x = 0.05$ nm grid, using the per-step factor above and round-off $10^{-16}$. Then run.
+
+### Modify the code
+
+4. **Absorbing edges.** Replace $V$ by $V - iW$ with $W$ rising quadratically from 0 to 1 eV over the last 15 nm at each end of a 100 nm box. A packet with $E_0 = 2.5$ eV, $\sigma = 4$ nm and $x_0 = -20$ nm meets a 2 eV, 0.5 nm barrier at the centre. How much probability is left in the middle 70 nm when both pieces have reached the edges, with and without the absorber?
+
+### Build from scratch
+
+5. **Two barriers.** Put two 2 eV barriers, each 0.3 nm thick, 1.0 nm apart, in the centre of a 240 nm box and scan $E_0$ from 0.84 to 0.94 eV in steps of 0.01 eV with a $\sigma = 12$ nm packet. Where is the transmission largest? Compare with the infinite-well level for a 1 nm gap ($0.0381\,\pi^2 n^2$ eV), and say what the comparison does *not* tell you.
+
+### Reflection
+
+6. Swap the two signs in `make_cn`. Does the norm check still pass? Does the packet still move? What does that say about the check?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Problem 1.** With $\kappa = 5.123$ nm$^{-1}$ at 1 eV, widening by 0.5 nm multiplies $T$ by about $e^{-2\kappa\cdot0.5} = 6.0\times10^{-3}$ (the cell prints 0.00596). The tables give $T(0.5\ \text{nm}) = 0.02363$ and $T(1.0\ \text{nm}) = 1.4416\times10^{-4}$:
+
+```julia
+println(Tw_sim[5] / T_sim[4], " vs ", exp(-2kappa1 * 0.5))
+```
+
+The two agree to within 2.5 %: only the prefactor of $T$, which varies slowly with $a$, differs. We assert nothing here; the check is the comparison itself.
+
+**Problem 2.** The narrower packet has the wider energy spread, and $T(E)$ is convex, so it transmits more.
+
+```julia
+for sg in (2.0, 6.0)
+    r = scatter_run(1.0; sigma = sg, V0, a = 0.5, x0 = -20.0 - 3sg, L = 160.0)
+    println("sigma = ", sg, ": T_sim = ", round(r.T; sigdigits = 5), ", packet average ", round(T_packet(1.0; sigma = sg, V0, a = 0.5); sigdigits = 5), ", plane wave ", round(T_exact(1.0; V0, a = 0.5); sigdigits = 5))
+end
+```
+
+This gives 0.024337 for $\sigma = 2$ and 0.023633 for $\sigma = 6$, against the plane-wave 0.023547: the narrow packet transmits 3.4 % more, and the packet average matches both runs.
+
+**Problem 3.** The highest mode is amplified by $1 + (\lambda_\text{max}\mathrm{d}t/\hbar)^2$ per step, from $10^{-16}$ in amplitude, so $n \approx \ln(10^{32})/\ln(1 + (\lambda_\text{max}\mathrm{d}t/\hbar)^2)$.
+
+```julia
+for d in (0.1, 0.01)
+    e = euler_norms(H, psi; dt = d, nsteps = 400, dx)
+    println("dt = ", d, ": first step with norm^2 above 2: ", findfirst(>(2.0), e), ", predicted ", round(log(1e32) / log(1 + (lambda_max * d / hbar)^2); digits = 1))
+end
+```
+
+The prediction is 16.5 and 119 steps, and the runs give 15 and 111 (the round-off that seeds the explosion differs from machine to machine, so expect small changes). A tenfold smaller step delays the explosion about sevenfold but does not remove it.
+
+**Problem 4.** The same `make_cn` works with a complex $H$: $A$ and $B$ just hold complex entries. The norm is then *not* conserved, and that is the point.
+
+```julia
+function absorbing_run(E0; sigma = 4.0, L = 100.0, dx = 0.025, dt = 0.1, x0 = -20.0, Wmax = 1.0, d = 15.0, a = 0.5, V0 = 2.0)
+    x, V = make_grid(; L, dx, V0, a)
+    W = Wmax .* [max(0.0, abs(xj) - (L / 2 - d)) / d for xj in x] .^ 2     # eV, zero in the middle, Wmax at the ends
+    F, B = make_cn(hamiltonian(V .- im .* W; dx); dt)
+    psi = gaussian_packet(x; x0, k0 = k_of_E(E0), sigma, dx)
+    nsteps = round(Int, 1.6 * (L / 2 + abs(x0)) / (hbar * k_of_E(E0) / m) / dt)
+    p = abs2.(evolve(F, B, psi, nsteps)) * dx
+    return sum(p[abs.(x) .< L / 2 - d]), sum(p), nsteps
+end
+println("absorbing: ", absorbing_run(2.5), "\nhard walls: ", absorbing_run(2.5; Wmax = 0.0))
+```
+
+With hard walls the middle region holds 0.99999985 of the probability, because everything has been reflected back into it. With the absorber it holds $3.3\times10^{-10}$, and all of the box together $4.7\times10^{-10}$: both pieces were absorbed and the layer reflected less than $10^{-9}$. (The sign matters: $-iW$ makes the norm decay, while $+iW$ makes it grow, to about $10^{114}$ in the same run.)
+
+**Problem 5.**
+
+```julia
+function double_run(E0; sigma = 12.0, V0 = 2.0, bw = 0.3, gap = 1.0, L = 240.0, dx = 0.025, dt = 0.1, x0 = -80.0)
+    x, _ = make_grid(; L, dx)
+    V = [gap / 2 < abs(xj) < gap / 2 + bw ? V0 : 0.0 for xj in x]
+    F, B = make_cn(hamiltonian(V; dx); dt)
+    k0 = k_of_E(E0)
+    psi = evolve(F, B, gaussian_packet(x; x0, k0, sigma, dx), round(Int, 2 * abs(x0) / (hbar * k0 / m) / dt))
+    return sum(abs2.(psi)[x .> 0]) * dx
+end
+Ed = 0.84:0.01:0.94
+Td = [double_run(E) for E in Ed]
+println(join([string(E, ": ", round(T; digits = 3)) for (E, T) in zip(Ed, Td)], ", "))
+println("infinite-well levels for a 1 nm gap: ", round.(hbar2_2m .* (pi .* (1:2)) .^ 2; digits = 3), " eV")
+println("T at 0.9 eV with dx = 0.0125 instead: ", round(double_run(0.9; dx = 0.0125); digits = 3), " (dx = 0.025 gave ", round(Td[findfirst(==(0.9), Ed)]; digits = 3), ")")
+```
+
+The transmission rises through 0.633 at 0.87 eV to a maximum of 0.734 at 0.88 eV (0.731 at 0.89) and falls again to 0.176 at 0.94 eV. The infinite-well levels for a 1 nm gap are 0.376 and 1.504 eV, so the peak lies between them. It would be the second level if the well acted wider than 1 nm, as it does because the wave function leaks into the thin barriers: $E_2 = 0.88$ eV corresponds to an effective width $2\pi\sqrt{0.0381/0.88} = 1.3$ nm. That is a reading, not a result: we scanned only this window, so we have not seen the first resonance, and the comparison cannot tell us the peak's height or width. The peak is below 1; we did not investigate why, so do not blame the packet's energy spread without measuring it. The grid also matters: the last line of the cell shows that halving $\mathrm{d}x$ changes $T$ at 0.9 eV from 0.629 to 0.637, about 1 %, so the values are good to about a per cent at this grid and the difference between 0.88 and 0.89 eV as the location of the maximum (0.734 against 0.731) is not resolved.
+
+**Problem 6.** With the signs swapped the norm is still $1$ to round-off (the `mutants` cell prints $-1.3\times10^{-14}$ after 500 steps), but the packet moves backwards: the norm check cannot see it. A unitary step that evolves with $-H$ is still unitary. Conservation of probability is a necessary condition for a correct stepper, not a sufficient one, which is why the group velocity, the spreading and the transmission are the real tests.
+
+:::
