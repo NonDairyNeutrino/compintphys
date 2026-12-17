@@ -161,6 +161,8 @@ end
 ```
 
 Now Earth, started on a circular orbit, for five orbits with a step of one day.
+The dot in `hypot.(x, y)` applies `hypot` to each pair of entries in turn (this
+is called broadcasting), so `r` holds the distance at every step.
 
 ```{julia}
 #| label: first-run
@@ -173,8 +175,9 @@ println("after 5 orbits: r = ", round(r[end] / AU; digits = 3), " AU (it started
 
 A planet that moved on a circle of radius 1 AU is now at 1.56 AU. Nothing in
 the physics did that. The energy and angular momentum are the two quantities we
-will watch from now on. The `@.` makes the whole line work element by element,
-so each function takes the history `u` and returns the quantity at every step.
+will watch from now on. The `@.` puts a dot on every operation of the line, so
+like `hypot.` it works element by element: each function takes the history `u`
+and returns the quantity at every step.
 
 ```{julia}
 #| label: conserved
@@ -285,10 +288,9 @@ println("prediction |a|^2 dt^2:            ", round(a_g^2 * dt^2; sigdigits = 5)
 @assert abs(dE - a_g^2 * dt^2) < 1e-3 * a_g^2 * dt^2
 ```
 
-The two numbers agree to about one part in $10^4$. The tolerance is $10^{-3}$:
-the formula keeps only the leading order in $(\omega\,\mathrm{dt})^2$, which is
-about $(2\pi/365)^2 = 3\times10^{-4}$, so the neglected terms are of that size.
-This check can fail for Euler, but it says nothing about the new schemes.
+The two numbers agree to about one part in $10^4$. The tolerance is $10^{-3}$,
+above the neglected terms of order $(2\pi/365)^2 = 3\times10^{-4}$. This check
+can fail for Euler, but it says nothing about the new schemes.
 
 ### Angular momentum: a test that cannot fail the scheme
 
@@ -443,16 +445,11 @@ twice the observed value.
 To measure a period honestly, we find the times at which the planet crosses the
 positive $x$ axis going upward, and interpolate linearly between the two steps
 that straddle $y = 0$, so we know each crossing to far better than one step.
-The period is the average gap between crossings, and the semi-major axis is
-measured too, as half the sum of the largest and smallest distances. Neither is
-simply the input. (Only the *length* of the run, eleven orbits, uses the
-formula for the period.) `Float64[]` is an empty list of floating-point numbers
-that `push!` grows one entry at a time.
+`Float64[]` is an empty list of floating-point numbers that `push!` grows one
+entry at a time.
 
 ```{julia}
-#| label: fig-kepler3
-#| fig-cap: "Period against semi-major axis for five simulated planets, both measured from the trajectories, on log-log axes. The dashed line has slope 3/2."
-#| fig-alt: "A log-log plot of period in years against semi-major axis in AU. A dashed gray line with slope 3/2 rises from lower left to upper right. Five blue dots, labelled Mercury, Venus, Earth, Mars and Jupiter from left to right, lie on it: Mercury at about 0.39 AU and 0.24 years, Earth at 1 AU and 1 year, Jupiter at about 5.2 AU and a little above 10 years. The tick labels on the horizontal axis are 0.4, 1, 2 and 5, and on the vertical axis 0.25, 0.5, 1, 2, 5 and 10. The legend is in the upper left."
+#| label: upward-crossings
 function upward_crossings(t, y)            # times at which y goes from negative to positive
     times = Float64[]
     for i in 2:length(t)
@@ -463,7 +460,41 @@ function upward_crossings(t, y)            # times at which y goes from negative
     end
     return times
 end
+```
 
+Does the interpolation earn its keep? Take a circular orbit at a coarse step of
+2 days, whose period is exactly $T_E$, and compare the gaps between crossings
+with and without it. The comprehension `[i for i in 2:length(tt) if ...]` keeps
+only the values of `i` for which the condition after `if` is true. Here it
+finds the step just after each crossing, and `tt[...]` picks out those times.
+
+```{julia}
+#| label: check-crossings
+dt_c = 2 * day
+tt, uu = orbit(verlet_step, state_E; dt = dt_c, nsteps = round(Int, 6T_E / dt_c))
+y = uu[2, :]
+gaps_interp = diff(upward_crossings(tt, y))                           # with interpolation
+gaps_step = diff(tt[[i for i in 2:length(tt) if y[i-1] < 0 && y[i] >= 0]])   # rounded to a step
+println("worst error in a period, interpolated: ", round(maximum(abs.(gaps_interp .- T_E)) / day; digits = 3),
+        " days; rounded to a step: ", round(maximum(abs.(gaps_step .- T_E)) / day; digits = 3), " days")
+@assert maximum(abs.(gaps_interp .- T_E)) < dt_c / 10    # a tenth of a step
+@assert maximum(abs.(gaps_step .- T_E)) > dt_c / 10      # without interpolation the check would fail
+```
+
+The interpolated periods are off by less than a tenth of a step and the rounded
+ones by more than half a step, so the interpolation matters. Now the period is the
+average gap between crossings, and the semi-major axis is measured too, as half
+the sum of the largest and smallest distances. Neither is simply the input.
+(Only the *length* of the run, eleven orbits, uses the formula for the period.)
+The loop below uses `enumerate`, which hands out pairs `(k, planet)` with the
+counter first, and `(k, (name, a_AU, e))` unpacks the pair and the tuple inside
+it at once. The later `rpad(name, 8)` pads a string with spaces to eight
+characters so the columns line up.
+
+```{julia}
+#| label: fig-kepler3
+#| fig-cap: "Period against semi-major axis for five simulated planets, both measured from the trajectories, on log-log axes. The dashed line has slope 3/2."
+#| fig-alt: "A log-log plot of period in years against semi-major axis in AU. A dashed gray line with slope 3/2 rises from lower left to upper right. Five blue dots, labelled Mercury, Venus, Earth, Mars and Jupiter from left to right, lie on it: Mercury at about 0.39 AU and 0.24 years, Earth at 1 AU and 1 year, Jupiter at about 5.2 AU and a little above 10 years. The tick labels on the horizontal axis are 0.4, 1, 2 and 5, and on the vertical axis 0.25, 0.5, 1, 2, 5 and 10. The legend is in the upper left."
 dt = 0.5 * day
 a_sim = zeros(length(planets))     # m, measured from the trajectory
 T_sim = zeros(length(planets))     # s, measured from the trajectory
@@ -506,13 +537,12 @@ fig
 The `ratio` column compares each measured $T^2/a^3$ with $4\pi^2/GM$, so it is the
 real test of the third law and of the code. It is 0.99965 for Mercury and
 within $3\times10^{-5}$ of 1 for the others, and the fitted exponent is 1.5001.
-Mercury is the worst: its period is the shortest, so the same step is the
-largest fraction of it. The assertions allow $10^{-3}$ on the ratio, about three times Mercury's
-deviation, and $10^{-3}$ on the exponent. The column of $T^2/a^3$ in years and
+Mercury is the worst. Its period is the shortest, so the same step is the
+largest fraction of it, and its eccentricity is the largest (0.2056, against
+0.0934 for Mars), and we did not separate the two. The assertions allow $10^{-3}$
+on the ratio, about three times Mercury's deviation, and $10^{-3}$ on the exponent. The column of $T^2/a^3$ in years and
 AU reads 1 to within $4\times10^{-4}$, the textbook "one", but only because the
-Julian year and the AU are defined that way. Be aware that this test does *not*
-separate Euler-Cromer from Verlet at this step; the energy order test above and
-the comet below do.
+Julian year and the AU are defined that way.
 
 ## Exploration
 
@@ -533,7 +563,12 @@ file name. With `space = :relative`, `text!` places text by fractions of the
 axis, not data units. The `÷` operator is whole-number division. Finally
 `video_html` (a presentation helper from `Plumbing`) wraps the movie file in a
 `<video>` element so that the page can show it. Each frame advances the planet
-by an equal amount of time, so it visibly lunges at perihelion.
+by an equal amount of time, so it visibly lunges at perihelion. Two small
+constructs appear in the frame code: `[0.0; v]` stacks a number on top of a
+vector, making a new vector that starts with `0.0` (the Sun's corner), and
+`Point2f.(xs, ys)` turns two lists into a list of (x, y) points, which is what
+`poly!` wants. We choose `dt` so that exactly 150 frames of 14 steps make one
+period, so the looping video closes without a jump.
 
 ```{julia}
 #| label: fig-areas
@@ -541,14 +576,13 @@ by an equal amount of time, so it visibly lunges at perihelion.
 a_A = 2.0 * AU                       # m, semi-major axis of a comet-like orbit
 e_A = 0.6
 T_A = 2π * sqrt(a_A^3 / GM)          # s
-dt = 0.5 * day
-window = round(Int, 55day / dt)      # number of steps in 55 days
-nsteps = round(Int, T_A / dt) + window
-tt, uu = orbit(verlet_step, perihelion_state(a_A, e_A); dt = dt, nsteps = nsteps)
-
 nframes = 150
-every = (nsteps - window) ÷ nframes          # steps between frames
-println("one frame every ", round(every * dt / day; digits = 1), " days; the orbit takes ", round(T_A / yr; digits = 2), " years")
+every = 14                           # steps between frames
+dt = T_A / (nframes * every)         # s, so that nframes frames are one period
+window = round(Int, 55day / dt)      # number of steps in 55 days
+tt, uu = orbit(verlet_step, perihelion_state(a_A, e_A); dt = dt, nsteps = nframes * every + window)
+println("dt = ", round(dt / day; digits = 3), " days, one frame every ", round(every * dt / day; digits = 1),
+        " days; the orbit takes ", round(T_A / yr; digits = 2), " years")
 
 function shoelace(xs, ys)                    # area of the polygon (in the units of xs and ys)
     s = 0.0
@@ -582,8 +616,10 @@ record(fig, path, 1:nframes; framerate = 30) do f
     areas[f] = shoelace(xs, ys)
     note[] = "swept in the last 55 days: " * string(round(areas[f]; digits = 3)) * " AU²"
 end
-println("area swept in 55 days: smallest ", round(minimum(areas); digits = 6),
+println("area swept in ", round(window * dt / day; digits = 1), " days: smallest ", round(minimum(areas); digits = 6),
         ", largest ", round(maximum(areas); digits = 6), " AU^2")
+expected = angmom(uu)[1] / 2 * window * dt / AU^2     # AU^2, from L = x vy - y vx, which we have not used here
+@assert all(abs.(areas .- expected) .< 1e-9 * expected)   # a mistyped update would break this
 println("video: ", nframes, " frames, ", round(filesize(path) / 1e3; digits = 1), " kB")
 video_html(path; alt = "A blue planet circles a gold Sun on an eccentric orbit, with a shaded wedge showing the area swept in the last 55 days.")
 ```
@@ -593,10 +629,11 @@ understood.) The gray outline is the elliptical orbit, with the Sun at the
 focus on the right and the orbit stretching to about 3.2 AU to the left of it.
 The planet runs counter-clockwise. Near the Sun the wedge is short and wide; far
 from the Sun it is long and thin. The text in the corner of every frame reads
-0.535 AU². The cell's output confirms it: the smallest and largest areas over all 150
-frames agree to six digits, 0.535203 AU². This is guaranteed rather than
-discovered, as we said: each step sweeps a triangle of area $L\,\mathrm{dt}/2$,
-and $L$ is conserved by construction.
+0.536 AU². The cell's output confirms it: the smallest and largest areas over all 150
+frames agree to six digits, 0.536165 AU². As with $L$ above, this is guaranteed
+rather than discovered. The cell's `@assert` compares every area with
+$L\,\mathrm{window}\,\mathrm{dt}/2$ to a relative $10^{-9}$, so a mistyped
+update would be caught.
 
 ### A comet, and the failure of a fixed step
 
@@ -642,8 +679,8 @@ steps.
 
 ```{julia}
 #| label: fig-comet
-#| fig-cap: "A comet like Halley's (perihelion 0.59 AU, aphelion 35 AU) computed with velocity Verlet at dt = 1 day and 5 days. Left: the paths. Right: the relative energy error against time for two orbit-times."
-#| fig-alt: "Two side-by-side plots. On the left, two ellipses share the Sun, a gold dot at the right edge, as a focus. The blue ellipse (dt = 1 day) reaches about 35 AU to the left of the Sun, and the orange ellipse (dt = 5 days) is larger and reaches about 49 AU. On the right, relative energy error against time in years. The blue line is flat at about 0.011 with a brief dip to zero near 76 years. The orange line is flat at about 0.27, with a spike up to about 0.29 at the start and another near 121 years. The legend is in the lower left of the left plot."
+#| fig-cap: "A comet like Halley's (perihelion 0.59 AU, aphelion 35 AU) computed with velocity Verlet at dt = 1 day and 5 days. Left: the paths. Right: the relative energy error against time over 150 years, two periods of the true orbit."
+#| fig-alt: "Two side-by-side plots. Left: two ellipses that share the Sun, a gold dot at the right edge, as a focus. The blue ellipse (dt = 1 day) reaches about 35 AU to the left of the Sun. The orange ellipse (dt = 5 days) is larger and reaches about 48 AU, and its path stops at about 40 AU on the upper side without closing a second time, because 150 years is only 1.24 of its own periods. Right: relative energy error against time in years, from 0 to 150. Both lines start at 0 and jump at once. The blue line goes to about 0.011 and stays flat, with a brief dip to zero near 76 years. The orange line spikes to about 0.29, settles to about 0.27, and shows a dip and a spike back up to about 0.29 near 121 years. The legend is in the lower left of the left plot."
 fig = Figure(size = (720, 340))
 ax1 = Axis(fig[1, 1]; xlabel = "x (AU)", ylabel = "y (AU)", aspect = DataAspect())
 ax2 = Axis(fig[1, 2]; xlabel = "time (years)", ylabel = "relative energy error")
@@ -652,6 +689,9 @@ for (dt, name) in [(1.0 * day, "dt = 1 day"), (5.0 * day, "dt = 5 days")]
     E = energy(uu)
     lines!(ax1, uu[1, :] / AU, uu[2, :] / AU; label = name)
     lines!(ax2, tt / yr, (E .- E[1]) ./ abs(E[1]); label = name)
+    T_run = upward_crossings(tt, uu[2, :])[1]       # time of the first return to perihelion: the period
+    println(name, ": period ", round(T_run / yr; digits = 1), " years, the 150-year run is ",
+            round(tt[end] / T_run; digits = 2), " periods")
 end
 scatter!(ax1, [0.0], [0.0]; color = :goldenrod, markersize = 14)
 xlims!(ax1, -52, 8)
@@ -721,13 +761,11 @@ it too, but they are beyond this book.
 Over many orbits it is not only the size of each step's error that matters but
 whether errors accumulate. Euler's method adds energy at every step, so a planet
 spirals outward. A symplectic scheme such as velocity Verlet builds each step
-from pieces (half a kick of velocity, a drift of position, another half kick)
-that each preserve phase-space volume. The result follows exactly the motion of
-a slightly different system, so the energy error stays inside a narrow band
-however long we run: about $5\times10^{-6}$ for a thousand orbits here. Judge a
-long-time scheme by its drift, not only its endpoint. The guarantee needs a
-fixed step; choosing the step from the state turns the band into a drift
-(Modify problem 3).
+from pieces that each preserve phase-space volume, so it follows exactly the
+motion of a slightly different system, and the energy error stays inside a
+narrow band however long we run: about $5\times10^{-6}$ for a thousand orbits
+here. Judge a long-time scheme by its drift, not only its endpoint. The
+guarantee needs a fixed step (Modify problem 3).
 :::
 
 ## Problems
@@ -861,10 +899,14 @@ println("Verlet with a non-central 1e-9 m/s^2 nudge: largest relative change in 
 ```
 
 **Modify 3.** The adaptive run gains energy at every passage, by about 0.00035
-each time (a straight line: 0.00106 at passage 3 and 0.00672 at passage 19),
-while the fixed step's values at passages 1, 2, 3 and 19 are a few millionths
-with no visible trend. Over three orbits the adaptive drift is negligible, but
-it is a drift, and we ran only twenty orbits, so we claim no number for a thousand.
+each time (a straight line: 0.00106 at passage 3 and 0.00672 at passage 19).
+By passage 3 that is already about 30 percent of the worst error of 0.0035 in
+the three-orbit table, so the drift is not negligible even there. The fixed
+step's values at passages 1, 2, 3 and 19 are a few millionths with no visible
+trend. Both lists sample the same orbital phase, perihelion, where the
+fixed-step error passes through zero (the dip in @fig-comet), so those values
+are far below the band's width (0.012 for this step): compare the trends, not
+the sizes. We ran only twenty orbits, so we claim no number for a thousand.
 
 ```julia
 function perihelion_energies(uu)
@@ -887,10 +929,10 @@ println("fixed 1 day: ", length(tt) - 1, " steps; energy at perihelion passages 
 closest approach comes out at 403.0 Mm and the turning angle is 98.69 degrees
 against the formula's 98.93. In the Sun's frame the speed is 16.46 km/s before
 and 23.0 km/s after, which agrees with the prediction of 23.0 km/s: a gain of
-about 6.6 km/s, with Jupiter's mass untouched, because Jupiter itself is
-moving. The Sun's pull during the encounter is ignored, and Jupiter's path is taken as a
-straight line. A start only 30 million km away gave 96.6 degrees, so keep the
-start far.
+6.5 km/s, because Jupiter itself is moving. The Sun's pull during the
+encounter is ignored, and Jupiter's path is taken as a straight line. The last
+line of the code starts only 30 million km away, and the angle is 96.6 degrees,
+so keep the start far.
 
 ```julia
 GM_J = 1.26687e17        # m^3/s^2
@@ -901,9 +943,11 @@ gravity_J(x, y) = (r3 = hypot(x, y)^3; (-GM_J * x / r3, -GM_J * y / r3))
 ecc = 1 + rp * v_inf^2 / GM_J                       # eccentricity of the flyby hyperbola
 b = GM_J / v_inf^2 * sqrt(ecc^2 - 1)                # impact parameter that gives that closest approach
 delta = 2 * asin(1 / ecc)                           # predicted turning angle
-X0 = 3e11                                           # m, start far away
-v_start = sqrt(v_inf^2 + 2GM_J / X0)
-tt, uu = orbit(verlet_step, [-X0, -b, v_start, 0.0]; dt = 300.0, nsteps = round(Int, 2.4 * X0 / v_inf / 300.0), accel = gravity_J)
+function flyby(X0)                                  # start X0 metres upstream, return the history
+    v_start = sqrt(v_inf^2 + 2GM_J / X0)
+    return orbit(verlet_step, [-X0, -b, v_start, 0.0]; dt = 300.0, nsteps = round(Int, 2.4 * X0 / v_inf / 300.0), accel = gravity_J)
+end
+tt, uu = flyby(3e11)                                # m, start far away
 vx_out, vy_out = uu[3, end], uu[4, end]
 turn = atan(vy_out, vx_out)
 speed_out = sqrt(vx_out^2 + vy_out^2 - 2GM_J / hypot(uu[1, end], uu[2, end]))   # speed far away
@@ -916,6 +960,8 @@ u_pred = hypot(v_inf * cos(delta), V_J + v_inf * sin(delta))
 println("predicted out: ", round(u_pred / 1e3; digits = 2), " km/s")
 @assert abs(rad2deg(turn - delta)) < 0.5
 @assert abs(u_out - u_pred) < 0.02 * u_pred
+tt, uu = flyby(3e10)
+println("starting only 3e10 m away: turning angle ", round(rad2deg(atan(uu[4, end], uu[3, end])); digits = 1), " degrees")
 ```
 
 **Reflection.** A planet asks for a method whose error does not accumulate. A
