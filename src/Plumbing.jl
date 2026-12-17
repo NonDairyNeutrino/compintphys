@@ -42,7 +42,8 @@ Wrap the video file at `path` (an mp4 written by Makie's `record`) in a
 `<video>` element whose bytes are embedded as a base64 data URI, so the page or
 notebook needs no separate file. `alt` becomes the element's `aria-label`.
 Returns an `HTML` object, which is displayed inline when it is the last value
-of a cell. Presentation only: no physics.
+of a cell. The helper leaves the file where it is: it creates and deletes no
+temporary files. Presentation only: no physics.
 """
 function video_html(path; alt = "", width = 600)
     data = base64encode(read(path))

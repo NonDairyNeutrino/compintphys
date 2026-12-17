@@ -31,6 +31,10 @@ using Plumbing
         h = video_html(path; alt = "a \"b\"")
         @test occursin("data:video/mp4;base64,AQID", h.content)
         @test occursin("aria-label=\"a &quot;b&quot;\"", h.content)
+        h2 = video_html(path; alt = "x < y & z")
+        @test occursin("aria-label=\"x &lt; y &amp; z\"", h2.content)
+        @test isfile(path)    # the helper leaves the file where it is
+        @test_throws SystemError video_html(joinpath(mktempdir(), "missing.mp4"))
     end
 
     @testset "no numerics in Plumbing" begin
