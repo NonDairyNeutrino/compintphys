@@ -22,6 +22,7 @@ book:
     - chapters/06-orbits.qmd
     - chapters/07-oscillations.qmd
     - chapters/08-waves.qmd
+    - chapters/09-thermal.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd

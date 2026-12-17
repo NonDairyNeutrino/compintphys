@@ -11,6 +11,7 @@ in the order they appear, with a link to the box where each is explained.
 6. **Symplectic integration** (Chapter 6): @nte-symplectic.
 7. **RK4, phase space, and Poincare sections** (Chapter 7): @nte-rk4.
 8. **Discretizing space and the CFL limit** (Chapter 8): @nte-space-grid.
+9. **Monte Carlo and the 1/sqrt(N) error** (Chapter 9): @nte-montecarlo.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->

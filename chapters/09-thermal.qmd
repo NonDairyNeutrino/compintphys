@@ -1,0 +1,942 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/09-thermal.ipynb
+---
+
+# Random Walks, Gases, and Heat Engines {#sec-thermal}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+A helium balloon holds a pressure that does not flicker. Yet that pressure is
+the sum of the impacts of about $3\times10^{22}$ atoms (0.05 mol) striking the
+skin at random. Three questions follow. How does steady, predictable behaviour
+emerge from random motion, and how many atoms do we need before it looks steady?
+Why does the distribution of the atoms' speeds look the way it does? And if the
+gas pushes a piston through a cycle, how much work can we get for the heat we
+pay, and is there a limit?
+
+The chapter has four parts, one for each group of Knight chapters: a random
+walk, a gas in a box, a model of collisions, and engines. One fact ties them
+together: *a random estimate built from $N$ independent samples has an error
+that shrinks like $1/\sqrt{N}$.* The same fact explains why a mole of gas is
+perfectly steady and why ten atoms never are.
+
+It also changes how we check our work. For the first time the answers are not
+exact. Every random result comes with an error bar, and our checks will be
+written in error bars.
+
+## The pen-and-paper model
+
+Knight Chapters 18 to 21 give the full treatment: the macroscopic gas (18),
+work, heat and the first law (19), the micro/macro connection, meaning kinetic
+theory and molecular speeds (20), and heat engines (21). Diffusion is not a
+Knight topic at this level; we include it as the simplest random process. Here
+are the pieces we need.
+
+**Random walk.** A particle takes a step of $\pm\ell$ every $\tau$. After $n$
+steps its position is a sum of $n$ random signs times $\ell$. The average of $x$
+is zero, and the average of $x^2$ is $n\ell^2$, because the cross terms between
+different steps average to zero. With $t = n\tau$,
+
+$$
+\langle x^2\rangle = \frac{\ell^2}{\tau}\,t = 2Dt, \qquad D = \frac{\ell^2}{2\tau}.
+$$
+
+The prediction is a straight line of $\langle x^2\rangle$ against $t$: exponent
+1, not the exponent 2 of steady motion. The typical spread grows like $\sqrt{t}$.
+(This is the picture of a molecule jostled in a liquid, not of a gas atom.)
+
+**Pressure from impacts.** An atom with $x$-velocity $v_x$ in a box of side $L$
+strikes the wall at $x = L$ once every $2L/|v_x|$, handing over $2m|v_x|$ each
+time, so its average force is $m v_x^2/L$. For $N$ atoms, with $V = L^3$,
+
+$$
+P = \frac{N m\langle v_x^2\rangle}{V} = \frac{NkT}{V}, \qquad\text{i.e. } PV = nRT,
+$$
+
+where $\langle v_x^2\rangle = kT/m$ is the content of the word *temperature*: each
+velocity component is Gaussian with variance $kT/m$, and $Nk = nR$.
+
+**Maxwell's distribution.** The speed $v$ then has density
+$f(v) = 4\pi\,(m/2\pi kT)^{3/2}\,v^2 e^{-mv^2/2kT}$, with mean speed
+$\sqrt{8kT/\pi m}$ and energy $\tfrac32 kT$ per atom. We state this without
+derivation.
+
+**First law and work.** $\Delta U = Q - W$, with $W = \int P\,dV$ the area under
+the $P$-$V$ curve (negative on compression). For a monatomic ideal gas
+$U = \tfrac32 nRT$, so $C_V = \tfrac32 R$ and $\gamma = C_P/C_V = 5/3$. On an
+isotherm $\Delta U = 0$, so $Q = W = nRT\ln(V_f/V_i)$. On an adiabat $Q = 0$ and
+$PV^\gamma$ is constant, so $W = -\Delta U$.
+
+**Engines.** For a cycle $\Delta U = 0$, so $W = Q_h - Q_c$, and the efficiency
+is $e = W/Q_h$. Any engine between reservoirs at $T_h$ and $T_c$ has
+$e \le 1 - T_c/T_h$, and the Carnot cycle (two isotherms, two adiabats) reaches
+it. Since $TV^{\gamma-1}$ is constant on an adiabat, the adiabats join the
+isotherms only if $V_c = V_b(T_h/T_c)^{1/(\gamma-1)}$ and
+$V_d = V_a(T_h/T_c)^{1/(\gamma-1)}$, where $a \to b$ is the hot isotherm, $b \to c$
+an adiabatic expansion, $c \to d$ the cold isotherm and $d \to a$ an adiabatic
+compression.
+
+## The computational model
+
+### Random numbers and seeds
+
+A random-number generator is a deterministic recipe that produces numbers that
+*look* random. `Xoshiro(seed)` starts the recipe from a chosen point, the
+**seed**. The same seed gives the same numbers, and a different seed gives
+different ones. We seed so that every run of the book prints the same thing and
+so that a result can be reproduced. A seed does not make a result correct, and a
+check that passes for one seed has passed for that seed. We create the generator
+`rng` inside each function and pass it explicitly (`rand(rng, ...)`), so each
+function owns its stream and cells do not disturb one another. Our seeds are
+small integers; we need nothing about the generator's inner workings.
+
+Some new Julia, all used in the next cell:
+
+- `using Random, Statistics` loads two **standard-library** packages. They ship
+  with Julia, so the notebook needs nothing installed for them.
+- `rand(rng, 3)` gives three uniform numbers in $[0, 1)$. `rand(rng, (-a, a), m, n)`
+  gives an $m\times n$ matrix whose entries are each chosen at random from the
+  tuple: our random signs. `randn(rng, N)` gives $N$ Gaussian numbers with mean 0
+  and variance 1.
+- `cumsum(A; dims = 2)` is the running total along each row, and
+  `mean(A; dims = 1)` averages down each column, giving a $1\times n$ matrix that
+  `vec` turns into a plain vector.
+
+### A cloud of random walkers
+
+Each row of `steps` is the sequence of kicks of one walker, so after `cumsum`
+`x[i, k]` is walker $i$ after $k$ steps. We take 2000 walkers of 1000 steps. The
+step $\ell$ is 1 μm and $\tau$ is 1 ms, which gives $D = 5\times10^{-10}$ m²/s,
+the same order as a small molecule in water. The first three lines print two
+vectors from seed 1 and one from seed 2.
+
+```{julia}
+#| label: walk
+using Random, Statistics
+rng_a = Xoshiro(1); rng_b = Xoshiro(1); rng_c = Xoshiro(2)
+println(rand(rng_a, 3))
+println(rand(rng_b, 3))
+println(rand(rng_c, 3))
+
+step_len = 1.0e-6        # m, length of each step
+τ = 1.0e-3               # s, time between steps
+nsteps = 1000            # steps per walker
+M = 2000                 # number of walkers
+
+function walk(M, nsteps; step_len, seed)
+    rng = Xoshiro(seed)
+    steps = rand(rng, (-step_len, step_len), M, nsteps)
+    return cumsum(steps; dims = 2)
+end
+
+x = walk(M, nsteps; step_len = step_len, seed = 1)
+t = τ .* (1:nsteps)      # s
+D_exact = step_len^2 / (2τ)
+println(size(x), "  first walker, first 5 positions (μm): ", round.(x[1, 1:5] .* 1e6; digits = 1))
+println("D_exact = ", D_exact, " m^2/s")
+```
+
+The first two vectors are identical (same seed) and the third differs. Now the
+average of $x^2$ over walkers, at each time, and its ratio to the prediction
+$2Dt$ at three times:
+
+```{julia}
+#| label: msd
+msd = vec(mean(x .^ 2; dims = 1))      # m^2, <x^2> at each time
+println("<x^2>/(2 D t) at t = ", t[10], ", ", t[100], ", ", t[end], " s: ",
+        round.(msd[[10, 100, end]] ./ (2 * D_exact .* t[[10, 100, end]]); digits = 3))
+```
+
+The ratios differ from 1 by a few percent. Whether that is good is for the
+checks to say.
+
+```{julia}
+#| label: fig-walk
+#| fig-cap: "Left: five random walks of a particle taking 1000 steps of 1 μm, one every millisecond. Right: the mean-square displacement of 2000 walkers (dots, every 20th step) on logarithmic axes, with the line 2Dt for D = 5e-10 m²/s (dashed gray)."
+#| fig-alt: "Left panel: five jagged coloured paths of position in micrometres against time from 0 to 1 second, all starting at zero and spreading out. At 1 second the highest ends near plus 50 micrometres and the lowest near minus 60. Right panel, logarithmic axes: dots of mean-square displacement rise along a straight dashed gray line from about 1e-12 square metres at 1 millisecond to about 1e-9 at 1 second. The dots lie on the line and hide most of it. The legend is at the upper left."
+fig = Figure(size = (720, 340))
+ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (μm)")
+for k in 1:5
+    lines!(ax1, t, x[k, :] .* 1e6; linewidth = 1.2)
+end
+ax2 = Axis(fig[1, 2]; xlabel = "t (s)", ylabel = "<x²> (m²)", xscale = log10, yscale = log10)
+scatter!(ax2, t[1:20:end], msd[1:20:end]; label = "2000 walkers")
+lines!(ax2, t, 2 * D_exact .* t; color = :gray, linestyle = :dash, label = "2Dt")
+axislegend(ax2; position = :lt)
+fig
+```
+
+@fig-walk shows five walks that wander without any trend, and the average of
+many of them rising along the line $2Dt$.
+
+### A gas in a box
+
+Our atoms do not interact, so their $x$, $y$ and $z$ motions are independent and
+only $x$ matters for the wall at $x = L$. One step of the loop is a free flight
+for `dt`, then a reflection from any wall passed. We start with $x$ uniform on
+$[0, L]$ and $v_x$ Gaussian with variance $kT/m$, which is Maxwell's
+distribution for one component; the next subsection shows where it comes from.
+
+An atom that ends a step beyond the right wall at $x > L$ is put back at
+$2L - x$ and its $v_x$ changes sign. The wall gains $2m|v_x|$ from that impact
+(Newton's third law). The left wall reflects the same way, with no tally. The
+pressure is the total impulse on the right wall divided by area times elapsed
+time. Two things about the code are new.
+
+- A **mask** from Chapter 5, such as `right = x .> Lbox`, picks atoms. We also use
+  `.|` for "or" (like `.&` for "and"), `vx[right]` for the selected entries,
+  `x[right] .= ...` to overwrite just those, and the in-place updates `.+=` and
+  `.*=`, which change an existing array instead of making a new one.
+- `sum(abs, v)` and `maximum(abs, v)` apply `abs` to each entry before summing or
+  taking the largest, and `count(mask)` counts the true entries.
+
+The time step is `dt = Lbox/(6σv)`: an atom six standard deviations out moves a
+whole box length in one step, and a Gaussian atom beyond that is rarer than two
+in a billion. The guard line (the `||` idiom of Chapter 4) turns "an atom could
+skip over a wall" into a clear error instead of a quietly wrong number. The run
+lasts 240 steps, in which an atom moving at $\sigma_v$ crosses the box 40 times,
+so each atom hits the wall many times and the impulse is not counted in coarse
+lumps; the cell prints the hits per atom.
+
+The box is a micrometre cube so that $10^4$ atoms give a sensible pressure of
+about 41 Pa. Real air at one atmosphere would put about
+$2.5\times10^{25}\times10^{-18} = 2.5\times10^7$ atoms in this volume. This is a
+cartoon of a gas, not a real sample.
+
+```{julia}
+#| label: gas
+kB = 1.380649e-23        # J/K, Boltzmann constant
+m_He = 6.6465e-27        # kg, mass of a helium atom
+T_gas = 300.0            # K
+Lbox = 1.0e-6            # m, side of the cubical box
+σv = sqrt(kB * T_gas / m_He)   # m/s, spread of each velocity component
+println("σv = ", round(σv; digits = 1), " m/s")
+
+function wall_pressure(N; seed, nsteps = 240, dt = Lbox / (6σv))
+    rng = Xoshiro(seed)
+    x = Lbox .* rand(rng, N)           # m
+    vx = σv .* randn(rng, N)           # m/s
+    maximum(abs, vx) * dt < Lbox || error("dt is too large: an atom could cross the box in one step")
+    impulse = 0.0                      # kg m/s, momentum given to the right wall
+    hits = 0
+    for step in 1:nsteps
+        x .+= vx .* dt
+        right = x .> Lbox
+        left = x .< 0
+        impulse += 2 * m_He * sum(abs, vx[right])
+        hits += count(right)
+        x[right] .= 2Lbox .- x[right]
+        x[left] .= .-x[left]
+        vx[right .| left] .*= -1
+    end
+    return impulse / (Lbox^2 * nsteps * dt), hits / N
+end
+
+P_ideal(N) = N * kB * T_gas / Lbox^3     # Pa
+
+N = 10_000
+P, hits_per_atom = wall_pressure(N; seed = 1)
+println("simulated pressure ", round(P; digits = 2), " Pa, ideal-gas law ", round(P_ideal(N); digits = 2),
+        " Pa, ratio ", round(P / P_ideal(N); digits = 4))
+println("each atom hit the right wall ", round(hits_per_atom; digits = 1), " times")
+```
+
+The function returns two values as a tuple, which we unpack on the left. One run
+gives one number with an unknown error, so we do not yet claim that the
+simulation reproduces $PV = NkT$; the checks will.
+
+### Where does the Maxwell distribution come from?
+
+Atoms that never interact keep the speeds they started with, so the Gaussian
+velocities were an assumption. Collisions should be able to create the
+distribution. Here is a model of that, honest about what it leaves out. We start
+20 000 atoms all with the same speed $\sqrt3\,\sigma_v$ (so the energy matches
+300 K) pointing in random directions. Then we repeat **rounds**: every atom is
+paired at random with another, and each pair collides. The centre-of-mass
+velocity is kept, and the relative velocity keeps its length but gets a new random
+direction. For equal masses this conserves momentum and kinetic energy exactly.
+It is a Monte Carlo model of collisions, not a hard-sphere simulation: pairs are
+chosen at random, not because they meet, and positions are never used. What the
+atoms-in-a-box model leaves out is collisions; what this one leaves out is
+space.
+
+New Julia: `randperm(rng, N)` is a random shuffle of $1, \dots, N$. `v[:, i]`
+with an index vector `i` takes those *columns* of the $3\times N$ matrix `v`
+(each column is one atom's velocity), and assigning to it, `v[:, i] = ...`,
+overwrites them. A function whose name ends in `!` by convention changes its
+argument: `collide_pairs!` updates `v` in place. `sum(A; dims = 1)` sums down
+each column. `zip(lo, hi)` walks two lists together, and `count(x -> a <= x < b, s)`
+counts the entries of `s` for which the little function `x -> ...` is true.
+
+To judge the result we need the expected number of atoms in each speed bin,
+$N\int f\,dv$ over the bin. That is quadrature again, so we redefine
+`trapezoid` and `simpson` from Chapter 4 (rules for adding up samples of a
+function) and use Simpson with three points per bin. The 30 bins run from 0 to
+$4\sigma_v$. For each bin the **z-score** is (observed $-$ expected) over the
+counting error $\sqrt{Np(1-p)}$. The sum of the 30 squared z-scores is called
+$\chi^2$; if the distribution is right it is about 30, and if it is wrong it is
+much larger.
+
+```{julia}
+#| label: maxwell-model
+trapezoid(f, h) = h * (sum(f) - (f[1] + f[end]) / 2)
+function simpson(f, h)
+    n = length(f) - 1
+    iseven(n) || error("Simpson's rule needs an even number of intervals")
+    return h / 3 * (f[1] + f[end] + 4 * sum(f[2:2:end-1]) + 2 * sum(f[3:2:end-2]))
+end
+
+function random_directions(rng, n)
+    u = randn(rng, 3, n)
+    return u ./ sqrt.(sum(u .^ 2; dims = 1))      # unit vectors, one per column
+end
+
+function collide_pairs!(v, rng)
+    N = size(v, 2)
+    order = randperm(rng, N)
+    i = order[1:2:N-1]
+    j = order[2:2:N]
+    v_cm = (v[:, i] .+ v[:, j]) ./ 2
+    speed_rel = sqrt.(sum((v[:, i] .- v[:, j]) .^ 2; dims = 1))
+    v_rel = speed_rel .* random_directions(rng, length(i))
+    v[:, i] = v_cm .+ v_rel ./ 2
+    v[:, j] = v_cm .- v_rel ./ 2
+    return v
+end
+
+speeds(v) = vec(sqrt.(sum(v .^ 2; dims = 1)))     # m/s
+kinetic(v) = m_He / 2 * sum(v .^ 2)               # J
+
+N_mc = 20_000
+rng = Xoshiro(7)
+v = sqrt(3) * σv .* random_directions(rng, N_mc)  # m/s, 3 x N_mc
+E_start = kinetic(v)
+println("initial: every atom has speed ", round(speeds(v)[1]; digits = 1), " m/s;  √3 σv = ", round(sqrt(3) * σv; digits = 1))
+
+maxwell(s) = 4π * (m_He / (2π * kB * T_gas))^(3 / 2) * s^2 * exp(-m_He * s^2 / (2kB * T_gas))   # s/m
+edges = range(0, 4σv; length = 31)
+lo, hi = edges[1:end-1], edges[2:end]
+p_bin = [simpson(maxwell.([a, (a + b) / 2, b]), (b - a) / 2) for (a, b) in zip(lo, hi)]
+println("bin probabilities: first ", round(p_bin[1]; sigdigits = 3), ", largest ", round(maximum(p_bin); digits = 4),
+        ", sum ", round(sum(p_bin); digits = 4))
+
+function zscores(s)
+    counts = [count(x -> a <= x < b, s) for (a, b) in zip(lo, hi)]
+    expected = N_mc .* p_bin
+    return (counts .- expected) ./ sqrt.(N_mc .* p_bin .* (1 .- p_bin))
+end
+
+chi2 = zeros(11)
+chi2[1] = sum(zscores(speeds(v)) .^ 2)
+for round_number in 1:10
+    collide_pairs!(v, rng)
+    chi2[round_number+1] = sum(zscores(speeds(v)) .^ 2)
+end
+println("chi-squared per bin after 0, 1, 2, 5, 10 rounds: ", round.(chi2[[1, 2, 3, 6, 11]] ./ 30; sigdigits = 3))
+```
+
+The bin probabilities sum to 0.9989: the missing 0.0011 is the tail beyond
+$4\sigma_v$, which we do not bin. The $\chi^2$ per bin falls from thousands to
+below 1 in ten rounds, and the checks below look at the end state.
+
+### Work as area under a curve
+
+The engine is 0.05 mol of helium between 600 K and 300 K. Work is
+$W = \int P\,dV$, Chapter 4's quadrature again. `leg_work(P, V1, V2; n)` samples
+the function `P` at $n + 1$ equally spaced volumes and calls `simpson`. The
+volume step `step(V)` is negative when the gas is compressed, so compression
+work comes out negative with no special case. `isotherm(V, T)` and
+`adiabat(V, V0, P0)` are the two curves. The Carnot cycle uses the formulas for
+$V_c$ and $V_d$ from the paper section. On an isochore (constant volume) there
+is no $dV$, so no quadrature: the heat there is $\Delta U$ from the first law.
+
+```{julia}
+#| label: engine
+R_gas = 8.314462618      # J/(mol K)
+n_mol = 0.05             # mol of helium
+Cv = 3R_gas / 2          # J/(mol K), monatomic gas
+γ = 5 / 3                # Cp / Cv
+Th = 600.0               # K, hot reservoir
+Tc = 300.0               # K, cold reservoir
+Va = 1.0e-3              # m^3, smallest volume
+Vb = 3.0e-3              # m^3, end of the hot isotherm
+
+isotherm(V, T) = n_mol * R_gas * T / V        # Pa
+adiabat(V, V0, P0) = P0 * (V0 / V)^γ          # Pa
+
+function leg_work(P, V1, V2; n = 100)
+    V = range(V1, V2; length = n + 1)         # m^3
+    return simpson(P.(V), step(V))            # J
+end
+
+Pb = isotherm(Vb, Th)
+Vc = Vb * (Th / Tc)^(1 / (γ - 1))
+Vd = Va * (Th / Tc)^(1 / (γ - 1))
+Pd = isotherm(Vd, Tc)
+W_ab = leg_work(V -> isotherm(V, Th), Va, Vb)
+W_bc = leg_work(V -> adiabat(V, Vb, Pb), Vb, Vc)
+W_cd = leg_work(V -> isotherm(V, Tc), Vc, Vd)
+W_da = leg_work(V -> adiabat(V, Vd, Pd), Vd, Va)
+println("volumes (L): ", round.([Va, Vb, Vc, Vd] .* 1e3; digits = 3))
+println("work on the four legs (J): ", round.([W_ab, W_bc, W_cd, W_da]; digits = 2))
+N_balloon = n_mol * 6.02214076e23
+println("atoms in ", n_mol, " mol: ", round(N_balloon; sigdigits = 2), ";  1/√N = ", round(1 / sqrt(N_balloon); sigdigits = 2))
+```
+
+The same $P = nRT/V$ is what the box simulation tests (with $Nk = nR$). The last
+line is the balloon's secret: with $3.0\times10^{22}$ atoms a $1/\sqrt{N}$ error
+is about $5.8\times10^{-12}$ of the pressure. We do not interpret the leg works
+yet; the checks do.
+
+## Checking the result
+
+### The recipe for a random estimate
+
+A random estimate has no exact difference from the truth to compare against.
+It has a difference and a standard error. So we follow one recipe throughout:
+
+1. get several independent estimates (seeds, walkers, or atoms);
+2. the **standard error** of their mean is `std(estimates)/sqrt(length(estimates))`;
+3. compare the estimate with the reference *in standard errors*;
+4. assert a tolerance of three standard errors.
+
+A true result fails a three-standard-error assertion about once in 300 times. So
+the assertions here are guaranteed to pass for their fixed seeds (we ran them),
+but a freshly chosen set of seeds would fail about 0.3% of the time by chance,
+and nothing is wrong when it does. The assertion is also blind to a bug smaller
+than the error bar. That is why the error bars are made small before testing, and
+why each check below is paired with a bug it can catch.
+
+### Diffusion
+
+Each walker alone gives an estimate $x_\text{end}^2/(2t)$ of $D$, so the 2000
+walkers are 2000 independent estimates, and we compare their mean with
+$D = 5\times10^{-10}$ m²/s within three standard errors. We also want the
+exponent of $\langle x^2\rangle$ against $t$. `loglog_slope` is the
+least-squares slope of $\ln b$ against $\ln a$; Chapter 1 used only the first and
+last points, but with noisy data every point should count. We fit $t$ from step 10
+on, for 40 different seeds, and take the mean slope and its standard error.
+Why 40 and not 10? An error bar computed from ten values is itself uncertain.
+In an early version of this check, seeds 1 to 10 gave a mean of 1.0132 with a sample
+standard error of 0.0024, which would have failed at 5.5 of those "standard
+errors", although nothing was wrong; that error bar was underestimated by chance.
+
+```{julia}
+#| label: check-walk
+d = x[:, end] .^ 2 ./ (2 * t[end])        # m^2/s, one estimate of D per walker
+D_est = mean(d)
+D_se = std(d) / sqrt(M)
+println("D from <x^2>/(2t): ", D_est, " ± ", D_se, " m^2/s;  exact ", D_exact)
+println("difference in standard errors: ", round((D_est - D_exact) / D_se; digits = 2))
+@assert abs(D_est - D_exact) < 3 * D_se
+
+function loglog_slope(a, b)
+    la, lb = log.(a), log.(b)
+    return sum((la .- mean(la)) .* (lb .- mean(lb))) / sum((la .- mean(la)) .^ 2)
+end
+
+alphas = zeros(40)
+for seed in 1:40
+    xs = walk(M, nsteps; step_len = step_len, seed = seed)
+    alphas[seed] = loglog_slope(t[10:end], vec(mean(xs .^ 2; dims = 1))[10:end])
+end
+α_mean = mean(alphas)
+α_se = std(alphas) / sqrt(length(alphas))
+println("exponent of <x^2> against t: ", round(α_mean; digits = 4), " ± ", round(α_se; digits = 4),
+        "  (40 seeds)")
+@assert abs(α_mean - 1) < 3 * α_se
+```
+
+$D$ agrees to 0.29 standard errors and the exponent to 1.7. Both are real tests:
+a simulation of one process compared with a formula for another. A walk that
+stepped 10% too far would make $D$ 21% too big, 5.6 standard errors out, and a
+ballistic walker would have exponent 2.
+
+### Pressure
+
+We run $N = 10\,000$ atoms for 40 seeds and compare the mean of $P/P_\text{ideal}$
+with 1. Be clear about what this tests. The velocities were drawn with
+$\langle v_x^2\rangle = kT/m$, so the formula $P = NkT/V$ is built in. The test
+covers the bookkeeping (the factor 2, the area, the elapsed time, the reflection)
+and that the finite time step adds no bias. What the simulation adds is that
+impacts on a wall add up to $NkT/V$ and that the sum fluctuates by a stated
+amount. Because three standard errors here is 0.7%, a bug smaller than that would
+pass: we tried dividing by the elapsed time of one step too few (a 0.4% error)
+and the assertion still passed, while a 3% error in the elapsed time failed it.
+
+```{julia}
+#| label: check-pressure
+R = 40                                   # number of seeds
+ratios = [wall_pressure(N; seed = s)[1] / P_ideal(N) for s in 1:R]
+ratio_mean = mean(ratios)
+ratio_se = std(ratios) / sqrt(R)
+println("N = ", N, ": P/P_ideal = ", round(ratio_mean; digits = 4), " ± ", round(ratio_se; digits = 4),
+        "  (", R, " seeds); one run scatters by ", round(std(ratios); digits = 4))
+@assert abs(ratio_mean - 1) < 3 * ratio_se
+```
+
+(`wall_pressure(...)[1]` takes the first of the two returned values.) One run
+scatters by 1.6%, which is the error bar of a single simulation.
+
+### The error falls like $1/\sqrt{N}$
+
+How does that scatter depend on the number of atoms? The pressure is proportional
+to the average of $v_x^2$ over the atoms. A squared Gaussian has a relative
+variance of 2, so the average of $N$ of them has a relative error of
+$\sqrt{2/N}$. For $N$ from 100 to 10 000 we compute the rms of $P/P_\text{ideal} - 1$
+over 40 seeds, and fit its log-log slope, expecting $-1/2$. The headline is the
+slope; the constant $\sqrt2$ is an extra. The standard error of the slope needs
+care. The rms of 40 numbers is itself uncertain by $1/\sqrt{2\cdot40}$, about
+11%, and a least-squares line through seven points over two decades turns that
+into the `se_slope` printed.
+
+```{julia}
+#| label: check-scaling
+Ns = [100, 200, 500, 1000, 2000, 5000, 10_000]
+rms = zeros(length(Ns))
+for (k, N) in enumerate(Ns)
+    r = [wall_pressure(N; seed = 1000 * k + s)[1] / P_ideal(N) - 1 for s in 1:R]
+    rms[k] = sqrt(mean(r .^ 2))
+end
+slope = loglog_slope(Ns, rms)
+se_slope = sqrt(1 / (2R)) / sqrt(sum((log.(Ns) .- mean(log.(Ns))) .^ 2))
+println("rms relative error:  ", round.(rms; sigdigits = 3))
+println("sqrt(2/N):           ", round.(sqrt.(2 ./ Ns); sigdigits = 3))
+println("slope = ", round(slope; digits = 3), " ± ", round(se_slope; digits = 3))
+@assert abs(slope + 0.5) < 3 * se_slope
+```
+
+```{julia}
+#| label: fig-pressure-error
+#| fig-cap: "Root-mean-square relative error of the simulated wall pressure against the number of atoms, from 40 seeds at each N, on logarithmic axes. The dashed gray line is the expected sqrt(2/N)."
+#| fig-alt: "Logarithmic axes: N from 100 to 10000 horizontally and relative error from 0.01 to 0.2 vertically. Seven blue dots fall from about 0.15 at N = 100 to about 0.015 at N = 10000, close to a dashed gray line that falls from about 0.14 to about 0.014. The dots at 100 and 200 lie slightly above the line, the dot at 1000 lies clearly below it, and the others lie on or very close to it. The legend is at the lower left."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "N (atoms)", ylabel = "rms of P/P_ideal − 1", xscale = log10, yscale = log10,
+          xticks = ([100, 1000, 10_000], ["100", "1000", "10000"]),
+          yticks = ([0.01, 0.02, 0.05, 0.1, 0.2], ["0.01", "0.02", "0.05", "0.1", "0.2"]))
+scatter!(ax, Ns, rms; label = "simulation, 40 seeds each")
+lines!(ax, Ns, sqrt.(2 ./ Ns); color = :gray, linestyle = :dash, label = "√(2/N)")
+axislegend(ax; position = :lb)
+fig
+```
+
+The slope is $-0.518 \pm 0.027$, within one standard error of $-1/2$. In
+@fig-pressure-error the dots scatter about the line, as the 11% uncertainty of
+each predicts. The $N = 1000$ dot is the worst, 25% low, which is about 2.3 times
+that 11%: one dot of seven near two sigma is expected, and we do not hide it. The
+message: *100 times more atoms, 10 times less error.* A balloon with $3\times10^{22}$
+atoms is steady because the relative error is of order $10^{-11}$; ten atoms
+would never be.
+
+### The Maxwell distribution
+
+After ten rounds of collisions we compare the 20 000 speeds with the Maxwell
+distribution, with three checks. Energy is conserved to round-off; this is
+*by construction* of the collision rule and catches only an arithmetic slip. The
+$\chi^2$ is compared with its expected value $30 \pm \sqrt{60} = 30 \pm 7.7$, with
+a tolerance of four standard deviations (to 61), because the bins are not exactly
+independent: energy is conserved. And the mean speed is compared with
+$\sqrt{8kT/\pi m}$ within three standard errors. The expected counts have no
+fitted parameter. The temperature enters only through the energy that the
+collisions conserve. So this is a real test: collisions generated a distribution
+that was never put in.
+
+```{julia}
+#| label: check-maxwell
+z = zscores(speeds(v))
+E_end = kinetic(v)
+s_end = speeds(v)                           # m/s
+mean_speed_theory = sqrt(8kB * T_gas / (π * m_He))
+mean_speed_se = std(s_end) / sqrt(N_mc)
+println("energy change: ", (E_end - E_start) / E_start)
+chi2_end = sum(z .^ 2)
+println("chi-squared over the 30 bins: initial ", round(chi2[1]; sigdigits = 3), ", after 10 rounds ", round(chi2_end; digits = 1),
+        " (expect 30 ± ", round(sqrt(60); digits = 1), ")")
+println("largest |z| over the bins after 10 rounds: ", round(maximum(abs, z); digits = 2))
+println("mean speed ", round(mean(s_end); digits = 1), " ± ", round(mean_speed_se; digits = 1),
+        " m/s;  theory ", round(mean_speed_theory; digits = 1), " m/s")
+@assert abs(E_end - E_start) < 1e-10 * E_start
+@assert chi2_end < 30 + 4 * sqrt(60)
+@assert abs(mean(s_end) - mean_speed_theory) < 3 * mean_speed_se
+```
+
+```{julia}
+#| label: fig-maxwell
+#| fig-cap: "Left: histogram of the speeds of 20 000 atoms after ten rounds of random pair collisions (blue) against the Maxwell distribution (black); the dashed orange line marks the single speed every atom had at the start. Right: chi-squared per bin against the number of rounds, on a logarithmic axis; the dashed gray line at 1 is the value expected for a perfect match."
+#| fig-alt: "Left panel: blue histogram bars of probability density against speed from 0 to about 3200 metres per second follow a black curve closely. The curve rises from zero to a peak of about 0.00074 near 1100 metres per second and falls to near zero by about 3000. A dashed orange vertical line stands at 1367, just right of the peak. The legend is at the upper right. Right panel: chi-squared per bin on a logarithmic axis against rounds 0 to 10 falls from about 9000 at 0 rounds through about 270 at 1, 70 at 2 and 4 at 5, to about 0.9 at 10, close to the dashed gray line at 1 over the last few rounds."
+fig = Figure(size = (720, 360))
+ax1 = Axis(fig[1, 1]; xlabel = "speed (m/s)", ylabel = "probability density (s/m)")
+vlines!(ax1, [sqrt(3) * σv]; color = :darkorange, linestyle = :dash, label = "every atom at the start")
+hist!(ax1, s_end; bins = edges, normalization = :pdf, color = (:royalblue, 0.5), label = "after 10 rounds")
+sgrid = range(0, 4σv; length = 200)
+lines!(ax1, sgrid, maxwell.(sgrid); color = :black, label = "Maxwell")
+ylims!(ax1, 0, 0.0011)
+axislegend(ax1; position = :rt)
+ax2 = Axis(fig[1, 2]; xlabel = "rounds of collisions", ylabel = "χ² per bin", yscale = log10)
+scatterlines!(ax2, 0:10, chi2 ./ 30)
+hlines!(ax2, [1]; color = :gray, linestyle = :dash)
+fig
+```
+
+($\chi^2$ per bin is the $\chi^2$ divided by 30.) The $\chi^2$ is 271 000 at the start (9040 per bin) and 271 per bin after one
+round, so the initial state is nowhere near, and after ten rounds the total is 26.6.
+@fig-maxwell shows the histogram on the curve and the $\chi^2$ per bin
+settling towards 1. This does not prove Maxwell for real gases; it shows that
+random energy-conserving pair collisions are enough to produce it. One limit we
+own: the first bin expects only about 12 atoms. Using the midpoint rule
+$f(\text{mid})\times\text{width}$ for the bin probabilities would shrink that count by
+25% (the rule gives exactly 3/4 of $\int v^2dv$ over $[0, w]$), a shift of about one standard
+error in that bin that a single run does not notice. That is why we used
+Simpson.
+
+### The engine
+
+Three independent checks come first, in this order.
+
+(a) The hot-isotherm work against $nRT_h\ln(V_b/V_a)$. This is a real quadrature
+test. We assert a relative error below $10^{-7}$, because Simpson with $n = 100$ on
+$1/V$ over a factor 3 does far better, and a coarser rule would fail it.
+
+(b) The adiabat leaves the gas at 300.0 K. This is algebra: it tests the formula
+for $V_c$ against the adiabat law, and a consistent wrong $\gamma$ would pass it.
+
+(c) $W_{bc}$ against $-\Delta U = nC_V(T_\text{before} - T_\text{after})$. This is
+the genuine first-law test. One side is a quadrature of the adiabat law $PV^\gamma$,
+the other uses $C_V = \tfrac32R$ and the end temperature. They agree only if
+$\gamma$ and $C_V$ belong together.
+
+Then the cycle. $W$ is the sum of the four legs, $Q_h = W_{ab}$ and
+$Q_c = -W_{cd}$. The efficiency of the Carnot cycle comes out as $0.5000000000000002$.
+This agreement is **by symmetry**, and it holds for any $n$ even $n = 2$: the two
+adiabat quadratures cancel exactly, and the two isotherm quadratures have the same
+relative error, so the ratio is exactly one half whatever the quadrature
+quality. It confirms that the cycle closes and that $V_c$ and $V_d$ are right. It is
+not a numerical confirmation of Carnot's theorem and it says nothing about
+Simpson; (a) and (c) are for that.
+
+```{julia}
+#| label: check-engine
+W_ab_exact = n_mol * R_gas * Th * log(Vb / Va)      # J
+err_ab = abs(W_ab - W_ab_exact) / W_ab_exact
+T_after = adiabat(Vc, Vb, Pb) * Vc / (n_mol * R_gas)    # K
+dU_bc = n_mol * Cv * (T_after - Th)                 # J
+err_bc = abs(W_bc + dU_bc) / W_bc
+println("hot isotherm: relative error of the quadrature = ", err_ab)
+println("adiabat ends at T = ", round(T_after; digits = 6), " K;  W_bc = ", round(W_bc; digits = 3),
+        " J,  -ΔU = ", round(-dU_bc; digits = 3), " J,  relative difference ", err_bc)
+@assert err_ab < 1e-7
+@assert abs(T_after - Tc) < 1e-6
+@assert err_bc < 1e-7
+
+W_cycle = W_ab + W_bc + W_cd + W_da
+Qh = W_ab
+Qc = -W_cd
+eff_carnot_cycle = W_cycle / Qh
+println("W = ", round(W_cycle; digits = 3), " J, Qh = ", round(Qh; digits = 3), " J, Qc = ", round(Qc; digits = 3), " J")
+println("efficiency ", eff_carnot_cycle, ";  1 - Tc/Th = ", 1 - Tc / Th)
+@assert abs(eff_carnot_cycle - (1 - Tc / Th)) < 1e-9
+```
+
+### The bound
+
+Is the Carnot value really a bound? The computer cannot prove a theorem, but it
+can show one engine obeying it and one saturating it. Take a Stirling-type cycle
+with the same hot isotherm from $V_a$ to $rV_a$ ($r = 3$): hot isotherm, cooling at
+constant volume to $T_c$, cold isotherm back, and heating at constant volume to
+$T_h$. With no regenerator we must pay for that last step too: the heat in is the
+hot-isotherm work plus $nC_V(T_h - T_c)$, with no quadrature because $dV = 0$.
+We assert an efficiency below $0.5 - 0.01$. This is a real inequality, not a test
+of the numerics; the margin only guards against equality by rounding. The bug it
+catches is forgetting the isochoric heat, which gives exactly 0.5.
+
+```{julia}
+#| label: stirling
+function stirling(r; n = 200)
+    W_hot = leg_work(V -> isotherm(V, Th), Va, r * Va; n = n)       # J
+    W_cold = leg_work(V -> isotherm(V, Tc), r * Va, Va; n = n)      # J
+    Q_isochoric = n_mol * Cv * (Th - Tc)                            # J, heat to re-warm the gas
+    return W_hot + W_cold, W_hot + Q_isochoric
+end
+W_s, Qin_s = stirling(3)
+eff_s = W_s / Qin_s
+println("Stirling cycle, r = 3: W = ", round(W_s; digits = 2), " J, heat in = ", round(Qin_s; digits = 2),
+        " J, efficiency ", round(eff_s; digits = 4))
+@assert eff_s < (1 - Tc / Th) - 0.01
+```
+
+```{julia}
+#| label: fig-cycle
+#| fig-cap: "Pressure against volume for the Carnot cycle (red) and a Stirling-type cycle (blue) between 600 K and 300 K for 0.05 mol of helium. The two cycles share the hot isotherm from 1 L to 3 L."
+#| fig-alt: "Pressure in kilopascals against volume in litres. A red Carnot loop starts at the top left at 1 litre and about 249 kilopascals, follows the hot isotherm down to 3 litres and about 83 kilopascals, then a steeper adiabat falls to 8.5 litres and about 15 kilopascals, the cold isotherm returns to 2.8 litres and about 44 kilopascals, and an adiabat rises to the start. A blue Stirling loop shares the hot isotherm, drops vertically at 3 litres from about 83 to about 42 kilopascals, follows the cold isotherm back to 1 litre at about 125 kilopascals, and rises vertically to the start. The legend is at the upper right."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "V (L)", ylabel = "P (kPa)")
+Vab = range(Va, Vb; length = 100); Vbc = range(Vb, Vc; length = 100)
+Vcd = range(Vc, Vd; length = 100); Vda = range(Vd, Va; length = 100)
+lines!(ax, Vab .* 1e3, isotherm.(Vab, Th) ./ 1e3; color = :crimson, label = "Carnot")
+lines!(ax, Vbc .* 1e3, adiabat.(Vbc, Vb, Pb) ./ 1e3; color = :crimson)
+lines!(ax, Vcd .* 1e3, isotherm.(Vcd, Tc) ./ 1e3; color = :crimson)
+lines!(ax, Vda .* 1e3, adiabat.(Vda, Vd, Pd) ./ 1e3; color = :crimson)
+Vs = range(Va, 3Va; length = 100)
+lines!(ax, Vs .* 1e3, isotherm.(Vs, Th) ./ 1e3; color = :royalblue, label = "Stirling")
+lines!(ax, Vs .* 1e3, isotherm.(Vs, Tc) ./ 1e3; color = :royalblue)
+lines!(ax, [Va, Va] .* 1e3, [isotherm(Va, Tc), isotherm(Va, Th)] ./ 1e3; color = :royalblue)
+lines!(ax, [3Va, 3Va] .* 1e3, [isotherm(3Va, Tc), isotherm(3Va, Th)] ./ 1e3; color = :royalblue)
+axislegend(ax; position = :rt)
+fig
+```
+
+The Stirling engine, at 0.297, is below the Carnot 0.5. It shares the Carnot
+cycle's hot isotherm, but it must be paid for the heat of re-warming the gas
+(@fig-cycle). That inequality is the second law at work in one example, not a
+confirmation of it.
+
+## Exploration
+
+We found a $1/\sqrt{N}$ error. Where does that matter in the physics?
+
+### Free expansion and irreversibility
+
+Put $N$ atoms in the left half of the box, remove the partition at $t = 0$, and
+let them fly (atoms still do not interact). We follow the fraction in the left
+half. The cell prints the first step at which it drops below 0.55 and the
+time that is, then the statistics of the late fraction over the last half of the
+run: its mean, its standard deviation against the binomial prediction
+$1/(2\sqrt{N})$, and its range. We then count the odds of all $N$ atoms
+being in one given half at one look, $(1/2)^N$, in base-ten logarithm so that the
+balloon's number fits on the page.
+
+```{julia}
+#| label: expansion
+function expand(N; seed, nsteps = 720, dt = Lbox / (6σv))
+    rng = Xoshiro(seed)
+    x = (Lbox / 2) .* rand(rng, N)       # m, all in the left half
+    vx = σv .* randn(rng, N)             # m/s
+    maximum(abs, vx) * dt < Lbox || error("dt is too large: an atom could cross the box in one step")
+    frac = zeros(nsteps + 1)             # fraction in the left half
+    frac[1] = mean(x .< Lbox / 2)
+    for step in 1:nsteps
+        x .+= vx .* dt
+        right = x .> Lbox
+        left = x .< 0
+        x[right] .= 2Lbox .- x[right]
+        x[left] .= .-x[left]
+        vx[right .| left] .*= -1
+        frac[step+1] = mean(x .< Lbox / 2)
+    end
+    return frac
+end
+dt_exp = Lbox / (6σv)                    # s
+println("dt = ", round(1e9 * dt_exp; digits = 3), " ns, whole run ", round(720e9 * dt_exp; digits = 0), " ns")
+for N in (10, 100, 1000)
+    f = expand(N; seed = 3)
+    late = f[361:end]
+    k = findfirst(f .< 0.55) - 1
+    println("N = ", N, ": below 0.55 after ", k, " steps (", round(1e9 * k * dt_exp; digits = 2), " ns); late-time mean ",
+            round(mean(late); digits = 3), ", std ", round(std(late); digits = 4),
+            ", 1/(2√N) = ", round(1 / (2sqrt(N)); digits = 4), ", range ", round(minimum(late); digits = 2),
+            " to ", round(maximum(late); digits = 2))
+end
+println("chance that all N atoms are in one given half: 1 in 2^10 = ", 2^10, " for N = 10; ",
+        "1 in 10^", round(N_balloon * log10(2); sigdigits = 2), " for N = ", round(N_balloon; sigdigits = 2))
+```
+
+```{julia}
+#| label: fig-expansion
+#| fig-cap: "Fraction of atoms in the left half of the box after a partition is removed, for 10 atoms (blue) and 1000 atoms (orange), over 152 ns. The dashed gray line is 1/2."
+#| fig-alt: "Fraction in the left half, from 0 to 1, against time from 0 to 152 nanoseconds. Both curves start at 1 and fall to near 0.5 within about 1 nanosecond. The blue 10-atom curve then jumps between steps of 0.1, mostly between 0.2 and 0.8, with excursions down to 0.0 and up to 0.9. The orange 1000-atom curve stays in a narrow band around the dashed gray line at 0.5, between about 0.46 and 0.55. The legend is at the upper right."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (ns)", ylabel = "fraction in the left half")
+tt = (0:720) .* dt_exp .* 1e9
+lines!(ax, tt, expand(10; seed = 3); linewidth = 1.5, label = "N = 10")
+lines!(ax, tt, expand(1000; seed = 3); linewidth = 1.5, label = "N = 1000")
+hlines!(ax, [0.5]; color = :gray, linestyle = :dash)
+axislegend(ax; position = :rt)
+fig
+```
+
+In @fig-expansion the fraction falls from 1 to about a half in about a nanosecond
+and then fluctuates, with the standard deviations of the printed table within a few
+percent of $1/(2\sqrt N)$ (one run's standard deviation is itself uncertain, so we
+claim no more). For $N = 10$ the left fraction reaches 0.0 and 0.9 within the window:
+at some moment all ten atoms were in the right half. For $N = 1000$ it stays
+between 0.46 and 0.55. So "irreversible" means "never goes back in practice", and
+what "never" means depends on $N$. The chance that all atoms sit in one given half at
+one look is about 1 in 1000 for ten atoms, so it happens, and about 1 in
+$10^{9.1\times10^{21}}$ for the balloon, so it does not. We computed no entropy here;
+we measured that the fraction relaxes to $1/2$ and then fluctuates as $1/(2\sqrt N)$.
+
+### Stirling efficiency against compression ratio
+
+```{julia}
+#| label: stirling-sweep
+for r in (1.5, 2, 3, 5, 10)
+    W_r, Q_r = stirling(r)
+    println("r = ", r, ": efficiency ", round(W_r / Q_r; digits = 3), " (Carnot ", 1 - Tc / Th, ")")
+end
+```
+
+Every Stirling efficiency is below the Carnot 0.5 and rises with $r$ over this
+sweep, which ends at $r = 10$; we claim nothing beyond it. A perfect
+regenerator, recycling the isochoric heat, would remove the extra cost; that is
+problem 8.
+
+::: {#nte-montecarlo .callout-note title="Computational idea: Monte Carlo and the 1/sqrt(N) error"}
+Monte Carlo means answering a question with random numbers: simulate many
+independent samples and average them. The answer is an estimate with a standard
+error, which for $N$ independent samples shrinks like $1/\sqrt{N}$, so a hundred
+times more samples buys only ten times less error. A seed makes a run reproducible,
+not correct. To test a random estimate, report its standard error, compare in
+standard errors, and assert a tolerance of a few of them; a check that cannot
+fail, or one so loose that a wrong factor of two passes, tests nothing.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **Four times the atoms.** Quadruple $N$ from 1000 to 4000 in `wall_pressure`
+   (it returns a tuple, so take `[1]`). Predict the factor by which the rms
+   relative pressure error changes, then run it with 40 seeds each.
+2. **A faster walk.** Double `step_len` and halve `τ`. Predict $D$, then run for
+   the final time $t = \text{nsteps}\,\tau/2$.
+3. **Four hundred atoms.** After mixing, what is the standard deviation of the
+   fraction of 400 atoms in the left half? Predict, then run `expand(400; seed = 3)`
+   and take `std` over the last half.
+
+### Modify the code
+
+4. **Double the density.** Use $N = 20\,000$ atoms in the same box. Predict the
+   pressure, then average over 40 seeds.
+5. **A biased walk.** Step right with probability 0.6. Predict the mean and
+   variance of the final position, then run it. Hint: replace the `steps` line by
+   `steps = ifelse.(rand(rng, M, nsteps) .< p, step_len, -step_len)` (`ifelse.(c, a, b)`
+   picks `a` where `c` is true and `b` where it is false).
+6. **A bigger time step.** In `wall_pressure` set `dt = Lbox / (2σv)`. What
+   happens, and why is that better than an answer?
+
+### Build from scratch
+
+7. **An Otto cycle.** Helium, 0.05 mol, compression ratio 3 from $V_\text{max} = 3$ L
+   to $V_a = 1$ L, starting at 300 K at $V_\text{max}$: adiabatic compression,
+   isochoric heating to 900 K, adiabatic expansion, isochoric cooling. Compute the
+   work by quadrature on the two adiabats, the heat in from the first law, and the
+   efficiency; compare with $1 - r^{1-\gamma}$ and the Carnot bound $1 - T_1/T_3$.
+8. **A perfect regenerator.** Stirling with the isochoric heat recycled (not paid
+   for). Predict the efficiency, then compute it.
+
+### Reflection
+
+9. What did the random simulations tell you that the formulas $\langle x^2\rangle = 2Dt$,
+   $P = NkT/V$ and Maxwell's distribution did not? Think about error bars, about how
+   many atoms it takes before a gas looks steady, and about what it means for a
+   check to pass or fail when the numbers are random. Answer in a short paragraph.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Predict 1.** The error goes as $1/\sqrt N$, so quadrupling $N$ halves it. The
+run gives 0.0428 at $N = 1000$ and 0.0208 at $N = 4000$, a ratio of 0.486. Each rms
+is uncertain by 11%, so the ratio is uncertain by about 0.08; anything from 0.35
+to 0.65 is consistent.
+
+```julia
+rmsN(N, base) = sqrt(mean([(wall_pressure(N; seed = base + s)[1] / P_ideal(N) - 1)^2 for s in 1:40]))
+r1, r4 = rmsN(1000, 50_000), rmsN(4000, 60_000)
+println(round(r1; digits = 4), "  ", round(r4; digits = 4), "  ratio ", round(r4 / r1; digits = 3))
+```
+
+**Predict 2.** $D = \ell^2/2\tau$ goes up by $4\times2 = 8$, to $4.0\times10^{-9}$ m²/s.
+The run gives $4.04\times10^{-9}\pm0.13\times10^{-9}$, 0.3 standard errors from 4.0.
+
+```julia
+x2 = walk(M, nsteps; step_len = 2step_len, seed = 1)
+d2 = x2[:, end] .^ 2 ./ (2 * nsteps * τ / 2)
+println(mean(d2), " ± ", std(d2) / sqrt(M))
+```
+
+**Predict 3.** $1/(2\sqrt{400}) = 0.025$. The run gives 0.0266, 6% high, which is
+within what one run can do.
+
+```julia
+f400 = expand(400; seed = 3)
+println(round(std(f400[361:end]); digits = 4))
+```
+
+**Modify 4.** The pressure doubles. The mean over 40 seeds (1 to 40 and 1001 to
+1040) is 41.48 Pa at 10 000 atoms and 82.91 Pa at 20 000, a ratio of 1.999; the
+ideal-gas values are 41.42 and 82.84 Pa.
+
+```julia
+P1 = mean([wall_pressure(10_000; seed = s)[1] for s in 1:40])
+P2 = mean([wall_pressure(20_000; seed = 1000 + s)[1] for s in 1:40])
+println(round(P1; digits = 2), "  ", round(P2; digits = 2), "  ratio ", round(P2 / P1; digits = 3))
+```
+
+**Modify 5.** The mean is $n(2p-1)\ell = 2.0\times10^{-4}$ m and the variance is
+$n\ell^2(1-(2p-1)^2) = 9.6\times10^{-10}$ m². So the spread still grows like
+$\sqrt t$ while the drift grows like $t$. The run (seed 1) gives mean
+$1.996\times10^{-4}\pm0.007\times10^{-4}$ m and variance $9.38\times10^{-10}$ m²,
+2.3% low; the variance estimate has a 3% standard error.
+
+```julia
+p = 0.6
+steps = ifelse.(rand(Xoshiro(1), M, nsteps) .< p, step_len, -step_len)
+xb = cumsum(steps; dims = 2)[:, end]
+println(mean(xb), " ± ", std(xb) / sqrt(M), "   variance ", var(xb))
+```
+
+**Modify 6.** The run stops with the error "dt is too large": the fastest of 10 000
+atoms is at 3.9 $\sigma_v$ (seed 1), so it would move nearly 2 box lengths in one step,
+and the reflection rule, which assumes one reflection, would give a wrong position.
+A quietly wrong pressure is worse than an error.
+
+```julia
+rng_check = Xoshiro(1); rand(rng_check, 10_000)       # skip the positions, as wall_pressure does
+println("fastest atom: ", round(maximum(abs, randn(rng_check, 10_000)); digits = 2), " σv")
+wall_pressure(10_000; seed = 1, dt = Lbox / (2σv))
+```
+
+**Build 7.** $T_2 = 624.03$ K, $W_\text{comp} = -202.06$ J, $W_\text{exp} = 291.42$ J,
+$W = 89.36$ J, $Q_\text{in} = nC_V(T_3 - T_2) = 172.09$ J. The efficiency 0.51925 matches
+$1 - r^{1-\gamma} = 0.51925$ (difference $1.8\times10^{-8}$) and is below the Carnot
+bound 0.667.
+
+```julia
+r = 3.0; Vmax = r * Va; T1 = 300.0; T3 = 900.0
+P1 = n_mol * R_gas * T1 / Vmax
+W_comp = leg_work(V -> adiabat(V, Vmax, P1), Vmax, Va)
+P2 = adiabat(Va, Vmax, P1); T2 = P2 * Va / (n_mol * R_gas)
+P3 = n_mol * R_gas * T3 / Va
+W_exp = leg_work(V -> adiabat(V, Va, P3), Va, Vmax)
+Qin = n_mol * Cv * (T3 - T2)
+println(T2, "  ", W_comp, "  ", W_exp, "  ", Qin)
+println((W_comp + W_exp) / Qin, "  ", 1 - r^(1 - γ), "  ", 1 - T1 / T3)
+```
+
+**Build 8.** Only the hot isotherm is paid for, so the efficiency is $W/W_\text{hot}$
+and comes out 0.5 to the digits printed, the Carnot value. This is the same symmetry as in the
+Carnot cycle check, not an independent confirmation.
+
+```julia
+W_hot = leg_work(V -> isotherm(V, Th), Va, 3Va; n = 200)
+W_cold = leg_work(V -> isotherm(V, Tc), 3Va, Va; n = 200)
+println((W_hot + W_cold) / W_hot)
+```
+
+**Reflection.** The formulas hold on average. The simulation shows that a single
+run is one number with an error bar of size $1/\sqrt N$; that a balloon is steady
+only because $N$ is enormous; and that an assertion on a random number must be
+built from its standard error, at the price that a check cannot see a bug smaller
+than the error bar.
+:::
