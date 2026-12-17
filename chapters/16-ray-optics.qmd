@@ -35,7 +35,7 @@ Knight Chapters 34 and 35 have the full treatment. We need only the recap.
 $n_1\sin\theta_1 = n_2\sin\theta_2$. Going into a lower index, $\sin\theta_2$ would exceed 1 when $\sin\theta_1 > n_2/n_1$: there is no refracted ray and the light is
 **totally internally reflected**. The smallest such $\theta_1$ is the critical angle, $\theta_c = \arcsin(n_2/n_1)$, which is $41.81^\circ$ for glass ($n=1.5$) into air.
 
-**Fermat's principle.** Light takes a path whose travel time is stationary, which in every case below means a minimum. Travel time is the **optical path length**
+**Fermat's principle.** Light takes a path whose travel time is stationary, which in the two cases we check below (a flat interface and a sphere) is a minimum: moving the crossing point lengthens the path. Travel time is the **optical path length**
 $\sum n_i\,\ell_i$ divided by the speed of light in vacuum, so we minimize $\sum n_i\ell_i$ (in cm).
 
 **Thin lenses.** $1/s + 1/s' = 1/f$ for object and image distances $s, s'$, and the lensmaker's equation $1/f = (n-1)(1/R_1 - 1/R_2)$.
@@ -222,7 +222,7 @@ fig
 
 A ray $p + t\,d$ (with $|d|=1$) meets a sphere of radius $R$ centred at $c$ where $|p + td - c|^2 = R^2$. With $w = p - c$ and $b = w\cdot d$ this is the quadratic $t^2 + 2bt + (|w|^2 - R^2) = 0$, with roots
 $t = -b \pm\sqrt{b^2 - |w|^2 + R^2}$. A negative discriminant means the ray misses. Otherwise there are two roots, the ray enters and leaves, and we need the hit on the vertex side of the sphere, which is the lens face: the smaller $t$ when the centre is to the right of the vertex
-($R>0$), the larger when it is to the left. The expression `-b - sign(R) * sqrt(disc)` does both. A flat face is the special case `R = Inf` (`isinf(R)` tests for it), the plane $x = v_x$. The function returns the distance
+($R>0$), the larger when it is to the left. The expression `-b - sign(R) * sqrt(disc)` does both (`sign(R)` is $+1$ for $R>0$ and $-1$ for $R<0$). It does not check that the hit lies in front of the ray (the root could be negative); for the rays and lenses in this chapter it always is. A flat face is the special case `R = Inf` (`isinf(R)` tests for it), the plane $x = v_x$. The function returns the distance
 along the ray and the unit normal, or `nothing` on a miss. A two-value return is a *tuple*; the cell below unpacks it with `t_hit, _ = ...`, where `_` is a name for a value we do not want.
 
 ```{julia}
@@ -320,7 +320,8 @@ The tolerance is $10^{-3}$ cm. The $h=0.01$ ray is itself about $10^{-5}$ cm sho
 
 ```{julia}
 #| label: paraxial
-for (name, L, R1, R2) in [("curved first", curved_first, R, Inf), ("flat first", flat_first, Inf, -R)]
+for (name, L, R1, R2) in [("curved first", curved_first, R, Inf), ("flat first", flat_first, Inf, -R),
+                          ("equi-convex", lens(0.0, 10.0, -10.0, thickness), 10.0, -10.0)]
     traced = focus(L, 0.01) - thickness
     formula = back_focal_length(R1, R2, thickness, n_glass)
     println(name, ": traced ", round(traced; digits = 4), " cm behind the back face, thick-lens formula ", round(formula; digits = 4), " cm")
@@ -329,7 +330,7 @@ end
 ```
 
 The flat-first lens has a focus 10.0 cm behind it, as the thin-lens $f$ says, but the curved-first lens focuses 9.4667 cm behind it. The thin-lens value 10 differs from the traced curved-first result by 0.53 cm, so the check can see the difference
-between thin and thick.
+between thin and thick. We also traced the equi-convex lens of Problem 5 ($R_1=10$, $R_2=-10$ cm), where both powers are nonzero, so the cross term $tP_1P_2/n$ in the formula matters: 9.8648 cm traced and 9.8649 cm from the formula. Without that case the cross term would be untested, since in each plano-convex lens one of $P_1,P_2$ is zero.
 
 ### The thin-lens equation with a finite object
 
@@ -439,7 +440,7 @@ the window $1.95<$ slope $<2.05$ (a prediction of third-order theory, not someth
 the shortfall divided by $h^2$ is 0.1152 to 0.1154 up to $h=0.4$ cm and then climbs to 0.1248 at $h=2.5$ cm, because the next term, in $h^4$, begins to matter. A tolerance of $2.000\pm0.001$ would have failed.
 @fig-lens shows the rays and @fig-lsa the shortfall against $h$ on log axes; both are measured, not drawn from memory.
 
-The flat-first lens has about four times the shortfall at every height: the ratio is 3.93 at $h=1$ cm and 4.15 at 2.5 cm. Its focal length is the same, 10 cm. The assertion `lsa_flat[5] > 3 * lsa_curved[5]` bites if the orientations are
+The flat-first lens has about four times the shortfall at every height: the ratio is 3.93 at $h=1$ cm and 4.15 at 2.5 cm. Its thin-lens $f$ is the same, 10 cm (the paraxial foci are 10.267 and 10.8 cm from the front vertex, as printed below). The assertion `lsa_flat[5] > 3 * lsa_curved[5]` bites if the orientations are
 mislabelled or the same lens is traced twice (ratio 1). The familiar rule for a single plano-convex lens, "put the curved face toward the parallel beam", is what the trace says; we have checked it, not derived it.
 
 ```{julia}
@@ -489,7 +490,7 @@ fig
 ### Where to put the screen
 
 The paraxial focus is not the best place for a screen. Each traced ray is a straight line beyond the lens, so the mean square of the heights of 20 rays at a plane $x$ is a quadratic in $x$. `best_focus` minimizes it by Newton's method on its derivative, as in the Fermat cell,
-and compares with the least-squares closed form. In the code, `ends` holds the last point and direction of each ray, `ends[1]...` spreads a tuple into separate arguments, and `sum(... for e in ends)` adds up an expression over every ray without making a list first.
+and compares with the least-squares closed form. In the code, `height_at(x, (p, d))` has a tuple in its argument list, which Julia unpacks into `p` and `d` (so `height_at(x, e)` accepts one `(point, direction)` pair `e`); `ends` holds the last point and direction of each ray, `ends[1]...` spreads a tuple into separate arguments, and `sum(... for e in ends)` adds up an expression over every ray without making a list first.
 The rays are 20 equally spaced heights from 0.125 to 2.5 cm, a choice that gives every height the same weight.
 
 ```{julia}
@@ -551,12 +552,12 @@ nearly paraxial rays: Problem 4 shows what happens when they are not.
 ```{julia}
 #| label: fig-telescope
 #| fig-cap: "Rays through the two-lens telescope. Gray rays arrive parallel to the axis and leave nearly parallel to it; red rays arrive 0.03 rad above the axis (entering from the lower left), cross at an intermediate image above the axis and leave sloping downward as a nearly parallel bundle."
-#| fig-alt: "A long thin pale blue lens, 5 cm tall, at x = 0 and a smaller one, 2 cm tall, at about x = 24 cm. Five gray rays enter parallel to the axis at heights from -1.5 to 1.5 cm, converge to one point on the axis at about x = 20 cm, pass through the small lens and leave nearly parallel to the axis, spreading to about 0.3 cm above and below it at x = 30 cm. Five red rays enter sloping upward from the lower left, converge at about x = 20 cm to a point about 0.6 cm above the axis, spread again, pass through the small lens and leave sloping downward in a roughly parallel bundle, between about -0.1 and -0.45 cm at x = 30 cm."
+#| fig-alt: "A long thin pale blue lens, 5 cm tall, at x = 0 and a smaller one, 2.4 cm tall, at about x = 24 cm. Five gray rays enter parallel to the axis at heights from -1.5 to 1.5 cm, converge to one point on the axis at about x = 20 cm, pass through the small lens and leave nearly parallel to the axis, spreading to about 0.3 cm above and below it at x = 30 cm. Five red rays enter sloping upward from the lower left, converge at about x = 20 cm to a point about 0.6 cm above the axis, spread again, pass through the small lens and leave sloping downward in a roughly parallel bundle, between about -0.1 and -0.45 cm at x = 30 cm."
 fig = Figure(size = (760, 360))
 ax = Axis(fig[1, 1]; xlabel = "x (cm)", ylabel = "y (cm)")
 scope = telescope(x_eye)
 poly!(ax, outline(scope[1:2], 2.5); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
-poly!(ax, outline(scope[3:4], 1.0); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+poly!(ax, outline(scope[3:4], 1.2); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
 for (θ, color) in [(0.0, :gray), (0.03, :crimson)]
     for h in [-1.5, -0.75, 0.0, 0.75, 1.5]
         start = [-3.0, h - 3 * tan(θ)]               # chosen so the ray reaches the objective at height h
@@ -584,6 +585,7 @@ We ran each chapter check against deliberately broken versions of the code (the 
 | `r = n2 / n1` in `refract` (indices swapped) | the Snell check; the 20 degree ray would refract to 30.87 degrees, not 13.18 |
 | no flip of the normal toward the ray | the Snell check **passes** (we gave it a normal already facing the ray); the paraxial check fails, because the flat back face returns a normal pointing along the ray |
 | `-R` for the curved face of `curved_first`, or the sign of `R2` flipped inside `lens` | the paraxial check |
+| the cross term of `back_focal_length` written `thickness * P1 * P2` (the `/ n` dropped) | the equi-convex row of the paraxial check (formula 9.932 cm against traced 9.8648 cm); the two plano-convex lenses alone **pass** |
 | far root in `hit_surface` (`+ sign(R)`) | the quadratic-against-Newton check |
 | glass weight 1.0 in `dopl` | the Snell-at-the-minimum check: the minimum moves to $y = 0.777778$ cm, the straight line, with $n_1\sin\theta_1 = 0.4856$ against $n_2\sin\theta_2 = 0.7285$. Bisection against Newton **passes**, since both use `dopl` |
 | indices swapped in the `refract` call that builds the target of the sphere cell | the sphere check: the minimum-time point is $(2.165, 4.119)$ cm, 2.7 cm from the traced hit |
@@ -641,11 +643,14 @@ println(round.(t; digits = 4), ", ", round(acosd(abs(dot(t, nrm_hyp))); digits =
 ```
 
 **Problem 3.** The thin-lens $f = 5/0.7 = 7.14$ cm. The thick formula gives 6.672 cm for the distance from the back face and the trace at $h=0.01$ gives 6.6723 cm. The shortfall at $h=2$ cm is 0.396 cm against 0.484 cm for $n=1.5$: smaller. We did not look for the reason. The lens is also shorter, so this compares
-absolute shortfalls at the same $h$, not aberration relative to $f$.
+absolute shortfalls at the same $h$, not aberration relative to $f$. For colour, glass has a slightly larger index for blue light: $n=1.522$ (blue) and 1.514 (red) put the paraxial foci of the original lens at 9.0529 and 9.1992 cm behind the back face, 0.146 cm apart, which is chromatic aberration.
 
 ```julia
 L17 = lens(0.0, R, Inf, thickness; n = 1.7)
 println(round(back_focal_length(R, Inf, thickness, 1.7); digits = 3), ", ", round(focus(L17, 0.01) - thickness; digits = 4))
+for n in (1.522, 1.514)
+    println(n, ": ", round(focus(lens(0.0, R, Inf, thickness; n = n), 0.01) - thickness; digits = 4))
+end
 println(round(focus(L17, 1e-4) - focus(L17, 2.0); digits = 3), " against ", round(focus(curved_first, 1e-4) - focus(curved_first, 2.0); digits = 3))
 ```
 
@@ -698,7 +703,7 @@ for h in [0.1, 2.0]
 end
 ```
 
-**Problem 8.** The scan gives shortfalls 1.951 at $c_1=0$ (flat first), 0.5514 at 0.12, 0.4395 at 0.16, 0.4838 at 0.20 (curved first) and 2.388 at 0.40. Newton from 0.16 converges in 4 steps to $c_1=0.1681$ ($R_1=5.95$ cm, $R_2=-31.3$ cm) with shortfall 0.436 cm: 11 percent less than the plano-convex lens turned the right way, and 4.5 times less than the flat-first one. (`1 / 0.0` is `Inf`, so `lens` takes $c_1=0$ and 0.2 as flat faces.)
+**Problem 8.** The scan gives shortfalls 1.951 at $c_1=0$ (flat first), 0.5514 at 0.12, 0.4395 at 0.16, 0.4838 at 0.20 (curved first) and 2.388 at 0.40. Newton from 0.16 converges in 4 steps to $c_1=0.1681$ ($R_1=5.95$ cm, $R_2=-31.3$ cm) with shortfall 0.436 cm: 9.8 percent less than the plano-convex lens turned the right way, and 4.5 times less than the flat-first one. (`1 / 0.0` is `Inf`, so `lens` takes $c_1=0$ and 0.2 as flat faces.)
 
 ```julia
 bend(c1) = lens(0.0, 1 / c1, 1 / (c1 - 0.2), thickness)
@@ -709,6 +714,7 @@ end
 dsf(c1) = (sf(c1 + 1e-4) - sf(c1 - 1e-4)) / 2e-4
 c_best, steps = newton(dsf, 0.16; h = 1e-3)
 println("c1 = ", round(c_best; digits = 4), " (", steps, " steps), R1 = ", round(1 / c_best; digits = 2), ", R2 = ", round(1 / (c_best - 0.2); digits = 1), ", shortfall ", round(sf(c_best); digits = 3))
+println(round(100 * (1 - sf(c_best) / sf(0.2)); digits = 1), " percent less than c1 = 0.2, ", round(sf(0.0) / sf(c_best); digits = 2), " times less than c1 = 0")
 ```
 
 **Problem 9.** The focus depends on the ray height, so a lens has a focal *region* and not a focal point; turning a plano-convex lens round changes the blur by a factor of about four with the same $f$; and the thin-lens $f$ is good only to about the lens thickness.
