@@ -28,6 +28,7 @@ book:
     - chapters/12-circuits.qmd
     - chapters/13-magnetic.qmd
     - chapters/14-fdtd.qmd
+    - chapters/15-diffraction.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd
