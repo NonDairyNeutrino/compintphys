@@ -154,6 +154,9 @@ F0 = q_e * E0                 # N, force on the electron
 t_unit = m_e * c_light / F0   # s, time unit
 x_unit = m_e * c_light^2 / F0 # m, length unit
 println("time unit = ", round(t_unit * 1e9; digits = 3), " ns, length unit = ", round(x_unit; digits = 4), " m")
+# independent: 0.511 MeV of rest energy over 1 MV/m is 0.511 m, and the time unit is the light-travel time over it
+@assert isapprox(x_unit, mc2_MeV / (E0 / 1e6); rtol = 1e-9)
+@assert isapprox(t_unit, x_unit / c_light; rtol = 1e-9)
 
 beta_of_p(p) = p / sqrt(1 + p^2)     # speed over c, from momentum over mc
 
@@ -318,12 +321,12 @@ end
 
 The stable column divided by $\beta^2$ is 0.75 at the first three speeds and 0.7563 at $\beta = 0.1$. We assert the coefficients at the four smallest $\beta$ to 2 percent, because the next term is of relative order $\beta^2$ (0.8 percent at $\beta = 0.1$, so inside the tolerance). At $\beta = 0.5$ the ratio is 0.95, outside the limit, which is why that row is excluded: a limit test only holds near the limit. A wrong coefficient, say $\tfrac38$ for $\tfrac34$, fails this at once, because the test checks the number and not just the trend.
 
-Now the naive column. At $\beta = 10^{-4}$ it gives $3.83\times10^{-8}$ where the true value is $7.5\times10^{-9}$: $\gamma$ is within $5\times10^{-9}$ of 1, and double precision keeps about $10^{-16}$ of it, so the subtraction $\gamma - 1$ keeps only a few digits. The test of the formula failed because its arithmetic is unstable at small $\beta$. @fig-limits shows all of it on log axes: the three corrections fall as $\beta^2$, and the naive kinetic energy scatters below $\beta \approx 2\times10^{-4}$.
+Now the naive column. At $\beta = 10^{-4}$ it gives $3.83\times10^{-8}$ where the true value is $7.5\times10^{-9}$: $\gamma$ is within $5\times10^{-9}$ of 1, and double precision keeps about $10^{-16}$ of it, so $\gamma - 1$ itself still has seven or eight good digits (its relative error is about $4\times10^{-8}$), but the test looks at its relative difference from $\beta^2/2$, which is only $7.5\times10^{-9}$, and an error of $4\times10^{-8}$ drowns that. The test of the formula failed because its arithmetic is unstable at small $\beta$. @fig-limits shows all of it on log axes: the three corrections fall as $\beta^2$, and the naive kinetic energy scatters below $\beta \approx 2\times10^{-4}$.
 
 ```{julia}
 #| label: fig-limits
 #| fig-cap: "Relative difference from the Newtonian value against β = v/c, on logarithmic axes, for the kinetic energy (stable form), the momentum and the velocity addition. The dashed reference has slope 2. The gray dots are the kinetic energy computed naively as γ - 1."
-#| fig-alt: "Log-log plot of relative difference from Newtonian against beta from 1e-4 to about 0.5. Three straight lines of slope 2 rise from the lower left to the upper right, from about 1e-8 at beta 1e-4 to about 0.3 at the right: the velocity-addition and kinetic-energy lines nearly coincide at the top, the momentum line is below them, and a black dashed reference line of slope 2 is the lowest. Gray dots lie on the kinetic-energy line from beta about 2e-4 upward; at the three leftmost points they miss it: one is about five times above the line and two are roughly five to ten times below it. The legend is at the lower right."
+#| fig-alt: "Log-log plot of relative difference from Newtonian against beta from 1e-4 to about 0.5. Three straight lines of slope 2 rise from the lower left to the upper right, from about 1e-8 at beta 1e-4 to about 0.3 at the right: the velocity-addition and kinetic-energy lines nearly coincide at the top, the momentum line is below them, and a black dashed reference line of slope 2 is the lowest. Gray dots lie on the kinetic-energy line from beta about 2e-4 upward; at the three leftmost points they miss it: the first is about five times above the line, the second about 2.5 times below it and the third about nine times below it. The legend is at the lower right."
 bs = 10 .^ range(-4, -0.3, length = 60)
 fig = Figure(size = (640, 440))
 ax = Axis(fig[1, 1]; xlabel = "β = v/c", ylabel = "relative difference from Newtonian",
@@ -341,7 +344,7 @@ fig
 
 ### Energy and momentum in SI units
 
-Electrons through 1 kV, 100 kV, 1 MV and 10 MV: the kinetic energy is $q_eV$, the total energy $E = KE + mc^2$, $\gamma = E/mc^2$, and the table compares $E^2$ with $(pc)^2 + (mc^2)^2$. The last column is what the Newtonian formula $\sqrt{2\,KE/mc^2}$ would say for the speed. Bertozzi measured exactly this kind of table in 1964: the speed of electrons of known energy, which Newton gets wrong.
+Electrons through 1 kV, 100 kV, 1 MV and 10 MV: the kinetic energy is $q_eV$, the total energy $E = KE + mc^2$, $\gamma = E/mc^2$, and the table compares $E^2$ with $(pc)^2 + (mc^2)^2$. The last column is what the Newtonian formula $\sqrt{2\,KE/mc^2}$ would say for the speed. Bertozzi measured exactly this kind of table in 1964 (Am. J. Phys. 32, 551; electrons of 0.5 to 15 MeV, by time of flight): the speed of electrons of known energy, which Newton gets wrong.
 
 ```{julia}
 #| label: checks-potentials
@@ -411,28 +414,28 @@ println("work-energy residual at the end:  Newton ", abs((1 + x_nt[end])^2 - p_n
 @assert abs((1 + x_nt[end])^2 - p_nt[end]^2 - 1) > 1
 ```
 
-@fig-constant-force shows the two stories. On the left Newton's $\beta = \tau$ crosses the speed of light at $\tau = 1$; the relativistic curve bends over toward 1 and is 0.981 at $\tau = 5$. The circles are `evolve_p` at the coarse $\mathrm{d}\tau = 0.5$. The triangles, from `euler_beta` at the same step, lie above the curve at the early times and stay below 1: at $\mathrm{d}\tau = 0.5$ the wrong form is not yet dangerous, it breaks only at $\mathrm{d}\tau \ge 1$. On the right are the three errors in $x(5)$ against $\mathrm{d}t$.
+@fig-constant-force shows the two stories. On the left Newton's $\beta = \tau$ crosses the speed of light at $\tau = 1$; the relativistic curve bends over toward 1 and is 0.981 at $\tau = 5$. The green circles are `evolve_p` at the coarse $\mathrm{d}\tau = 0.5$. The blue triangles, from `euler_beta` at the same step, lie above the curve at the early times and stay below 1: at $\mathrm{d}\tau = 0.5$ the wrong form is not yet dangerous, it breaks only at $\mathrm{d}\tau \ge 1$. On the right are the three errors in $x(5)$ against $\mathrm{d}t$.
 
 ```{julia}
 #| label: fig-constant-force
-#| fig-cap: "Left: speed against dimensionless time for a constant force. Newton's β = τ (dashed) passes the speed of light at τ = 1; the relativistic solution (solid) bends over toward 1. Circles: stepping the momentum with dt = 0.5; triangles: stepping the speed itself. Right: the error in the position at τ = 5 against dt, on log axes, for three schemes; the dashed line has slope 2."
-#| fig-alt: "Two panels and a legend below. Left: a dashed gray straight line rises from 0 and leaves the top of the plot at beta 1.6, crossing a horizontal black line at beta 1 at tau 1. A blue curve rises and flattens toward 0.98 at tau 5, with blue circles on it. Orange triangles lie above the curve at every point after the first and come closer to it later; none is above 1. Right: three roughly straight lines falling to the left on log axes. The two Euler lines are parallel to each other with slope 1, with the Euler in p line (orange) above the Euler in beta line (blue). A green kick-drift-kick line of steeper slope 2 lies on a black dashed reference line and ends near 1e-5."
+#| fig-cap: "Left: speed against dimensionless time for a constant force. Newton's β = τ (dashed) passes the speed of light at τ = 1; the relativistic solution (solid) bends over toward 1. Green circles: stepping the momentum (kick-drift-kick) with dt = 0.5; blue triangles: stepping the speed itself. In both panels green is kick-drift-kick, blue is Euler in β and orange is Euler in p. Right: the error in the position at τ = 5 against dt, on log axes, for three schemes; the dashed line has slope 2."
+#| fig-alt: "Two panels and a legend below. Left: a dashed gray straight line rises from 0 and leaves the top of the plot at beta 1.6, crossing a horizontal black line at beta 1 at tau 1. A black curve rises and flattens toward 0.98 at tau 5, with green circles on it (kick-drift-kick). Blue triangles lie above the curve at every point after the first and come closer to it later; none is above 1; a faint horizontal line marks beta 1. Right: three roughly straight lines falling to the left on log axes. The two Euler lines are parallel to each other with slope 1, with the Euler in p line (orange) above the Euler in beta line (blue). A green kick-drift-kick line of steeper slope 2 lies on a black dashed reference line and ends near 1e-5. Colours match the left panel: green is kick-drift-kick, blue is Euler in beta."
 tau = 0:0.01:tau_end
 tb, xb, bb = euler_beta(0.0, 0.0; dt = 0.5, tmax = tau_end)
 tp, xp, pp = evolve_p(push_const, 0.0, 0.0; dt = 0.5, tmax = tau_end)
 fig = Figure(size = (720, 460))
 ax1 = Axis(fig[1, 1]; xlabel = "τ = F t / (m c)", ylabel = "β = v/c")
 lines!(ax1, tau, tau; color = :gray, linestyle = :dash, label = "Newtonian β = τ")
-lines!(ax1, tau, beta_of_p.(tau); label = "exact")
-scatter!(ax1, tp, beta_of_p.(pp); label = "step in p, dt = 0.5")
-scatter!(ax1, tb, bb; marker = :utriangle, label = "step in β, dt = 0.5")
-hlines!(ax1, [1.0]; color = :black, linewidth = 1)
+lines!(ax1, tau, beta_of_p.(tau); color = :black, label = "exact")
+scatter!(ax1, tp, beta_of_p.(pp); color = :seagreen, label = "step in p, dt = 0.5")
+scatter!(ax1, tb, bb; color = :royalblue, marker = :utriangle, label = "step in β, dt = 0.5")
+hlines!(ax1, [1.0]; color = (:black, 0.35), linewidth = 1)
 ylims!(ax1, 0, 1.6)
 axislegend(ax1; position = :rb)
 ax2 = Axis(fig[1, 2]; xlabel = "dt", ylabel = "|error in x(5)|", xscale = log10, yscale = log10)
-scatterlines!(ax2, dts, err_beta; label = "Euler in β")
-scatterlines!(ax2, dts, err_p; label = "Euler in p")
-scatterlines!(ax2, dts, err_kdk; label = "kick-drift-kick in p")
+scatterlines!(ax2, dts, err_beta; color = :royalblue, label = "Euler in β")
+scatterlines!(ax2, dts, err_p; color = :darkorange, label = "Euler in p")
+scatterlines!(ax2, dts, err_kdk; color = :seagreen, label = "kick-drift-kick in p")
 lines!(ax2, dts, err_kdk[1] .* (dts ./ dts[1]) .^ 2; color = :black, linestyle = :dash, label = "slope 2")
 Legend(fig[2, 1:2], ax2; orientation = :horizontal, tellheight = true)
 fig
@@ -523,7 +526,7 @@ fig
 
 ### A relativistic oscillator
 
-A spring is the force $F = -x$ in units where $m = c = \omega = 1$ (the amplitude $A$ is then in units of $c/\omega$), and it needs no new code: `evolve_p` takes `force(x)`. Newton predicts a period of $2\pi$ for every amplitude and a largest speed equal to the amplitude, so $A = 2$ would reach $2c$. Here the speed cannot pass 1, and the particle must take longer to cross a long swing. The period comes from interpolated zero crossings, as in Chapter 6 (downward crossings here, re-defined). Two checks: the energy $\sqrt{1+p^2} + x^2/2$ should stay constant, and for small $A$ the period should follow the known first correction $T/2\pi \approx 1 + 3A^2/16$ (we quote it; Knight does not derive it). The last column of the table divides what is left over by that correction.
+A spring is the force $F = -x$ in units where $m = c = \omega = 1$ (the amplitude $A$ is then in units of $c/\omega$), and it needs no new code: `evolve_p` takes `force(x)`. Newton predicts a period of $2\pi$ for every amplitude and a largest speed equal to the amplitude, so $A = 2$ would reach $2c$. Here the speed cannot pass 1, and the particle must take longer to cross a long swing. The period comes from interpolated zero crossings, as in Chapter 6 (downward crossings here, re-defined). Two checks: the energy $\sqrt{1+p^2} + x^2/2$ should stay constant, and for small $A$ the period should follow the known first correction $T/2\pi \approx 1 + 3A^2/16$ (we quote it without derivation). The last column of the table divides what is left over by that correction.
 
 ```{julia}
 #| label: oscillator
@@ -546,7 +549,7 @@ for A in [0.05, 0.1, 0.2, 0.5, 1.0, 2.0]
 end
 ```
 
-The largest speed is 0.9428 at $A = 2$ instead of 2, and the period grows with amplitude: 1.17 times $2\pi$ at $A = 1$ and 1.60 at $A = 2$. The limit test passes at the three smallest amplitudes, to 2 percent (the next term in $A^2$ is 0.3 percent at $A = 0.2$) and the ratio drifts to 0.797 at $A = 2$, outside the limit. The energy drift is bounded at $3\times10^{-7}$, tolerance $10^{-5}$ for a second-order method. The same effect ruins a fixed-frequency cyclotron, whose period also grows with $\gamma$ (Problem 7).
+The largest speed is 0.9428 at $A = 2$ instead of 2, and the period grows with amplitude: 1.17 times $2\pi$ at $A = 1$ and 1.60 at $A = 2$. The limit test passes at the three smallest amplitudes, to 2 percent (the next term in $A^2$ is 0.3 percent at $A = 0.2$) and the ratio drifts to 0.797 at $A = 2$, outside the limit. The energy drift is bounded at $3\times10^{-7}$, tolerance $10^{-5}$ for a second-order method. The same effect ruins a fixed-frequency cyclotron, whose period also grows with $\gamma$ (Problem 8).
 
 ::: {#nte-dimensionless .callout-note title="Computational idea: dimensionless variables and limiting-case checks"}
 Choose the units a problem supplies for itself, such as $mc/F$ for time and $mc^2/F$ for length, and write the equations in them. Then $m$, $c$ and $F$ all equal 1, the numbers stay of order one, and the physics shows up in what multiplies what instead of in powers of ten. Convert back to SI only at the end. The second half of the idea is a test: every new formula must reduce to the old one when a small parameter, here $\beta = v/c$, goes to zero, and the relative difference should fall as a known power of that parameter, here $\beta^2$. Assert it at several $\beta$. When the test fails, either the formula is wrong or, as with $\gamma - 1$, its arithmetic loses digits.
@@ -565,11 +568,12 @@ We ran the chapter's checks against deliberately broken versions (the cells extr
 | `1 - β1 β2` in `add_beta` | the two-boost check, and the hard-coded 0.99448 |
 | `beta_of_p(p) = p` (Newton's $p = mv$) | the speed-limit assert in the wrong-form cell (the step in $p$ now gives $\beta = 2$) |
 | `E = KE + m_e * c_light` ($c$ for $c^2$) | the SI table: it stops with a `DomainError`, since $E$ falls below $mc^2$ and $\gamma^2 < 1$ |
+| `x_unit` with $c$ for $c^2$ (the length unit of the electron in 1 MV/m) | the unit assert after the printout: $0.511$ MeV over 1 MV/m must be $0.511$ m (every later number reads in these units, and nothing else in the dimensionless runs sees them) |
 | the naive $\gamma - 1$ in the limit test | the KE coefficient at $\beta = 10^{-4}$ (the ratio is 3.8 and not 0.75) |
 | the drift using the old momentum `p[i]`, or a full kick in place of the second half-kick | the order of `evolve_p` (the second-order assert) |
 | the photon's vertical speed set to 1 instead of $\sqrt{1-\beta^2}$ | the clock simulation |
 
-Two things the table does not show. The momentum error of 0.0 (by construction) cannot fail unless the force is wrong. And the interval, light-clock and two-boost checks test that `boost` and `add_beta` follow the algebra; none of them can say whether nature agrees. The muon fraction, the clock simulation and the work-energy residual come closest to independent tests, and we did not compare with measured data.
+Three things the table does not show. First, dropping the interpolation in `period` (taking `tc = t[i]`) passes every check: at $\mathrm{d}t = 0.002$ it moves the period ratio by at most $1.8\times10^{-5}$, inside the 2 percent test in every row (at $A = 0.1$ the tolerance is $3.8\times10^{-5}$), so the oscillator checks cannot tell the two apart. Second, the momentum error of 0.0 (by construction) cannot fail unless the force is wrong. Third, the interval, light-clock and two-boost checks test that `boost` and `add_beta` follow the algebra; none of them can say whether nature agrees. The muon fraction, the clock simulation and the work-energy residual come closest to independent tests, and we did not compare with measured data.
 
 ## Problems
 
