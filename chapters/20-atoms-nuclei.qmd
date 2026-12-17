@@ -95,7 +95,7 @@ println("with a wrong σ of 0.15 V: reduced chi-square = ", round(wls(A_ph, V_ph
 
 What does the standard error mean? If we repeated the whole experiment many times, the fitted slope would scatter around the truth with this standard deviation. It is a statement about the *procedure*, not about this one run, and it contains only the noise we put into `σ`. Here the slope is 1.2 standard errors from the truth and the intercept 1.1. The two assertions use three standard errors (a true value lies outside with probability 0.3 percent per parameter), and the seed is fixed, so they are deterministic. The reduced chi-square of 0.84 is within its expected spread of $\sqrt{2/8} = 0.5$ about 1, and the band `0.2 < chi2red < 2.5` is $-1.6$ to $+3$ spreads. The last line shows why it matters: with a wrong $\sigma$ the reduced chi-square is far from 1 (it scales as $1/\sigma^2$), which is how you notice that your error estimate is off.
 
-@fig-line shows the data and the line.
+@fig-line shows the data and the line (`errorbars!(ax, x, y, dy)` draws a vertical bar of half-length `dy` at each point).
 
 ```{julia}
 #| label: fig-line
@@ -137,11 +137,12 @@ rng = Xoshiro(0)               # coverage expected for σ estimated from 8 degre
 tt8 = randn(rng, 400_000) ./ sqrt.(vec(sum(abs2, randn(rng, 8, 400_000); dims = 1)) ./ 8)
 println("one-standard-error coverage of a Student t with 8 degrees of freedom (simulated): ", round(mean(abs.(tt8) .< 1); digits = 4))
 se_cov = sqrt(0.6827 * (1 - 0.6827) / M)     # standard error of a measured proportion
+println("standard error of a proportion: ", round(se_cov; digits = 4), "; distances of the two known-σ coverages from 0.6827: ", round.((0.6827 .- cov_known) ./ se_cov; digits = 2), " standard errors")
 @assert all(abs.(cov_known .- 0.6827) .< 3 * se_cov)
 @assert all(abs.(cov_scaled .- 0.653) .< 3 * se_cov)
 ```
 
-With known $\sigma$ the coverage is 0.674 and 0.673, within about one standard error of a measured proportion (0.0074 for 4000 experiments) of 0.683. The reduced chi-square has mean and spread as advertised. This is a real test: the noise is generated independently of the fit, so coverage is not true by construction. Had we told the fit the wrong $\sigma$ the coverage would be far from 68 percent.
+With known $\sigma$ the coverage is 0.674 and 0.673, 1.1 and 1.3 standard errors of a measured proportion (0.0074 for 4000 experiments) below 0.683, as the assertion (three standard errors) allows. The reduced chi-square has mean and spread as advertised. This is a real test: the noise is generated independently of the fit, so coverage is not true by construction. Had we told the fit the wrong $\sigma$ the coverage would be far from 68 percent.
 
 With $\sigma$ estimated from only ten points the coverage drops to 0.6485 and 0.6585. That is a known effect, not a bug: with 8 degrees of freedom the estimated $\sigma$ itself fluctuates, and the correct intervals follow a Student $t$ distribution, whose one-standard-error coverage for 8 degrees of freedom is 0.653 (the cell above simulates it: a Gaussian divided by the square root of a chi-square over its 8 degrees of freedom). The second assertion encodes exactly that value; asserting 0.683 instead would fail. The lesson: "68 percent of the time" holds only when $\sigma$ is known, and intervals from small samples are less reliable than they look.
 
@@ -186,10 +187,11 @@ for n in 1:3
 end
 E_l1 = hydrogen_levels(; l = 1, nlev = 2)
 println("2p (l=1): ", round(E_l1[1]; digits = 5), " eV;  2s (l=0): ", round(E[2]; digits = 5), " eV;  exact for both: ", round(-E_R / 4; digits = 5), " eV")
+println("errors: 2s ", round(1000 * (E[2] + E_R / 4); digits = 2), " meV, 2p ", round(1000 * (E_l1[1] + E_R / 4); digits = 2), " meV; 2s minus 2p on the grid: ", round(1000 * (E[2] - E_l1[1]); digits = 2), " meV")
 @assert abs(E[1] + E_R) < 0.02 && abs(E[2] + E_R / 4) < 2e-3 && abs(E_l1[1] + E_R / 4) < 2e-3
 ```
 
-The levels agree with $-13.6057/n^2$ to better than 0.012 eV, and the lowest $l=1$ level lands on the same energy as $n = 2$, $l=0$: the degeneracy of the Coulomb potential, produced by a grid that knows nothing about it. The tolerances (0.02 eV for $n=1$, $2\times10^{-3}$ eV for the others) are about twice the errors we observe, which we justify next. The three comparisons are separate on purpose: if both $2s$ and $2p$ were wrong by the same error, only the comparison with the independent reference would see it.
+The levels agree with $-13.6057/n^2$ to better than 0.012 eV, and the lowest $l=1$ level lands within 0.91 meV of $n = 2$, $l=0$ (the printed splitting; the grid errors are 0.68 meV for 2s and 0.23 meV for 2p): the degeneracy of the Coulomb potential, reproduced to the grid's accuracy by a matrix that knows nothing about it. The tolerances (0.02 eV for $n=1$, where the error is 0.011 eV, and $2\times10^{-3}$ eV for the 2s and 2p levels) are loose bounds set from the grid errors we justify next, about twice the $n=1$ error and three to nine times those of the $n=2$ levels. The three comparisons are separate on purpose: if both $2s$ and $2p$ were wrong by the same error, only the comparison with the independent reference would see it.
 
 ### How good is the grid?
 
@@ -270,7 +272,7 @@ R_air = rydberg_fit(lam_air)[1]
 @assert abs(R_air / R_H - 1) > 1e-4
 # two-parameter model 1/λ = c0 + c1 (-1/n^2): is the 1/4 really in the data?
 p2, se2, _ = wls([ones(6) -1 ./ n_up .^ 2], k_obs, 1.0; scale = true)
-println("free intercept: 4 c0 / c1 = ", round(4 * p2[1] / p2[2]; digits = 5))
+println("free intercept: 4 c0 / c1 = ", round(4 * p2[1] / p2[2]; digits = 7))
 @assert abs(4 * p2[1] / p2[2] - 1) < 1e-4
 ```
 
@@ -278,7 +280,7 @@ Read the first two lines carefully. The fit says $R$ is known to about 12 m$^{-1
 
 Hence the lesson: **the formal error bar contains only the scatter.** A systematic error is invisible to the fit and has to be argued about separately. Compare the coverage experiment, where the error bar had a testable meaning because we knew the truth and the noise was all there was.
 
-The first assertion allows $3\times10^{-5}$, about twice what we observe after the air correction. The second is a *negative control*: it asserts that the uncorrected data are measurably wrong, so it fails if someone converts to vacuum before it. The free-intercept fit tests that the "$1/4$" is in the data: $4c_0/c_1$ should be 1, and it is 0.99999.
+The first assertion allows $3\times10^{-5}$, about twice what we observe after the air correction. The second is a *negative control*: it asserts that the uncorrected data are measurably wrong, so it fails if someone converts to vacuum before it. The free-intercept fit tests that the "$1/4$" is in the data: $4c_0/c_1$ should be 1, and it is 0.9999957, within 5 parts per million.
 
 @fig-balmer shows the six points, which sit on the fitted line to well within a pixel (the deviations are parts per million).
 
@@ -316,11 +318,11 @@ ratio = lam_air[1] * n_air / (hc / (En[3] - En[2])) - 1
 @assert abs(ratio - 1 / mp_over_me) < 2e-4
 ```
 
-With an infinite proton the grid wavelengths are 0.046 and 0.047 percent shorter than the measured ones, close to $m_e/m_p = 0.0545$ percent, the effect we neglected. With the reduced mass the grid wavelengths are slightly too long instead, by 0.009 and 0.007 percent, an order of magnitude closer. The assertions accept a difference of $2\times10^{-4}$ between the measured offset and $m_e/m_p$, and the same for the reduced-mass wavelengths (we observe $0.9\times10^{-4}$ and $0.7\times10^{-4}$ in the two lines; what remains is some mix of grid error, rounding and dispersion, which we do not separate). So we say "close to", not "equal".
+With an infinite proton the grid wavelengths are 0.046 and 0.047 percent shorter than the measured ones, close to $m_e/m_p = 0.0545$ percent, the effect we neglected. With the reduced mass the grid wavelengths are slightly too long instead, by 0.009 and 0.007 percent, five to seven times closer (4.6e-4 to 8.6e-5 and 4.7e-4 to 7.1e-5). The assertions accept a difference of $2\times10^{-4}$ between the measured offset and $m_e/m_p$, and the same for the reduced-mass wavelengths (we observe $0.9\times10^{-4}$ and $0.7\times10^{-4}$ in the two lines; what remains is some mix of grid error, rounding and dispersion, which we do not separate). So we say "close to", not "equal".
 
 ### Decay as a counting experiment
 
-Now the nuclei. Each of `alive` nuclei decays in a step $\mathrm{d}t$ with probability $p = 1 - e^{-\lambda\,\mathrm{d}t}$, the exact chance that it decays within $\mathrm{d}t$ (Chapter 9's way of turning probabilities into code). Using $\lambda\,\mathrm{d}t$ instead is too large by about $\lambda\,\mathrm{d}t/2$; we will see that matter. `rand(rng, alive) .< pstep` draws one uniform number per surviving nucleus, true where it decays, and `count` counts the trues. Counts are collected in bins of 30 s by whole-number division, `(i - 1) ÷ per + 1`. The keyword `prob` is a function (default `x -> 1 - exp(-x)`): it turns $\lambda\,\mathrm{d}t$ into a step probability, so that we can swap it later.
+Now the nuclei. Each of `alive` nuclei decays in a step $\mathrm{d}t$ with probability $p = 1 - e^{-\lambda\,\mathrm{d}t}$, the exact chance that it decays within $\mathrm{d}t$ (Chapter 9's way of turning probabilities into code). Using $\lambda\,\mathrm{d}t$ instead is too large by about $\lambda\,\mathrm{d}t/2$; we will see that matter. `rand(rng, alive) .< pstep` draws one uniform number per surviving nucleus, true where it decays, and `count` counts the trues. Counts are collected in bins of 30 s by whole-number division, `(i - 1) ÷ per + 1`. The keyword `prob` is a function (default `x -> 1 - exp(-x)`): it turns $\lambda\,\mathrm{d}t$ into a step probability, so that we can swap it later. (`identity` is Julia's do-nothing function, `identity(x) = x`; passing `prob = identity` gives the step probability $\lambda\,\mathrm{d}t$ itself.)
 
 ```{julia}
 #| label: decay
@@ -397,7 +399,7 @@ println("Gauss-Newton       λ = ", round(l_gn; sigdigits = 4), " ± ", round(sl
 @assert abs(l_gn - λ_dec) < 3 * sl_gn
 ```
 
-One run. All three estimates are low, Gauss-Newton the closest, with a half-life of 157.0 s against the true 153.1 and a standard error of about 4 percent. The assertion allows 3 standard errors, i.e. 11 percent, so on its own it is as blunt as the chi-square test.
+One run. All three estimates are low, Gauss-Newton the closest, with a half-life of 157.0 s against the true 153.1 and a standard error of about 4 percent. The assertion allows 3 standard errors, i.e. 11 percent, so on its own it is as blunt as the chi-square test. In @fig-decay, `barplot!(ax, x, y; width = 28)` draws one bar per entry, centred on `x`, with the given width.
 
 ```{julia}
 #| label: fig-decay
@@ -413,7 +415,7 @@ axislegend(ax; position = :rt)
 fig
 ```
 
-The three fits differ, but one run cannot say which is *right*. The right question is about the procedure: if we ran the experiment many times, would the estimates average to the truth? We run 2000 experiments (seeds 1 to 2000) and measure the bias, with its standard error `std/sqrt(M)` as in Chapter 9. The function `bias_study` collects one row per experiment.
+The three fits differ, but one run cannot say which is *right*. The right question is about the procedure: if we ran the experiment many times, would the estimates average to the truth? We run 2000 experiments (seeds 1 to 2000) and measure the bias, with its standard error `std/sqrt(M)` as in Chapter 9. The function `bias_study` collects one row per experiment. Its argument `kw...` collects any extra keyword arguments in a bundle (a *named tuple*, such as `(dt = 10.0,)`; Chapter 19 explains both) and `decay_counts(s; kw...)` passes them on, so the same function studies other settings later.
 
 ```{julia}
 #| label: bias
@@ -435,36 +437,44 @@ function report(res, names)
 end
 res = bias_study(2000)
 bias, sem = report(res, ("log fit", "weighted log fit", "Gauss-Newton"))
-println("scatter of one fit (Gauss-Newton): ", round(100 * std(res[:, 3]) / λ_dec; digits = 1), " %")
+println("scatter of one fit (std/λ): log fit ", round(100 * std(res[:, 1]) / λ_dec; digits = 1), " %, weighted log fit ", round(100 * std(res[:, 2]) / λ_dec; digits = 1), " %, Gauss-Newton ", round(100 * std(res[:, 3]) / λ_dec; digits = 1), " %")
 @assert bias[1] > 0.02 && abs(bias[3]) < 3 * sem[3] && bias[2] < -0.02
 ```
 
-This is the real check, and it separates the three. The plain log fit is high by 2.8 percent, the weighted log fit low by 2.5 percent, and Gauss-Newton is off by $-0.04 \pm 0.08$ percent: consistent with no bias. Do not call the weighted log fit "the correct weighted fit". Its weights come from the data, so the weights are themselves noisy and correlated with the noise, and that biases it in the opposite direction. The correct weights, from the model, are in the Gauss-Newton step. The single-run scatter of one Gauss-Newton fit is 3.8 percent: that is how well 1000 nuclei fix a half-life. The naive log fit's bias (2.8 percent) is then three quarters of its own spread: tolerable here and not negligible; at a few counts per bin it dominates. (The assertion asks for bias beyond 2 percent in the two naive fits and no more than three standard errors for Gauss-Newton: tolerances set by what we observe, not derived.)
+This is the real check, and it separates the three. The plain log fit is high by 2.8 percent, the weighted log fit low by 2.5 percent, and Gauss-Newton is off by $-0.04 \pm 0.08$ percent: consistent with no bias. Do not call the weighted log fit "the correct weighted fit". Its weights come from the data, so the weights are themselves noisy and correlated with the noise, and that biases it in the opposite direction. The correct weights, from the model, are in the Gauss-Newton step. The single-run scatter of one Gauss-Newton fit is 3.8 percent: that is how well 1000 nuclei fix a half-life. The plain log fit is also noisier, with a spread of 6.1 percent (the weighted log fit's is 3.7), so its 2.8 percent bias is about half its own spread: tolerable for one measurement here, but not negligible, and Problem 5 shows biases of 20 to 30 percent with 100 nuclei. (The assertion asks for bias beyond 2 percent in the two naive fits and no more than three standard errors for Gauss-Newton: tolerances set by what we observe, not derived.)
 
-One more bias test, because it is the one that catches a wrong decay probability. At $\mathrm{d}t = 1$ s the error of using $\lambda\,\mathrm{d}t$ for the step probability is about $\lambda\,\mathrm{d}t/2 = 0.2$ percent, which a standard error of 0.08 percent barely resolves. At $\mathrm{d}t = 10$ s the error is ten times larger. We run the Gauss-Newton fit only, for both choices at both steps.
+One more bias test, because it is the one that catches a wrong decay probability. At $\mathrm{d}t = 1$ s the error of using $\lambda\,\mathrm{d}t$ for the step probability is about $\lambda\,\mathrm{d}t/2 = 0.2$ percent, which a standard error of 0.08 percent barely resolves. At $\mathrm{d}t = 10$ s the error is ten times larger. We run the Gauss-Newton fit only, for both choices at both steps. (A one-element named tuple needs a trailing comma, `(dt = 1.0,)`, to be a tuple at all.)
 
 ```{julia}
 #| label: bias-dt
-function gn_bias(M; kw...)
-    ls = [fit_gn(decay_counts(s; kw...))[2] for s in 1:M]
+function gn_bias(M; first = 1, kw...)       # seeds first, ..., first + M - 1
+    ls = [fit_gn(decay_counts(s; kw...))[2] for s in first:first+M-1]
     return mean(ls) / λ_dec - 1, std(ls) / sqrt(M) / λ_dec
 end
+bs = Float64[]
 for (name, kw) in (("exact probability 1 - exp(-λ dt), dt = 1 s ", (dt = 1.0,)),
                    ("exact probability 1 - exp(-λ dt), dt = 10 s", (dt = 10.0,)),
                    ("probability λ dt,                 dt = 1 s ", (dt = 1.0, prob = identity)),
                    ("probability λ dt,                 dt = 10 s", (dt = 10.0, prob = identity)))
     b, s = gn_bias(2000; kw...)
+    push!(bs, b)
     println(name, ": bias ", round(100b; digits = 2), " % ± ", round(100s; digits = 2), " %")
 end
-b10, s10 = gn_bias(2000; dt = 10.0)
-@assert abs(b10) < 3 * s10
+for first in (100_001, 200_001, 300_001)       # three further blocks of seeds
+    be, se_ = gn_bias(2000; first = first, dt = 10.0)
+    ba, sa = gn_bias(2000; first = first, dt = 10.0, prob = identity)
+    println("seeds from ", first, ", dt = 10 s: exact probability ", round(100be; digits = 2), " % ± ", round(100se_; digits = 2), " %, λ dt ", round(100ba; digits = 2), " % ± ", round(100sa; digits = 2), " %")
+    push!(bs, be, ba)
+end
+@assert abs(bs[2]) < 0.005 && bs[4] > 0.015      # dt = 10 s: exact probability below 0.5 %, λ dt above 1.5 %
+@assert all(abs.(bs[5:2:end]) .< 0.005) && all(bs[6:2:end] .> 0.015)
 ```
 
-At 10 s the exact probability gives a bias that is zero within errors ($0.11 \pm 0.09$ percent), while $\lambda\,\mathrm{d}t$ gives 2.47 percent, about thirty standard errors. At 1 s the study cannot reliably tell them apart: $0.14 \pm 0.09$ against $-0.04 \pm 0.08$ percent. The assertion at 10 s is therefore the one that notices a wrong step probability. It is also an honest limit of the method: the more subtle a bug, the more seeds you need.
+At 10 s the exact probability gives a bias of $0.11 \pm 0.09$ percent, while $\lambda\,\mathrm{d}t$ gives 2.47 percent, about thirty standard errors. At 1 s the study cannot reliably tell them apart: $0.14 \pm 0.09$ against $-0.04 \pm 0.08$ percent. The exact-probability bias is not exactly zero. In three further blocks of 2000 seeds (printed above) it was positive every time, up to $+0.31$ percent (about 3.5 standard errors from zero), so a residual bias of order 0.1 percent probably remains in Gauss-Newton with Poisson counts (we did not track down its cause). The assertion therefore does not ask for zero. It asks that the exact-probability bias stay below 0.5 percent and that the $\lambda\,\mathrm{d}t$ bias exceed 1.5 percent: the two differ by about $\lambda\,\mathrm{d}t/2 = 2.3$ percent, so thresholds between them separate a right step probability from a wrong one with room on both sides (the three further blocks pass the same assertions). It is also an honest limit of the method: the more subtle a bug, the more seeds you need.
 
 ### Binding energy per nucleon
 
-The last example is not a fit but a formula tested against nine tabulated nuclei. `binding(A, Z)` is the semi-empirical formula. The pairing term needs a parity test: `iseven(Z) && iseven(N) ? 1 : (isodd(Z) && isodd(N) ? -1 : 0)` is `1` for even-even, `-1` for odd-odd and `0` otherwise (`a ? b : c` is "if $a$ then $b$ else $c$", as in Chapter 1). For each $A$ we scan $Z$ and keep the most bound nucleus.
+The last example is not a fit but a formula tested against nine tabulated nuclei. `binding(A, Z)` is the semi-empirical formula. The pairing term needs a parity test: `iseven(Z) && iseven(N) ? 1 : (isodd(Z) && isodd(N) ? -1 : 0)` is `1` for even-even, `-1` for odd-odd and `0` otherwise (`a ? b : c` is "if $a$ then $b$ else $c$", as in Chapter 1). For each $A$ we scan $Z$ and keep the most bound nucleus. In the comprehensions below, `for (_, A, _, b) in known` takes each four-entry tuple apart and names the entries we want (`_` throws one away).
 
 The nine tabulated values are binding energies per nucleon in MeV from the Atomic Mass Evaluation 2020 (Huang, Wang, Kondev, Audi and Naimi, *Chinese Physics C* **45**, 030002), rounded to three decimals, read from the evaluation's published mass table for He-4, C-12, O-16, Ca-40, Fe-56, Ni-62, Sn-120, Pb-208 and U-238.
 
@@ -500,7 +510,7 @@ end
 @assert abs(binding(4, 2) / 4 - 7.074) > 1
 ```
 
-The formula's maximum is $B/A = 8.784$ MeV at $A = 58$, but that "58" must not be quoted as a physical result: the curve is flat, within 0.05 MeV of its peak for $A = 48$ to 78 (printed above), and the exact position of the maximum is decided by the pairing sawtooth. The tabulated maximum is Ni-62, not Fe-56: 8.795 against 8.790 MeV. Iron is not "the most stable nucleus", it is one of a handful near the top. From Ca-40 up the formula is within 0.04 MeV per nucleon, about 0.4 percent; the assertion allows 0.05. For C-12 and O-16 it is off by 0.2 to 0.4 MeV and for He-4 by 1.5 MeV: a tightly bound, closed-shell nucleus for which the liquid-drop picture means nothing. The last assertion records that failure, a negative control. Always say "accurate to 0.4 percent *from Ca-40 up*".
+The formula's maximum is $B/A = 8.784$ MeV at $A = 58$, but that "58" must not be quoted as a physical result: the curve is flat, within 0.05 MeV of its peak for $A = 48$ to 78 (printed above), and the exact position of the maximum probably depends on the pairing sawtooth (we did not test this). The tabulated maximum is Ni-62, not Fe-56: 8.795 against 8.790 MeV. Iron is not "the most stable nucleus", it is one of a handful near the top. From Ca-40 up the formula is within 0.04 MeV per nucleon, about 0.4 percent; the assertion allows 0.05. For C-12 and O-16 it is off by 0.2 to 0.4 MeV and for He-4 by 1.5 MeV: a tightly bound, closed-shell nucleus, for which a liquid-drop formula is evidently a poor description. The last assertion records that failure, a negative control. Always say "accurate to 0.4 percent *from Ca-40 up*".
 
 ```{julia}
 #| label: fig-binding
@@ -520,7 +530,7 @@ The checks live next to the code that they test; here is what they can and canno
 
 *The line fit and its error bars* are checked by the coverage experiment, a real test: the noise is generated independently of the fit. A wrong $\sigma$ in the fit fails the reduced-chi-square band at once.
 
-*Hydrogen.* The energies are compared with the independent literal $E_R$, so a wrong `ke2` or `hbar2_2m` fails. The test cannot see a wrong `a0`, which is computed from the same two constants (that is why the cell with the constants asserts it against the known 0.0529177 nm, and why the 1s overlay in the figure is a separate test). We ran each of four mistakes in the hydrogen matrix:
+*Hydrogen.* The energies are compared with the independent literal $E_R$, so a wrong `ke2` or `hbar2_2m` fails. The test cannot see a wrong `a0`, which is computed from the same two constants (that is why the cell with the constants asserts it against the known 0.0529177 nm, and why the 1s overlay in the figure is a separate test). We ran each of four mistakes in the hydrogen matrix. (The last line of the cell uses `try expr catch err; typeof(err) end`, which runs `expr` and, if it raises an error, returns the kind of error instead of stopping.)
 
 ```{julia}
 #| label: mutants
@@ -544,7 +554,7 @@ println("grid with r = 0 included: ", try hydrogen_variant(; off = 1.0)[1] catch
 
 The centrifugal-term mistakes leave the $l = 0$ levels alone and move the $2p$ level, so only the $l=1$ comparison catches them. That is why the check includes $2p$. The Coulomb mistakes show in everything. The half-step shift of the grid, which is what a careless treatment of $r = 0$ amounts to, is off by more than 2 eV for $E_1$; and putting a grid point *at* $r = 0$ divides by zero and the eigenvalue routine refuses the resulting infinite matrix.
 
-*Fitting.* The Balmer fit's tolerance comes with a negative control (air versus vacuum). For decay, three checks differ in strength. The single-run chi-square is weak, as the rate-factor lines showed. The bias study sees a wrong estimator (the two log fits fail it, which is the point) and, at $\mathrm{d}t = 10$ s, a wrong step probability. A wrong $\sigma$ in the line fit shows at once in the reduced chi-square. One caveat on all of the decay results: the simulation uses the very Poisson model the fit assumes. With a real detector (dead time, background) the conclusions would have to be rechecked.
+*Fitting.* The Balmer fit's tolerance comes with a negative control (air versus vacuum). For decay, three checks differ in strength. The single-run chi-square is weak, as the rate-factor lines showed. The bias study sees a wrong estimator (the two log fits fail it, which is the point) and, at $\mathrm{d}t = 10$ s, a wrong step probability. A wrong $\sigma$ in the line fit shows at once in the reduced chi-square. None of these sees a shift of the time axis, such as using the left edge of each bin instead of its midpoint: the shift only rescales the amplitude $A$ and leaves $\lambda$ unchanged (algebra; we did not run it as a mutation). One caveat on all of the decay results: the simulation uses the very Poisson model the fit assumes. With a real detector (dead time, background) the conclusions would have to be rechecked.
 
 ## Exploration
 
@@ -613,7 +623,7 @@ end
 println(screened(), screened(; l = 1, nlev = 1))
 ```
 
-**Problem 5.** The Gauss-Newton bias is $+0.61 \pm 0.27$ percent (about two standard errors, against $-0.04 \pm 0.08$ with 1000 nuclei), and the scatter of one fit grows from 3.8 to 12.0 percent. The plain and weighted log fits are now off by $-28.9$ and $-23.3$ percent, with the *opposite* sign to the 1000-nucleus case: with few counts the empty bins matter more, and the naive estimators are not usable.
+**Problem 5.** The Gauss-Newton bias is $+0.61 \pm 0.27$ percent (about two standard errors, against $-0.04 \pm 0.08$ with 1000 nuclei), and the scatter of one fit grows from 3.8 to 12.0 percent. The plain and weighted log fits are now off by $-28.9$ and $-23.3$ percent, with the *opposite* sign to the 1000-nucleus case: the empty bins probably matter more with few counts, though we did not separate that from the other causes, and the naive estimators are not usable.
 
 ```julia
 println(gn_bias(2000; N0 = 100))
