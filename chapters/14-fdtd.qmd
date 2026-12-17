@@ -160,10 +160,10 @@ lines!(ax2, tt, 1000 .* emf_exact.(tt); label = "exact")
 scatter!(ax2, t_s[2:end-1], 1000 .* emf_s[2:end-1]; color = :darkorange, markersize = 7, label = "from flux samples")
 axislegend(ax2; position = :rb)
 linkxaxes!(ax1, ax2)
-fig
 i_min = argmin(emf_exact.(tt)); i_max = argmax(emf_exact.(tt))
 println("flux peaks at ", round(1000 * maximum(Phi_s); sigdigits = 3), " mWb at t = ", t_s[argmax(Phi_s)], " s")
 println("EMF: ", round(1000 * emf_exact(tt[i_min]); sigdigits = 3), " mV at t = ", tt[i_min], " s, then +", round(1000 * emf_exact(tt[i_max]); sigdigits = 3), " mV at t = ", tt[i_max], " s")
+fig
 ```
 
 @fig-faraday shows the sign story. The EMF is negative while the flux rises, zero at
@@ -239,9 +239,7 @@ function run_fdtd(E, B, epsr; dz, dt, nsteps, every = 1)
 end
 ```
 
-The SI check is a real test, not a tautology: $4\pi\times10^{-7}$ and $8.854\times10^{-12}$ come from experiments with magnets
-and charges, and the speed of light is defined separately, so the two agree only if the laws are right
-(here to $3\times10^{-10}$; the 2018 value of $\mu_0$ itself differs from $4\pi\times10^{-7}$ by $5\times10^{-10}$, so we allow $5\times10^{-9}$). Do not type $c = 3\times10^8$ in
+The SI check is true by construction in the current SI: since 2019 $\epsilon_0$ is not measured but derived from $\mu_0$ and the defined $c$ as $1/(\mu_0c^2)$, and the 2018 value of $\mu_0$ differs from $4\pi\times10^{-7}$ by $5\times10^{-10}$, so the $3\times10^{-10}$ agreement is that drift and nothing more (we allow $5\times10^{-9}$). It guards against a typo in a constant, not against a wrong law. Do not type $c = 3\times10^8$ in
 these cells: it would put a $7\times10^{-4}$ error into every comparison, the size of the effect we want to measure.
 
 ### A pulse in vacuum
@@ -346,9 +344,9 @@ for (i, tsnap) in enumerate(times)
     xlims!(ax, 0, 3); ylims!(ax, -0.4, 1.15)
     i < 4 && hidexdecorations!(ax; grid = false)
 end
-fig
 println("t = 3.0 ns: peak ", round(maximum(Ei[:, col(3.0e-9)]); digits = 3), " V/m at z = ", z[argmax(Ei[:, col(3.0e-9)])], " m")
 println("t = 6.0 ns: minimum at z = ", z[argmin(Ei[:, end])], " m, maximum at z = ", z[argmax(Ei[:, end])], " m")
+fig
 ```
 
 @fig-snapshots reads like a textbook diagram. At 3.0 ns the pulse (peak 0.999 V/m at 1.398 m) is
@@ -401,8 +399,37 @@ compared at the *midpoint* of its interval it also looks second order. It is fir
 
 The measured speed is $0.09\%$ below $c$. The assertion allows $0.3\%$. Where does the $0.09\%$ come
 from? Not from a mistake: the grid has its own, slightly slower, speed for a pulse of finite width, called **numerical
-dispersion**, and it shrinks as `dz` shrinks (the convergence run below shows the field error falling by four each time `dz` halves, and Problem 7 compares periods with the grid's own formula).
-This is a real test, since `c_light` is never in the update. It is also a loose test: its tolerance leaves a factor of 3 above the observed error.
+dispersion**. It should shrink as `dz` shrinks, as $\mathrm{dz}^2$, and vanish at Courant number 1; the cell below tests
+both by repeating the speed measurement (`speed_error` returns the speed error, the peak height and the area ratio of the 4 ns run). The formula
+$-3(1-C^2)\,\mathrm{dz}^2/(24\sigma^2)$ for the error is quoted, not derived here; the cell prints it beside the measurement for you to compare.
+
+```{julia}
+#| label: dispersion
+function speed_error(dz_run; courant = 0.5)
+    nz_run = round(Int, 3.0 / dz_run) + 1
+    dt_run = courant * dz_run / c_light
+    n_run = round(Int, t_run / dt_run)
+    zr = (0:nz_run-1) .* dz_run
+    zbr = ((0:nz_run-2) .+ 0.5) .* dz_run
+    Er = E_amp .* gauss.(zr, z0, σ)
+    Br = E_amp / c_light .* gauss.(zbr .- c_light * dt_run / 2, z0, σ)
+    Ef, _ = run_fdtd(Er, Br, ones(nz_run); dz = dz_run, dt = dt_run, nsteps = n_run, every = n_run)
+    err = (peakpos(zr, Ef[:, end]) - peakpos(zr, Er)) / (n_run * dt_run) / c_light - 1
+    return err, maximum(Ef[:, end]), sum(Ef[:, end]) / sum(Er)
+end
+for (dz_run, cc) in [(2e-3, 0.5), (1e-3, 0.5), (2e-3, 0.9)]
+    err, peak, area = speed_error(dz_run; courant = cc)
+    println("dz = ", dz_run * 1000, " mm, c dt/dz = ", cc, ": speed error ", round(err; sigdigits = 3),
+            ", formula ", round(-3 * (1 - cc^2) * dz_run^2 / (24 * σ^2); sigdigits = 3),
+            "; peak ", round(peak; digits = 5), ", area ratio ", round(area; digits = 6))
+end
+```
+
+Halving `dz` divides the speed error by four ($-9.29\times10^{-4}$ to $-2.34\times10^{-4}$), and the formula agrees with both
+measurements to a percent; at Courant 0.9 the error is $-2.38\times10^{-4}$ against $-2.37\times10^{-4}$ predicted. The same cell shows what
+dispersion does to the pulse: at 4 ns the peak is 0.99894 on the 2 mm grid and 0.99984 on the 1 mm grid, while the area ratio is 1.0 to the six digits printed. The convergence run below shows the field
+error falling by four each time `dz` halves too, and Problem 7 compares periods with the grid's own formula.
+The speed test is real, since `c_light` is never in the update. It is also loose: its tolerance leaves a factor of 3 above the observed error.
 
 The half-step shift is a different mistake. If we start $B$ at $E/c$ with no shift, the pulse is not quite one-way and a weak
 backward pulse follows. The cell measures the largest field to the left of $z = 0.7$ m, where nothing should be, for the starting
@@ -431,7 +458,7 @@ The tolerance $10^{-4}$ is an order of magnitude below the mistake and well abov
 For the mirror the area under $E(z)$ is conserved by dispersion, which only spreads the pulse. The
 reflected area is $-0.999997$ of the incident one, we allow $10^{-4}$. The pulse comes back
 with the right sign and at the right place: the peak is within 0.0002 m of the position predicted from the measured speed. The minimum is $-0.991$, not
-$-1$: after 3.5 m of travel the pulse has spread a little (dispersion lowers the peak and keeps the area), so we do not assert $-1$. The largest $cB$
+$-1$: after 3.5 m of travel the pulse has spread a little (the dispersion cell above shows a peak that is lowered and an area that is kept, and a lowering that shrinks with `dz`), so we do not assert $-1$. The largest $cB$
 next to the wall is 1.989 V/m against the incident 1, close to the doubling. Note that $E = 0$ at the wall is
 *imposed*; what the code can fail at is the sign, the timing and the doubling. The timing test uses the speed
 measured above, so it checks the geometry of the wall (a wall one cell off would move the peak by 2 mm and fail).
@@ -687,8 +714,8 @@ println("t = 6.0 ns, reflected pulse: E ", round(minimum(Ei[1:ki-1, end]); digit
 video_html(path; alt = "A pulse of the electric field E and the scaled magnetic field cB travels to the right and meets a glass half-space, where it splits into a reflected and a transmitted pulse.")
 ```
 
-@fig-fields-video, at its last frame, is the picture above in two curves. Before the glass the dashed $cB$ lies under the solid $E$
-(both peaks are 0.999 at 3.0 ns), as $E = cB$ says for a pulse going right. The reflected pulse goes left, where
+@fig-fields-video is the picture above in two curves. Before the glass the dashed $cB$ lies under the solid $E$
+(both peaks are 0.999 at 3.0 ns), as $E = cB$ says for a pulse going right. At about 6 ns the reflected pulse goes left, where
 $B = -E/c$: its $E$ is $-0.2$ and its $cB$ is $+0.2$, opposite signs. In the glass $cB$ is $1.193$ and $E$ is $0.795$, a ratio
 of 1.5 = $n$ (the flux $EB/\mu_0$ is $n$ times larger per $E^2$).
 
@@ -777,13 +804,14 @@ transmitted wave, which is larger in $E$ and smaller in $B$. `fresnel_at(1.5, 1.
 $T = 0.9599$, with $R + T = 1.0$.
 
 **Predict 3.** The EMF is proportional to $v$ and the passage takes half as long, so the peak EMF doubles to 26.4 mV, and the extremes come at half the earlier times, 0.0935 s and 0.1315 s (against 0.187 and 0.263). The integral
-$\int|\mathcal E|\,dt$ stays at twice the peak flux, as it must, since the flux rises from 0 to its maximum and falls back. The run gives 1.848 mWb against $2\times0.917 = 1.834$ mWb; the 0.8% difference comes from adding up $|\mathcal E|$ at 0.5 ms spacing, a rough rule that we did not refine.
+$\int|\mathcal E|\,dt$ stays at twice the peak flux, as it must, since the flux rises from 0 to its maximum and falls back. The run gives 1.848 mWb against the exact $2\times0.9242 = 1.8485$ mWb (the sum at 0.5 ms spacing is accurate to $4\times10^{-4}$). The 0.917 mWb of the chapter's flux samples is only the largest of samples taken every 0.01 s, which can miss the true peak, 0.9242 mWb.
 
 ```julia
 emf_fast(t) = -hgt * 4.0 * (Bfield(x_start + 4.0 * t + w) - Bfield(x_start + 4.0 * t))   # V, loop at 4 m/s
 tf = 0:0.0005:0.5
 ef = emf_fast.(tf)
 println(round(1000 * minimum(ef); sigdigits = 3), " mV at ", tf[argmin(ef)], " s, ", round(1000 * maximum(ef); sigdigits = 3), " mV at ", tf[argmax(ef)], " s; integral ", round(1000 * sum(abs.(ef)) * 0.0005; sigdigits = 4), " mWb")
+println("exact peak flux ", round(1000 * hgt * B0 * Bwidth * 2 * tanh(0.5); sigdigits = 5), " mWb, twice: ", round(2000 * hgt * B0 * Bwidth * 2 * tanh(0.5); sigdigits = 5), " mWb")
 ```
 
 **Problem 4.** With $R = 0.010$ ohm and `dts` = 0.001 s the peak current is 1.32 A, the peak drag 8.7 mN, the heat 1.7063 mJ and the
@@ -835,14 +863,17 @@ function cavity_period(m; courant_run = 0.5)
     T_grid = 2π / (2 / dt_c * asin(courant_run * sin(k_wave * dz / 2)))
     return T_sim / T_exact - 1, T_sim / T_grid - 1
 end
+for (m, cc) in [(10, 0.5), (50, 0.5), (250, 0.5), (250, 0.9), (250, 1.0)]
+    println("m = ", m, ", C = ", cc, ": ", cavity_period(m; courant_run = cc))   # off from 2L/(mc), off from the grid formula
+end
 ```
 
 The grid's own formula $\sin(\omega\,\mathrm{dt}/2) = C\sin(k\,\mathrm{dz}/2)$ comes from putting $E\propto e^{i(kz-\omega t)}$ in the
 update, and at $C=1$ it reduces to $\omega = ck$. At Courant 0.5 the periods are off from $2L/(mc)$ by $1.4\times10^{-5}$,
 $3.4\times10^{-4}$ and $8.7\times10^{-3}$ for $m$ = 10, 50 and 250, but from the grid formula by $2.1\times10^{-10}$, $5.3\times10^{-8}$ and $3.0\times10^{-6}$. So the grid is a medium with its own dispersion, which the code
-obeys to $10^{-6}$; a wave of 12 cells per wavelength travels 0.9% slow. The agreement with the formula is a consistency test of the
+obeys to $3\times10^{-6}$ at Courant 0.5; a wave of 12 cells per wavelength travels 0.9% slow. The agreement with the formula is a consistency test of the
 code and of our algebra, since the formula is derived from the scheme; the disagreement with $2L/(mc)$ is dispersion, not an error, and
-is not asserted. At Courant 0.9 and $m = 250$ the error from $2L/(mc)$ is $2.2\times10^{-3}$, and at 1.0 it is zero to the 16 digits printed,
+is not asserted. At Courant 0.9 and $m = 250$ the error from $2L/(mc)$ is $2.2\times10^{-3}$ and from the grid formula $-3.7\times10^{-5}$ (larger than at 0.5; we did not investigate why), and at 1.0 it is zero to the 16 digits printed,
 at every $m$. The exactness is special to a uniform 1-D medium.
 
 **Problem 8.** The round trip takes $2L/c = 6.671$ ns. On each round trip the pulse meets the glass once (a factor $r = (1-3)/(1+3) = -0.5$) and the conductor once (a factor $-1$), so
