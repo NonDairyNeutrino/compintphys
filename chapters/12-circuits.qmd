@@ -1,0 +1,944 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/12-circuits.ipynb
+---
+
+# Circuits, Linear Systems, and Stiffness {#sec-circuits}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+A 12 V battery drives a bridge of five resistors, and a technician wants to know
+which way the current goes through the middle one, and when it stops. Then a
+capacitor charges through a resistor. Then a circuit with two capacitors that
+settles "in two stages". Finally a coil and a capacitor are driven by an
+alternating source, and the circuit rings at one frequency and hardly responds at
+others. Three questions run through the chapter.
+
+1. How do we find every current in a network *at once*, when the currents depend
+   on one another?
+2. How does a circuit approach its steady state, and how do we know the code is
+   doing it correctly?
+3. Why does a sensible time-stepping code *explode* on a circuit that has a fast
+   and a slow time scale, and what do we do instead?
+
+The answer to the first is a **linear solve**, one line of Julia. The answer to
+the third is **implicit stepping**, which is also a linear solve.
+
+## The pen-and-paper model
+
+Knight Chapters 27, 28 and 32 cover this in full. Here is what we need.
+
+**Resistors and Kirchhoff.** A resistor obeys Ohm's law, $\Delta V = IR$. The
+**junction rule** says the currents into a node add to zero, and the **loop rule**
+says the potential changes around a loop add to zero. To use them with the fewest
+unknowns, choose one node as ground ($V = 0$), call the potentials of the other
+nodes the unknowns, and write the current balance at each. With conductances
+$1/R$, a bridge with the battery $V_0$ feeding nodes $b$ (through $R_1$) and $c$
+(through $R_2$), $R_3$ and $R_4$ from those nodes to ground, and $R_5$ between $b$ and
+$c$ has two unknowns, $v_b$ and $v_c$:
+$$
+\left(\tfrac1{R_1}+\tfrac1{R_3}+\tfrac1{R_5}\right)v_b - \tfrac1{R_5}v_c = \tfrac{V_0}{R_1},\qquad
+-\tfrac1{R_5}v_b + \left(\tfrac1{R_2}+\tfrac1{R_4}+\tfrac1{R_5}\right)v_c = \tfrac{V_0}{R_2},
+$$
+that is $G\,v = \text{src}$, with a $2\times2$ matrix $G$ of conductances. With the
+values we use ($V_0 = 12$ V, $R_1 = 1.0$, $R_2 = 2.2$, $R_3 = 3.3$, $R_4 = 4.7$,
+$R_5 = 10$ kΩ) and currents in mA these are
+$1.403\,v_b - 0.1\,v_c = 12$ and $-0.1\,v_b + 0.7673\,v_c = 5.4545$, which you can
+solve by hand. The bridge carries no current through $R_5$ when
+$R_1/R_3 = R_2/R_4$. Power is $P = IV = I^2R$, and the battery supplies exactly
+what the resistors dissipate.
+
+**A ladder.** Take $N$ rungs, each a resistor $R$ in series followed by a resistor
+$R$ to ground. Reduce from the far end: the last rung is $R_1 = 2R$, and adding a
+rung gives $R_{n+1} = R + R\,R_n/(R+R_n)$. That gives $2R$, $5R/3$, $13R/8$, and
+the ratios of Fibonacci numbers continue. An infinite ladder obeys
+$R_\infty = R + RR_\infty/(R+R_\infty)$, so $R_\infty = R(1+\sqrt5)/2$.
+
+**Charging a capacitor.** For a resistor $R$ in series with a capacitor $C$ and a
+source $V_s$, $C\,dV/dt = (V_s - V)/R$. The solution is
+$V = V_s(1 - e^{-t/\tau})$ with $\tau = RC$. Chapter 1's Car B approached its top
+speed the same way. The source supplies $CV_s^2$ in total, the capacitor keeps half,
+and the resistor turns the other half into heat whatever $R$ is. An inductor in
+series with a resistor behaves the same way, with $\tau = L/R$ (Problem 7).
+
+**Two capacitors.** Add a second resistor and capacitor behind the first. Writing the
+current balance at the two capacitor nodes gives a pair of equations
+$u' = Mu + s$ for $u = [v_a, v_b]$, where the matrix $M$ has units of 1/s. We need
+one fact about such a system: it has **eigenvalues** $\lambda$, and each is the rate
+of one independent way of decaying, $e^{\lambda t}$. They are negative here.
+Later chapters return to them. Now apply the Euler step $u_{n+1} = u_n + \mathrm{dt}(Mu_n + s)$
+to one such mode: each step multiplies it by $1 + \mathrm{dt}\,\lambda$. That
+factor must be smaller than 1 in size, so the explicit step is stable only if
+$$
+\mathrm{dt} < \frac{2}{|\lambda|}.
+$$
+The **implicit** step evaluates the right side at the *new* time,
+$u_{n+1} = u_n + \mathrm{dt}(Mu_{n+1} + s)$, and multiplies the mode by
+$1/(1 - \mathrm{dt}\,\lambda)$, which is below 1 in size for every $\mathrm{dt}$ when
+$\lambda<0$.
+
+**The series RLC circuit.** A coil $L$, a resistor $R$ and a capacitor $C$ in series
+with a source $V_\text{amp}\sin\omega t$ obey
+$L\,q'' + R\,q' + q/C = V_\text{amp}\sin\omega t$, for the charge $q$ on the
+capacitor and the current $i = q'$. This is Chapter 7's driven damped oscillator
+with a dictionary: $L$ is the mass, $R$ the damping coefficient, $1/C$ the spring
+constant, $q$ the position and $i$ the velocity. So $\gamma = R/L$,
+$\omega_0 = 1/\sqrt{LC}$ and $Q = \omega_0/\gamma = \omega_0L/R$. The symbols differ
+from Chapter 7 in one way: there $\omega$ was the angular *velocity* and $\Omega$ the
+drive frequency. Here $\omega$ is the drive frequency, as in Knight, and we avoid
+$\Omega$ because it is also the symbol for ohms. From Chapter 7 we rely on the
+damped driven oscillator, its steady state, and the RK4 step.
+
+The steady state is easiest with the complex **impedance**
+$Z(\omega) = R + i\bigl(\omega L - 1/(\omega C)\bigr)$. The current is
+$i(t) = I\sin(\omega t - \varphi)$ with $I = V_\text{amp}/|Z|$ and
+$\varphi = \arg Z$. Below resonance $\varphi<0$, which means the current *leads* the
+voltage; above it $\varphi>0$ and the current lags. At $\omega_0$ the phase is zero
+and $I = V_\text{amp}/R$. The average power is $\tfrac12V_\text{amp}I\cos\varphi$,
+which in steady state equals $\tfrac12I^2R$. Between the two frequencies where the
+power is half its peak value the width is $\Delta\omega = R/L$, so $Q = \omega_0/\Delta\omega$.
+We assume ideal wires, constant $R$, $L$ and $C$, and a pure sine source.
+
+## The computational model
+
+### Kirchhoff as a matrix
+
+The physics-to-code mapping is direct. Each *row* of the matrix `G` is the current
+balance at one node. Each entry of `src` is the current the battery pushes into a
+node through its resistor. The unknown `v` holds the potentials. All values are
+in SI base units, with the unit in a comment.
+
+New Julia, in plain words. A matrix is written row by row, with a semicolon or a
+new line between rows, and its entries can be any expression, such as `1/R1 + 1/R3`.
+`G \ src` (read "G backslash src") **solves the linear system** $Gv = \text{src}$
+for `v`. It does what you do on paper: Gaussian elimination, subtracting multiples
+of one equation from another, swapping rows when needed to avoid dividing by
+something tiny. It never forms the inverse of `G`. It is not iterative like
+Chapter 11's relaxation: it finishes in a fixed number of steps (about $N^3/3$
+operations for $N$ unknowns) and is exact up to rounding. It *fails* when the
+system has no unique solution, that is when `G` is **singular**, and then Julia
+raises a `SingularException`. The backslash itself is in the base language. `using
+LinearAlgebra` gives us the tools around it: `norm` (as in Chapter 4), `cond`,
+`eigvals` and `I`, the identity matrix, all used below.
+
+```{julia}
+#| label: bridge
+using LinearAlgebra
+V0 = 12.0                # V, battery
+R1 = 1.0e3               # Ω, battery node to b
+R2 = 2.2e3               # Ω, battery node to c
+R3 = 3.3e3               # Ω, b to ground
+R4 = 4.7e3               # Ω, c to ground
+R5 = 10.0e3              # Ω, the bridge between b and c
+
+G = [1/R1 + 1/R3 + 1/R5   -1/R5;
+     -1/R5                1/R2 + 1/R4 + 1/R5]      # S
+src = [V0 / R1, V0 / R2]                           # A
+v = G \ src                                        # V, the potentials at b and c
+println("v_b = ", round(v[1]; digits = 4), " V, v_c = ", round(v[2]; digits = 4), " V")
+```
+
+Currents follow from Ohm's law applied to the solved potentials. A current is
+positive if it flows from the battery side towards ground, and $i_5$ is positive
+from $b$ to $c$.
+
+```{julia}
+#| label: bridge-power
+i1 = (V0 - v[1]) / R1    # A
+i2 = (V0 - v[2]) / R2    # A
+i3 = v[1] / R3           # A
+i4 = v[2] / R4           # A
+i5 = (v[1] - v[2]) / R5  # A
+i_batt = i1 + i2         # A, what the battery delivers
+P_resistors = i1^2 * R1 + i2^2 * R2 + i3^2 * R3 + i4^2 * R4 + i5^2 * R5     # W
+P_battery = V0 * i_batt  # W
+println("currents (mA): ", round.(1e3 .* [i1, i2, i3, i4, i5]; digits = 4))
+println("battery power ", round(1e3 * P_battery; digits = 4), " mW, resistor power ", round(1e3 * P_resistors; digits = 4), " mW")
+println("junction b: ", i1 - i3 - i5, " A;  junction c: ", i2 + i5 - i4, " A")
+println("equivalent resistance V0 / i_batt = ", round(V0 / i_batt; digits = 2), " Ω")
+```
+
+### Many unknowns: the ladder
+
+The same call handles a ladder of any length. Node $k$ of the ladder is the
+junction after $k$ series resistors. Its balance has $3/R$ on the diagonal (the
+resistor behind it, the one ahead, and the shunt to ground) and $-1/R$ beside it.
+The last node has no resistor ahead, so its diagonal is $2/R$. We apply
+$V_0 = 1$ V at the input; the equivalent resistance is $V_0$ over the current that
+leaves the source. The loop fills a matrix of zeros one row at a time. A statement
+such as `k > 1 && (A[k, k-1] = -1 / R)` runs the assignment only when the test is
+true, the same short-circuit trick as in Chapter 1, now with an assignment.
+
+```{julia}
+#| label: ladder
+function ladder_req(N; R, V0 = 1.0)
+    A = zeros(N, N)                         # S
+    for k in 1:N
+        A[k, k] = (k < N ? 3 : 2) / R
+        k > 1 && (A[k, k-1] = -1 / R)
+        k < N && (A[k, k+1] = -1 / R)
+    end
+    rhs = zeros(N)
+    rhs[1] = V0 / R
+    vn = A \ rhs
+    return V0 / ((V0 - vn[1]) / R)          # Ω, V0 over the source current
+end
+function ladder_exact(N; R)                 # the paper recursion R_(n+1) = R + R R_n / (R + R_n)
+    Req = 2R
+    for k in 2:N
+        Req = R + R * Req / (R + Req)
+    end
+    return Req
+end
+R_lad = 1.0e3            # Ω, every resistor in the ladder
+for N in [1, 2, 3, 10]
+    println("N = ", N, ": solve ", round(ladder_req(N; R = R_lad); digits = 4), " Ω, series-parallel ", round(ladder_exact(N; R = R_lad); digits = 4), " Ω")
+end
+R_inf = (1 + sqrt(5)) / 2 * R_lad
+println("golden ratio times R: ", round(R_inf; digits = 4), " Ω")
+```
+
+### What `\` cannot do
+
+Two warnings, both about the matrix and not the method. First, if no node is tied
+to ground, only potential *differences* mean anything, and the solution is not
+unique: `G` is singular. Second, if `G` is nearly singular, a tiny relative error in
+the data (and rounding gives one of $10^{-16}$) can be magnified a lot in the
+answer. The **condition number** `cond(G)` measures the largest such magnification.
+As a rule of thumb you may lose about $\log_{10}(\text{cond})$ of your 16 digits.
+`try ... catch err ... end` runs code that may fail and, if it does, jumps to the
+`catch` part instead of stopping the whole run.
+
+```{julia}
+#| label: backslash-limits
+g_leak = 1e-12           # S, each node's weak leak to ground
+g_link = 1e-3            # S, the strong link between the nodes
+G_weak = [g_leak + g_link  -g_link; -g_link  g_leak + g_link]
+v_weak = G_weak \ [1e-3, 0.0]
+Δv_exact = 1e-3 / (g_leak + 2g_link)          # V, from the paper: the difference stays finite
+println("cond = ", cond(G_weak), ";  potentials ", v_weak)
+println("difference ", v_weak[1] - v_weak[2], " V, exact ", Δv_exact, " V, relative error ", abs((v_weak[1] - v_weak[2]) - Δv_exact) / Δv_exact)
+G_float = [g_link -g_link; -g_link g_link]    # nothing connected to ground
+try
+    G_float \ [1e-3, -1e-3]
+catch err
+    println("floating network: ", typeof(err))
+end
+```
+
+Two nodes tied together and only weakly grounded have enormous potentials (hundreds of
+megavolts) but a difference of 0.5 V. That difference is right to about nine
+digits, not sixteen, and `cond` of $2\times10^9$ warned us. The floating network
+raises the exception, which is physics speaking: we must choose a reference.
+For a grid with a million unknowns, as in Chapter 11, $N^3/3$ is about
+$3\times10^{17}$ operations, which is why Chapter 11 iterated. For the handful of
+unknowns here the direct solve is the right tool.
+
+### Charging a capacitor
+
+The charging loop is Chapter 1's exponential approach with new names. The physics
+is one line, `vc[i+1] = vc[i] + (V_s - vc[i]) / (R_rc * C_rc) * dt`.
+`push!(list, x)`, used in Chapters 6 and 7, appends an item to a list.
+
+```{julia}
+#| label: rc
+R_rc = 10.0e3            # Ω
+C_rc = 10.0e-6           # F
+V_s = 5.0                # V, source
+τ = R_rc * C_rc          # s, time constant
+function charge_rc(dt; tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    vc = zeros(N + 1)                       # V, voltage across the capacitor
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        vc[i+1] = vc[i] + (V_s - vc[i]) / (R_rc * C_rc) * dt
+    end
+    return t, vc
+end
+println("τ = ", τ, " s")
+```
+
+### Systems of circuits: $u' = Mu + s$
+
+For several capacitors we step a whole vector `u` of voltages. The explicit step is
+the Euler step of Chapter 1 with a matrix. The implicit step needs one idea. Its
+rule $u_\text{new} = u + \mathrm{dt}(M u_\text{new} + s)$ has the unknown on both
+sides. Collect it: $(I - \mathrm{dt}\,M)\,u_\text{new} = u + \mathrm{dt}\,s$, where
+$I$ is the identity matrix. That is a linear system, and we know how to solve one.
+The implicit step costs a solve per step, and (for a fixed `dt`) the matrix is the
+same every time, which these cells do not exploit. It is first-order accurate, like
+Euler. These steps take the matrix `M` and constant `s` as arguments, so they are
+named differently from Chapter 7's `euler_step` which took an acceleration function.
+
+```{julia}
+#| label: steps
+function explicit_step(M, s, u, dt)
+    return u + dt * (M * u + s)
+end
+function implicit_step(M, s, u, dt)
+    return (I - dt * M) \ (u + dt * s)
+end
+function integrate(step, M, s, u0; dt, tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(length(u0), N + 1)           # column i holds the state at time t[i]
+    u[:, 1] = u0
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        u[:, i+1] = step(M, s, u[:, i], dt)
+    end
+    return t, u
+end
+```
+
+Our circuit has a $1$ kΩ and $1$ μF pair next to a $100$ kΩ and $10$ μF pair.
+The current balance at the two capacitor nodes gives the matrix below. `eigvals(M)`
+returns the rates $\lambda$. For a reference we use the exact solution of
+$u' = Mu + s$ from rest: with the steady state $u_\infty = -M^{-1}s$,
+$u(t) = u_\infty + e^{Mt}(0 - u_\infty)$. `exp(M * t)` is the **matrix exponential**,
+the exact solution operator of $u' = Mu$. We use it only as a reference and do not
+need to know how it is computed.
+
+```{julia}
+#| label: two-rc
+R_a = 1.0e3              # Ω, source resistor
+C_a = 1.0e-6             # F, first capacitor
+R_b = 100.0e3            # Ω, resistor between the capacitors
+C_b = 10.0e-6            # F, second capacitor
+M = [-(1/R_a + 1/R_b) / C_a   (1/R_b) / C_a;
+     (1/R_b) / C_b           -(1/R_b) / C_b]        # 1/s
+s = [V_s / (R_a * C_a), 0.0]                         # V/s
+λ = eigvals(M)
+println("rates λ = ", round.(λ; digits = 3), " 1/s;  time scales ", round.(-1 ./ λ; sigdigits = 4), " s")
+dt_crit = 2 / abs(λ[1])
+println("predicted explicit stability limit 2/|λ_fast| = ", round(1e3 * dt_crit; digits = 4), " ms")
+u_inf = -(M \ s)                                     # V, the steady state, where M u + s = 0
+exact_two(t) = u_inf + exp(M * t) * (-u_inf)         # exact, starting from rest
+println("steady state ", round.(u_inf; digits = 4), " V;  exact at 5 s: ", round.(exact_two(5.0); digits = 4), " V")
+```
+
+The two time scales are 0.99 ms and 1.01 s, a ratio of about 1000. A system with
+widely separated time scales is called **stiff**, and that ratio is its
+**stiffness ratio**.
+
+### Series RLC and the AC source
+
+The parameters, and the impedance as a function. Julia has complex numbers built
+in: `im` is the imaginary unit $i$, `abs(z)` is the magnitude and `angle(z)` the
+phase of a complex `z`. The drive angular frequency is `ω`.
+
+```{julia}
+#| label: rlc-params
+L_rlc = 10.0e-3          # H
+C_res = 10.0e-6          # F
+R_rlc = 5.0              # Ω
+V_amp = 5.0              # V, amplitude of the AC source
+ω0 = 1 / sqrt(L_rlc * C_res)                       # rad/s
+f_res = ω0 / 2π                                    # Hz
+Q = ω0 * L_rlc / R_rlc
+γ = R_rlc / L_rlc                                  # 1/s
+println("ω0 = ", round(ω0; digits = 2), " rad/s, f0 = ", round(f_res; digits = 2), " Hz, Q = ", round(Q; digits = 3), ", γ = ", γ, " 1/s, current decay time 2L/R = ", 2L_rlc / R_rlc, " s")
+Z(ω) = R_rlc + im * (ω * L_rlc - 1 / (ω * C_res))  # Ω, complex impedance
+println("Chapter 7's peak formula for the charge: ", round(sqrt(ω0^2 - γ^2 / 2) / 2π; digits = 1), " Hz")
+println("Z at 400 Hz: ", Z(2π * 400), "  |Z| = ", round(abs(Z(2π * 400)); digits = 3), " Ω, phase = ", round(angle(Z(2π * 400)); digits = 4), " rad")
+```
+
+The simulation uses the state $[q, i]$ and RK4 from Chapter 7. This chapter's
+`rk4_step(f, u, t, dt)` takes one function `f(u, t)` that returns *both* rates, so
+it is a little different from Chapter 7's, which took an acceleration.
+
+We run from rest at the frequency `ω`, with exactly `per = 400` steps in each drive
+period, long enough for the start-up transient to die. The current is then a pure
+sinusoid of the drive frequency, so it can be written
+$i = a\sin\omega t + b\cos\omega t$. Averaging $i\sin\omega t$ over whole periods
+gives $a/2$ and averaging $i\cos\omega t$ gives $b/2$ (the other terms average to
+zero). Chapter 8 used the same projection for spectra. Writing
+$I\sin(\omega t-\varphi) = I\cos\varphi\,\sin\omega t - I\sin\varphi\,\cos\omega t$ gives
+$I = \sqrt{a^2+b^2}$ and $\varphi = \operatorname{atan}(-b, a)$. The two-argument
+`atan(y, x)` gives the angle of the point $(x, y)$ in the right quadrant. We also
+average the power the source delivers, $V_\text{amp}\sin(\omega t)\,i$, and the
+power lost in the resistor, $R i^2$, over the last five periods. The transient
+decays as $e^{-t/(2L/R)}$ with $2L/R = 4$ ms, so 80 ms is 20 time constants and
+$e^{-20}\approx 2\times10^{-9}$.
+
+```{julia}
+#| label: rlc-sim
+function rk4_step(f, u, t, dt)
+    k1 = f(u, t)
+    k2 = f(u + k1 * dt / 2, t + dt / 2)
+    k3 = f(u + k2 * dt / 2, t + dt / 2)
+    k4 = f(u + k3 * dt, t + dt)
+    return u + (k1 + 2 * k2 + 2 * k3 + k4) * dt / 6
+end
+function steady_state(ω; tmax = 0.08, per = 400, periods_kept = 5)
+    dt = 2π / ω / per                               # s, per steps in each drive period
+    N = floor(Int, tmax * ω / 2π) * per
+    rates(u, t) = [u[2], (V_amp * sin(ω * t) - R_rlc * u[2] - u[1] / C_res) / L_rlc]
+    u = [0.0, 0.0]                                  # [q, i]
+    t = 0.0
+    I_sin = 0.0; I_cos = 0.0; P_loss = 0.0; P_src = 0.0
+    kept = periods_kept * per
+    for n in 1:N
+        u = rk4_step(rates, u, t, dt)
+        t += dt
+        if n > N - kept                             # only the last periods
+            I_sin += u[2] * sin(ω * t)
+            I_cos += u[2] * cos(ω * t)
+            P_loss += R_rlc * u[2]^2
+            P_src += V_amp * sin(ω * t) * u[2]
+        end
+    end
+    I_amp = 2 * hypot(I_sin, I_cos) / kept          # A
+    φ = atan(-I_cos, I_sin)                         # rad
+    return I_amp, φ, P_loss / kept, P_src / kept
+end
+for f in [200.0, 400.0, f_res, 600.0, 1000.0]
+    ω = 2π * f
+    I_amp, φ, P_loss, P_src = steady_state(ω)
+    println("f = ", round(f; digits = 1), " Hz: I = ", round(I_amp; digits = 5), " A (V/|Z| = ", round(V_amp / abs(Z(ω)); digits = 5), "), φ = ", round(φ; digits = 4), " (angle Z = ", round(angle(Z(ω)); digits = 4), "), P_loss = ", round(P_loss; digits = 5), " W, P_source = ", round(P_src; digits = 5), " W")
+end
+```
+
+The printed formula values agree with the simulation, at all five frequencies.
+That is a first look, not a check. The checks come next.
+
+## Checking the result
+
+For each check we say what it can catch and what it cannot.
+
+### The bridge
+
+**Against the algebra.** For a $2\times2$ system Cramer's rule is short enough to
+code. This checks that the library does what the algebra says. It is *not* a check
+of the physics: both use the same `G`, so a wrong `G` passes. We also print the
+relative residual $|Gv - \text{src}|/|\text{src}|$.
+
+```{julia}
+#| label: bridge-hand
+detG = G[1, 1] * G[2, 2] - G[1, 2] * G[2, 1]
+v_hand = [(src[1] * G[2, 2] - G[1, 2] * src[2]) / detG,
+          (G[1, 1] * src[2] - G[2, 1] * src[1]) / detG]
+println("Cramer's rule: v_b = ", round(v_hand[1]; digits = 4), " V, v_c = ", round(v_hand[2]; digits = 4), " V")
+println("relative residual |G v - src| / |src| = ", norm(G * v - src) / norm(src))
+@assert norm(v - v_hand) < 1e-12
+```
+
+The residual is about $10^{-16}$, rounding level. That is **true by construction**:
+it measures whether the solver solved the system it was given, and says nothing
+about whether the system describes the circuit. The next cell drops the $1/R_5$
+from the second diagonal entry (a plausible slip), solves, and then computes the
+battery power and the resistor power from the *true* resistor values.
+
+```{julia}
+#| label: wrong-matrix
+G_wrong = [1/R1 + 1/R3 + 1/R5   -1/R5;
+           -1/R5                1/R2 + 1/R4]        # the bridge resistor is missing from the second diagonal entry
+v_wrong = G_wrong \ src
+i_wrong = [(V0 - v_wrong[1]) / R1, (V0 - v_wrong[2]) / R2, v_wrong[1] / R3,
+           v_wrong[2] / R4, (v_wrong[1] - v_wrong[2]) / R5]
+R_all = [R1, R2, R3, R4, R5]
+P_wrong = sum(i_wrong .^ 2 .* R_all)
+P_batt_wrong = V0 * (i_wrong[1] + i_wrong[2])
+println("residual of the wrong system: ", norm(G_wrong * v_wrong - src) / norm(src))
+println("power: resistors ", round(1e3 * P_wrong; digits = 3), " mW, battery ", round(1e3 * P_batt_wrong; digits = 3), " mW")
+@assert abs(P_wrong - P_batt_wrong) > 0.1 * P_batt_wrong
+```
+
+The wrong system has a tiny residual too, but its power does not balance. So the
+real test is the one in the cell `bridge-power`: the battery power equals the sum of
+$I^2R$ (54.4453 mW both). This is energy conservation, in the form that the
+battery's power equals the total dissipated, a result that holds for any network.
+It is a real check because the currents come from Ohm's law with the true resistor
+values. We assert it, and the junction sums, now.
+
+```{julia}
+#| label: check-power
+@assert abs(P_battery - P_resistors) < 1e-9 * P_battery
+@assert abs(i1 - i3 - i5) < 1e-12 && abs(i2 + i5 - i4) < 1e-12
+```
+
+The junction sums ($10^{-19}$ A) are only *partly* by construction, since the rows
+of `G` say the same thing. But the wrong matrix keeps the row for $b$ and breaks
+the one for $c$, so junction $c$ is the one that catches it and junction $b$ alone
+would not.
+
+**The balanced bridge.** On paper the middle current vanishes when
+$R_4 = R_2R_3/R_1$. Then the bridge is two series pairs in parallel, so the battery
+sees $(R_1+R_3)$ in parallel with $(R_2+R_4)$. Both statements come from paper, not
+from `G`. To change $R_4$ we wrap the solve in a function.
+
+```{julia}
+#| label: bridge-function
+function bridge(R1, R2, R3, R4, R5; V0)
+    G = [1/R1 + 1/R3 + 1/R5   -1/R5;
+         -1/R5                1/R2 + 1/R4 + 1/R5]
+    v = G \ [V0 / R1, V0 / R2]
+    i5 = (v[1] - v[2]) / R5
+    i_batt = (V0 - v[1]) / R1 + (V0 - v[2]) / R2
+    return i5, i_batt
+end
+R4_balance = R2 * R3 / R1
+i5_bal, i_batt_bal = bridge(R1, R2, R3, R4_balance, R5; V0 = V0)
+println("balance at R4 = ", R4_balance, " Ω;  bridge current there = ", i5_bal, " A")
+@assert abs(i5_bal) < 1e-12 * i_batt_bal
+R_series_parallel = 1 / (1 / (R1 + R3) + 1 / (R2 + R4_balance))     # Ω, two series pairs in parallel
+println("battery sees ", round(V0 / i_batt_bal; digits = 4), " Ω;  (R1 + R3) in parallel with (R2 + R4) gives ", round(R_series_parallel; digits = 4), " Ω")
+@assert abs(V0 / i_batt_bal - R_series_parallel) < 1e-9 * R_series_parallel
+i5_off = bridge(R1, R2, R3, 1.1 * R4_balance, R5; V0 = V0)[1]
+println("10% above balance the bridge current is ", round(1e3 * i5_off; digits = 4), " mA")
+```
+
+Away from balance the current is not zero: 10% above it, it is $-0.0159$ mA, so it
+flows from $c$ to $b$. A balance formula with the wrong resistors (`R1 * R4 / R3`)
+makes the first assertion fail.
+
+### The ladder
+
+The solve is compared with the paper recursion for several $N$. The recursion is
+independent of the matrix, so this is a real test. We add two more: $N = 2$ against
+$5R/3$ written by hand, and $N = 50$ against the golden-ratio limit.
+
+```{julia}
+#| label: check-ladder
+for N in [1, 2, 3, 5, 10, 50]
+    @assert abs(ladder_req(N; R = R_lad) - ladder_exact(N; R = R_lad)) < 1e-9 * R_lad
+end
+@assert abs(ladder_req(50; R = R_lad) - R_inf) < 1e-9 * R_lad
+@assert abs(ladder_req(2; R = R_lad) - 5R_lad / 3) < 1e-9 * R_lad
+println("N = 50: ", ladder_req(50; R = R_lad), " Ω;  N = 2: ", ladder_req(2; R = R_lad), " Ω")
+```
+
+The golden-ratio test and the small-$N$ tests are not equal. Suppose the last
+diagonal entry is wrong, `3/R` instead of `2/R`. The golden-ratio check at $N = 50$
+*still passes*, to 15 digits, because an error at the far end of a ladder dies away
+geometrically with the depth into it. The small-$N$ values ($2R$, $5R/3$, $13R/8$)
+are the ones that catch it: with `3/R` the values for $N = 1, 2, 3$ come out as 1500, 1600 and 1615.4 Ω instead
+of 2000, 1666.7 and 1625 Ω, while $N = 50$ gives 1618.0339887498947 Ω, within
+$3\times10^{-13}$ Ω of the golden-ratio value. We keep both tests. Tolerances of
+$10^{-9}R$ are generous for rounding of order $10^{-13}R$.
+
+### Charging, against the exponential
+
+Four step sizes. If the method is first order, halving `dt` halves the largest
+error over $5\tau$ and the log-log slope is 1. The analytic curve is independent of
+the code.
+
+```{julia}
+#| label: check-rc
+errs_rc = Float64[]
+dts_rc = [0.02, 0.01, 0.005, 0.0025]
+for dt in dts_rc
+    t_k, v_k = charge_rc(dt; tmax = 5τ)
+    push!(errs_rc, maximum(abs.(v_k .- V_s .* (1 .- exp.(-t_k ./ τ)))))
+end
+println("max error against V(1 - e^(-t/τ)) (V): ", round.(errs_rc; sigdigits = 3))
+println("ratios: ", round.(errs_rc[1:end-1] ./ errs_rc[2:end]; digits = 3))
+slope_rc = log(errs_rc[end] / errs_rc[1]) / log(dts_rc[end] / dts_rc[1])
+println("slope = ", round(slope_rc; digits = 3))
+@assert abs(slope_rc - 1) < 0.05
+@assert errs_rc[end] < 0.03
+```
+
+The ratios (2.09, 2.04, 2.02) are tending to 2 and the slope is 1.04. We set the
+slope tolerance of 0.05 from this measured value, not from theory. The first-order estimate of the largest error is
+$V_s\,\mathrm{dt}/(2e\tau) = 0.023$ V at $\mathrm{dt} = 2.5$ ms, and we measured
+0.0232, so the bound 0.03 holds with a little room; a step twice as large (0.047)
+fails it.
+
+**Energy.** The source supplies $CV_s^2$, and the capacitor keeps half. So the heat
+$\sum I^2R\,\mathrm{dt}$ must equal $\tfrac12CV_s^2$ whatever $R$ is, a statement
+that does not use the exponential.
+
+```{julia}
+#| label: rc-energy
+dt = 0.001                                         # s
+t_rc, vc = charge_rc(dt; tmax = 10τ)
+i_rc = (V_s .- vc) ./ R_rc                         # A
+E_R = sum(i_rc .^ 2 .* R_rc) * dt                  # J, heat in the resistor
+E_C = 0.5 * C_rc * vc[end]^2                       # J, stored in the capacitor
+E_batt = V_s * sum(i_rc) * dt                      # J, work done by the source
+println("heat ", round(1e3 * E_R; digits = 4), " mJ, stored ", round(1e3 * E_C; digits = 4), " mJ, source ", round(1e3 * E_batt; digits = 4), " mJ")
+println("heat / (C V²/2) = ", round(E_R / (0.5 * C_rc * V_s^2); digits = 4))
+@assert abs(E_R / (0.5 * C_rc * V_s^2) - 1) < 0.01
+```
+
+The heat is 0.5% high, because Euler overestimates the early current by about the
+relative amount $\mathrm{dt}/(2\tau) = 0.005$. The tolerance 1% is twice that. A
+step of 10 ms would give about 5% and fail.
+
+### The stability limit, by experiment
+
+The eigenvalue predicts $\mathrm{dt}<1.9802$ ms for the explicit step. We run from
+rest for 5 s at 0.5, 0.9, 0.99, 1.01 and 1.1 times that limit and print the largest
+voltage reached. Five seconds is five slow time constants, so a correct run
+finishes near 5 V.
+
+```{julia}
+#| label: stiff-limit
+for f in [0.5, 0.9, 0.99, 1.01, 1.1]
+    t_s, u_s = integrate(explicit_step, M, s, [0.0, 0.0]; dt = f * dt_crit, tmax = 5.0)
+    println("dt = ", f, " × limit:  largest |v| = ", round(maximum(abs.(u_s)); sigdigits = 3), " V")
+end
+amp = abs(1 + 1.01 * dt_crit * λ[1])
+println("per-step factor at 1.01 × limit: ", round(amp; digits = 4), ";  over ", round(Int, 5.0 / (1.01 * dt_crit)), " steps: ", round(amp^round(Int, 5.0 / (1.01 * dt_crit)); sigdigits = 3))
+t_s, u_s = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.5 / abs(λ[1]), tmax = 0.02)
+println("dt = 0.75 × limit, first values of v_a: ", round.(u_s[1, 1:8]; digits = 3))
+t_h, u_h = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.5 * dt_crit, tmax = 5.0)
+println("explicit at 0.5 × limit, error at 5 s: ", round.(abs.(u_h[:, end] - exact_two(5.0)); sigdigits = 2), " V")
+@assert maximum(abs.(u_h[:, end] - exact_two(5.0))) < 1e-3
+@assert maximum(abs.(integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.99 * dt_crit, tmax = 5.0)[2])) < 3V_s
+@assert maximum(abs.(integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.01 * dt_crit, tmax = 5.0)[2])) > 1e6
+```
+
+At 0.5 times the limit the explicit run is also *correct*: it ends within $8.4\times10^{-5}$ V
+of the exact curve at 5 s, and we assert $10^{-3}$ V, since stability alone says nothing about
+correctness (a sign error in the step, or in `exact_two`, fails this assertion). Up to 0.99 times the limit the largest voltage is at most 9.8 V, an overshoot but
+bounded. At 1.01 times it is $1.6\times10^{22}$ V, and at 1.1 times $2.6\times10^{182}$ V.
+The per-step factor 1.02 explains the growth: $1.02^{2500}\approx3\times10^{21}$,
+times a few volts of excitation. The bracket between 0.99 and 1.01 is 2% wide, so
+the formula $2/|\lambda|$ is confirmed to about 1%, but note that only those two
+step sizes are asserted. Also notice the 0.75 line: the formula says $\mathrm{dt}$ between
+$1/|\lambda|$ and $2/|\lambda|$ is stable, and indeed the fast mode, for which the factor
+is negative, decays while it alternates in sign. *Stable* does not mean *accurate*.
+
+**Implicit order.** We compare implicit Euler with the exact $v_b(2\text{ s})$ at
+four steps, all far above the explicit limit. First order means a slope of 1.
+
+```{julia}
+#| label: implicit-order
+dts_i = [0.04, 0.02, 0.01, 0.005]
+errs_i = [abs(integrate(implicit_step, M, s, [0.0, 0.0]; dt = dt, tmax = 2.0)[2][2, end] - exact_two(2.0)[2]) for dt in dts_i]
+println("implicit Euler error in v_b(2 s) (V): ", round.(errs_i; sigdigits = 3))
+slope_i = log(errs_i[end] / errs_i[1]) / log(dts_i[end] / dts_i[1])
+println("slope = ", round(slope_i; digits = 3))
+@assert abs(slope_i - 1) < 0.05
+t_c, u_c = integrate(implicit_step, M, s, [0.0, 0.0]; dt = 0.05, tmax = 5.0)
+println("implicit Euler, dt = 0.05 s (", round(Int, 5.0 / 0.05), " steps, ", round(Int, 0.05 / dt_crit), " × the explicit limit): error at 5 s = ", round.(abs.(u_c[:, end] - exact_two(5.0)); sigdigits = 3), " V")
+println("first point of v_a: ", round(u_c[1, 2]; digits = 3), " V at t = ", t_c[2], " s;  exact ", round(exact_two(t_c[2])[1]; digits = 3), " V")
+```
+
+Implicit Euler is first order (slope 0.997; with the sign of $\mathrm{dt}\,M$ in
+the step flipped the errors are about 27 V and the assertion fails), and with 100 steps, 25 times the
+explicit limit, it ends 5 s within $4\times10^{-5}$ V on $v_a$ and $4.5\times10^{-3}$ V on
+$v_b$. The explicit method needs about 2500 steps merely to stay bounded. The price
+is that it cannot see the first millisecond: its first point, $v_a(0.05\text{ s}) = 4.857$ V,
+is a little below the exact 4.953 V. That does not matter for the slow dynamics.
+
+### AC against impedance
+
+For 31 frequencies from 250 to 1000 Hz we compare the simulated amplitude and phase
+with $V_\text{amp}/|Z|$ and $\arg Z$. These are independent: the simulation never uses
+$Z$, which came from paper. The power check is also real. The two powers are
+averages of two different simulated quantities, $v\,i$ and $Ri^2$, and they agree
+only if the transient has died and the energy stored in $L$ and $C$ is periodic.
+
+```{julia}
+#| label: check-ac
+fs = 250.0:25.0:1000.0
+I_sim = zeros(length(fs))
+φ_sim = zeros(length(fs))
+power_gap = zeros(length(fs))
+for (k, f) in enumerate(fs)
+    I_sim[k], φ_sim[k], P_loss, P_src = steady_state(2π * f)
+    power_gap[k] = abs(P_loss - P_src) / P_loss
+end
+I_exact = V_amp ./ abs.(Z.(2π .* fs))
+φ_exact = angle.(Z.(2π .* fs))
+println("largest relative difference of I from V/|Z|: ", maximum(abs.(I_sim .- I_exact) ./ I_exact))
+println("largest phase difference: ", maximum(abs.(φ_sim .- φ_exact)), " rad")
+println("largest relative gap between source power and resistor loss: ", maximum(power_gap))
+@assert maximum(abs.(I_sim .- I_exact) ./ I_exact) < 1e-6
+@assert maximum(abs.(φ_sim .- φ_exact)) < 1e-5
+@assert maximum(power_gap) < 1e-6
+```
+
+The three differences are about $10^{-8}$. The tolerances ($10^{-6}$ for amplitude
+and power, $10^{-5}$ rad for phase) are 90 to 800 times the observed values, yet
+tight enough to fail runs with too few steps. We ran broken versions. With 100 steps
+per period the amplitude and the power are off by $1.5\times10^{-6}$ and
+$2.0\times10^{-6}$ and their assertions fail (the looser phase assertion does not
+notice). Stopping at 20 ms, only five decay times, leaves 3% in the amplitude and 14%
+in the power. With the sign of $1/(\omega C)$ in $Z$ reversed, or the sign of the
+phase in the projection flipped, the amplitude or phase assertion fails at once.
+
+**The quality factor.** From the simulated current at every 5 Hz from 300 to 800 Hz
+we find the two frequencies where the current falls to $1/\sqrt2$ of the peak (half
+power), by linear interpolation between samples, and form $Q = f_0/(f_\text{hi}-f_\text{lo})$.
+Only the width is measured, since $f_0$ is the formula's.
+
+```{julia}
+#| label: q-factor
+fs2 = 300.0:5.0:800.0
+I2 = [steady_state(2π * f)[1] for f in fs2]
+half = maximum(I2) / sqrt(2)
+function crossing(x, y, level, k)                 # linear interpolation between samples k and k+1
+    return x[k] + (level - y[k]) / (y[k+1] - y[k]) * (x[k+1] - x[k])
+end
+k_peak = argmax(I2)
+k_lo = findlast(I2[1:k_peak] .< half)
+k_hi = k_peak - 1 + findfirst(I2[k_peak:end] .< half)
+f_lo = crossing(fs2, I2, half, k_lo)
+f_hi = crossing(fs2, I2, half, k_hi - 1)
+Q_sim = f_res / (f_hi - f_lo)
+println("peak at ", fs2[k_peak], " Hz, I = ", round(maximum(I2); digits = 4), " A;  half-power points ", round(f_lo; digits = 2), " and ", round(f_hi; digits = 2), " Hz;  Q = ", round(Q_sim; digits = 3), " (ω0 L / R = ", round(Q; digits = 3), ")")
+@assert abs(Q_sim - Q) / Q < 0.02
+```
+
+`findlast` is the last index where a test is true, as `findfirst` is the first.
+The agreement is 0.2%; the error is the interpolation across a curved peak. The
+tolerance 2% leaves a margin of ten. Using half the peak current instead of $1/\sqrt2$
+of it moves the points outward to 439 and 577 Hz, gives $Q = 3.6$, and the assertion
+fails.
+
+## Exploration
+
+### Stiffness, pictured
+
+@fig-stiff puts the two methods side by side. At the top, implicit Euler with
+$\mathrm{dt} = 0.05$ s, a hundred points, against the exact curves. At the bottom,
+explicit Euler at 0.99 and 1.01 times the limit on a logarithmic axis.
+
+```{julia}
+#| label: fig-stiff
+#| fig-cap: "Top: voltages on the two capacitors, charged from rest through the circuit of this section, by implicit Euler at dt = 0.05 s (dots) and exactly (black lines). Bottom: |v_a| on a logarithmic axis for explicit Euler at 0.99 and 1.01 times the stability limit 2/|λ_fast| = 1.98 ms."
+#| fig-alt: "Two stacked panels. Top, voltage in volts against time from 0 to 5 seconds: orange dots for the second capacitor rise smoothly from 0 and approach 5 V by the end, lying on a dashed black curve; blue dots for the first capacitor sit at about 5 V from the second point onward, on a solid black line that jumps from 0 to about 5 V at t = 0, with the first blue dot (at 0.05 s) slightly lower, near 4.9 V. Legend at lower right. Bottom, magnitude of the first voltage on a logarithmic axis from 0 to 2 seconds: a blue line for the step 1.01 times the limit starts near 10 volts and climbs as a straight line to about 1e9 volts at 2 s; an orange line for 0.99 times the limit starts at similar size, shows a dense band of oscillation in the first few tenths of a second, and then runs flat at about 5 volts. Legend at upper left."
+t_e, u_e = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.99 * dt_crit, tmax = 2.0)
+t_b, u_b = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.01 * dt_crit, tmax = 2.0)
+t_ref = 0:0.001:5
+fig = Figure(size = (640, 640))
+ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "v (V)")
+scatter!(ax1, t_c, u_c[1, :]; markersize = 7, label = "implicit, vₐ")
+scatter!(ax1, t_c, u_c[2, :]; markersize = 7, label = "implicit, v_b")
+lines!(ax1, t_ref, [exact_two(t)[1] for t in t_ref]; color = :black, linewidth = 1, label = "exact, vₐ")
+lines!(ax1, t_ref, [exact_two(t)[2] for t in t_ref]; color = :black, linewidth = 1, linestyle = :dash, label = "exact, v_b")
+axislegend(ax1; position = :rb)
+ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "|vₐ| (V)", yscale = log10)
+lines!(ax2, t_b[2:end], abs.(u_b[1, 2:end]); label = "explicit, 1.01 × limit")
+lines!(ax2, t_e[2:end], abs.(u_e[1, 2:end]); label = "explicit, 0.99 × limit")
+axislegend(ax2; position = :lt)
+fig
+```
+
+After a few milliseconds the fast mode is dead, $v_a$ sits near 5 V, and the
+circuit is just a slow RC with $\tau\approx1$ s. The explicit method nevertheless
+has to keep taking steps shorter than the *dead* mode's time scale. That is
+stiffness: the step is dictated by stability, not by accuracy. The implicit step is
+stable for any `dt`, so we choose it by the accuracy we want on the slow mode. The
+cost per step is a linear solve, which for two unknowns is cheap. The saving here
+is 100 steps against about 2500. Stiff does not mean "changing fast". It is the
+opposite: the solution is smooth and a stiff method is needed to take big steps.
+
+### Resonance, pictured
+
+@fig-resonance shows the current amplitude and phase from the formula and from the
+31 simulated frequencies.
+
+```{julia}
+#| label: fig-resonance
+#| fig-cap: "Steady-state current amplitude (top) and phase of the current behind the source voltage (bottom) of the series RLC circuit, from the formula V₀/|Z| and arg Z (lines) and from RK4 simulation (dots), at 31 frequencies. The dashed line marks f₀ = 503 Hz."
+#| fig-alt: "Two stacked panels sharing the horizontal axis, frequency from 250 to 1000 hertz. Top: a blue curve of current amplitude rises from about 0.1 A at 250 Hz to a sharp peak of 1.0 A at a dashed vertical gray line near 503 Hz, then falls, more slowly on the high side, to about 0.1 A at 1000 Hz; 31 orange dots lie on the curve. Legend at upper right. Bottom: phase in radians rises from about minus 1.47 at 250 Hz, steepest where it crosses zero at the dashed line (a dotted horizontal line marks zero), to about plus 1.46 at 1000 Hz; the orange dots lie on the curve."
+f_fine = 250.0:5.0:1000.0
+I_fine = V_amp ./ abs.(Z.(2π .* f_fine))
+φ_fine = angle.(Z.(2π .* f_fine))
+fig = Figure(size = (640, 600))
+ax1 = Axis(fig[1, 1]; ylabel = "current amplitude (A)")
+lines!(ax1, f_fine, I_fine; label = "V₀/|Z|")
+scatter!(ax1, fs, I_sim; color = :darkorange, label = "simulation")
+vlines!(ax1, [f_res]; color = :gray, linestyle = :dash)
+axislegend(ax1; position = :rt)
+ax2 = Axis(fig[2, 1]; xlabel = "f (Hz)", ylabel = "phase φ (rad)")
+lines!(ax2, f_fine, φ_fine)
+scatter!(ax2, fs, φ_sim; color = :darkorange)
+vlines!(ax2, [f_res]; color = :gray, linestyle = :dash)
+hlines!(ax2, [0]; color = :gray, linestyle = :dot)
+fig
+```
+
+The current peaks at 1 A $= V_\text{amp}/R$ at the dashed line, where the phase
+passes through zero, and the phase tends towards $\pm\pi/2$ far away. A negative
+$\varphi$ means the current leads the voltage. One result of Chapter 7 needs care:
+its $\Omega_\text{peak}$ is the peak of the *position-like* quantity, here the charge
+on the capacitor, which sits below $\omega_0$ (500.1 Hz against 503.3 Hz by that
+formula, printed in the `rlc-params` cell). The *velocity-like* quantity, the
+current, peaks at $\omega_0$. Problem 6 uses a more damped circuit to show the gap.
+
+::: {#nte-linear-solve .callout-note title="Computational idea: linear solves and implicit steps"}
+A network of resistors is a set of linear equations, $Gv = i$, one row per node,
+and one call, `G \ i`, solves it: Gaussian elimination, exact up to rounding. The
+residual only certifies the solver, so check the answer against something
+physical, such as power balance. A circuit with two very different time scales is
+stiff: explicit Euler is stable only for $\mathrm{dt} < 2/|\lambda_\text{fast}|$,
+even after the fast mode has died, and beyond that limit it explodes. Implicit
+Euler, $(I - \mathrm{dt}\,M)u_\text{new} = u + \mathrm{dt}\,s$, is stable for any
+$\mathrm{dt}$, because each step is itself a linear solve. The step is then set by
+the accuracy needed for the slow part.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **A short ladder.** Predict the equivalent resistance of a ladder of three
+   rungs (all resistors 1 kΩ) by hand, then check with `ladder_req`. How far is it
+   from the infinite ladder?
+2. **Charging.** A 10 kΩ, 10 μF circuit charges from 0 V to 5 V. Predict the
+   voltage after 0.3 s and the time to reach 99% of the final value, then check with
+   the Euler loop at $\mathrm{dt} = 1$ ms.
+3. **Past the limit.** For the same RC circuit predict what explicit Euler does at
+   $\mathrm{dt} = 0.15$ s and at 0.25 s. (The eigenvalue is $-1/\tau$.)
+4. **Doubling R.** Predict the resonant current, the Q factor and the full width at
+   half power of the RLC circuit if $R$ is doubled to 10 Ω. Check with `steady_state`
+   (it uses `R_rlc` as a global, so set `R_rlc = 10.0` first).
+
+### Modify the code
+
+5. **A 20-section ladder.** Replace the two-capacitor circuit by a ladder of 20
+   sections of $R = 1$ kΩ and $C = 1$ μF, with the source at the left end. The matrix is
+   tridiagonal, $-2/(RC)$ on the diagonal ($-1/(RC)$ for the last), $1/(RC)$
+   beside it, and $s = [V_s/(RC), 0, \dots]$. Find the range of rates, the explicit
+   limit, and run implicit Euler at $\mathrm{dt} = 10$ ms to 0.5 s.
+6. **Where the capacitor peaks.** Set $R = 20$ Ω and compare the frequency of the
+   largest capacitor voltage $q/C$ with that of the largest current. Chapter 7's
+   formula predicts the first.
+7. **An RL circuit.** A 10 mH coil in series with 5 Ω and a 5 V source obeys
+   $L\,di/dt = V - Ri$. Run it with `integrate` and a $1\times1$ matrix, and compare
+   the current at $t = L/R$ with the formula.
+
+### Build from scratch
+
+8. **A network solver.** Write `solve_network(edges, n_nodes; V0)` for any resistor
+   network given as a list of `(node_a, node_b, R)`, with node 0 ground and node 1
+   the battery's positive terminal. Return the potentials and the battery current.
+   Test it on the bridge and on the ladder.
+9. **AC by complex impedance.** Give each element an admittance, $1/R$ for a resistor
+   and $i\omega C$ for a capacitor, and solve the *complex* system with the same `\`
+   for a two-section RC low-pass ladder (series $R$, shunt $C$, twice; $R = 1$ kΩ,
+   $C = 1$ μF, input 1 V). Compare the output with $H = 1/(1 - x^2 + 3ix)$, $x = \omega RC$.
+
+### Reflection
+
+10. What did the numerical circuits teach that the algebra did not? Think of the
+    explosion of an apparently reasonable method, of what a successful solve does
+    and does not validate, and of a step forced by a time scale one no longer cares
+    about.
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+**Predict 1.** By hand $R_1 = 2R$, $R_2 = 5R/3$, $R_3 = R + R(5R/3)/(R+5R/3) = 13R/8$.
+The code gives 1625.0 Ω, which is 6.97 Ω (0.43%) above 1618.034 Ω, the infinite
+ladder
+(`ladder_req(3; R = R_lad)` and `R_inf`).
+
+**Predict 2.** $1 - e^{-3} = 0.9502$, so 4.751 V; 99% needs $\tau\ln100 = 0.4605$ s.
+Euler at $\mathrm{dt} = 1$ ms gives 4.7548 V at 0.3 s and reaches 99% at 0.459 s (`charge_rc(0.001; tmax = 1.0)`, then `findfirst` on the voltage).
+
+**Predict 3.** The eigenvalue is $-1/\tau$, so the explicit limit is $2\tau = 0.2$ s. At
+0.15 s the factor $1 - \mathrm{dt}/\tau = -0.5$ is negative but small: the voltage
+overshoots, then settles in alternating steps, 7.5, 3.75, 5.625, 4.688, 5.156, ... At
+0.25 s the factor is $-1.5$ and the voltage alternates and grows: 12.5, -6.25, 21.875,
+-20.312, 42.969, ... Stable and accurate are different things. Use `integrate(explicit_step, fill(-1 / τ, 1, 1), [V_s / τ], [0.0]; dt = 0.15, tmax = 1.2)`,
+where `fill(-1 / τ, 1, 1)` is a $1\times1$ matrix.
+
+**Predict 4.** The peak current is $V_\text{amp}/R = 0.5$ A (0.5000 computed), $Q$
+halves to 3.16, and the full width at half power is $R/(2\pi L) = 159.2$ Hz (the
+interpolation of the `q-factor` cell gives 159.24 Hz; at 5 Ω the same procedure gives
+79.73 Hz against 79.58 expected). Set `R_rlc = 10.0`, run `steady_state(ω0)` and repeat
+the `q-factor` cell.
+
+**Modify 5.** The rates run from $-5.87$ to $-3977$ s$^{-1}$, a ratio of 678; the
+explicit limit is $2/3977 = 0.503$ ms and the slowest time scale is 0.17 s. Explicit
+Euler at 0.9 times the limit stays below 4.97 V and at 1.1 times reaches
+$7\times10^{69}$ V within 0.5 s. Implicit Euler at 10 ms, 20 times the limit,
+has a worst-node error of 0.029 V at 0.5 s.
+
+```julia
+RC20 = 1.0e3 * 1.0e-6
+Mn = zeros(20, 20)
+for k in 1:20
+    Mn[k, k] = -(k < 20 ? 2 : 1) / RC20
+    k > 1 && (Mn[k, k-1] = 1 / RC20)
+    k < 20 && (Mn[k, k+1] = 1 / RC20)
+end
+sn = zeros(20); sn[1] = V_s / RC20
+tn, un = integrate(implicit_step, Mn, sn, zeros(20); dt = 0.01, tmax = 0.5)
+exact_n = -(Mn \ sn) + exp(Mn * 0.5) * (Mn \ sn)
+println(extrema(eigvals(Mn)), " error ", maximum(abs.(un[:, end] - exact_n)))
+```
+
+**Modify 6.** The capacitor voltage peaks at 450 Hz and the current at 504 Hz (the
+grid point nearest $f_0 = 503.3$ Hz; the grid is 2 Hz), where the current is
+0.2500 A $= V/R$. Chapter 7's formula $\sqrt{\omega_0^2-\gamma^2/2}/2\pi$ with
+$\gamma = R/L = 2000$ s$^{-1}$ gives 450.2 Hz. To compute the capacitor voltage, project
+`u[1] / C_res` instead of `u[2]` in `steady_state` (set `R_rlc = 20.0` first) and scan 400 to 560 Hz.
+
+**Modify 7.** With $M = [-R/L]$ and $s = [V/L]$ the time scale is $L/R = 2$ ms and
+the current at $t = L/R$ is $(V/R)(1 - e^{-1}) = 0.6321$ A. Explicit Euler with
+$\mathrm{dt} = 0.1$ ms gives 0.6415 A (1.5% high, first order again) and with 1 ms
+it gives 0.75 A. The call is
+`integrate(explicit_step, fill(-R_rlc / L_rlc, 1, 1), [V_amp / L_rlc], [0.0]; dt = 1e-4, tmax = L_rlc / R_rlc)`.
+
+**Build 8.**
+
+```julia
+function solve_network(edges, n_nodes; V0)
+    nu = n_nodes - 1                      # unknowns are nodes 2, 3, ...
+    G = zeros(nu, nu)
+    rhs = zeros(nu)
+    for (a, b, R) in edges
+        for (x, y) in ((a, b), (b, a))    # each resistor touches both its nodes
+            if x >= 2
+                G[x-1, x-1] += 1 / R
+                y >= 2 && (G[x-1, y-1] -= 1 / R)
+                y == 1 && (rhs[x-1] += V0 / R)
+            end
+        end
+    end
+    vfull = [0.0; V0; G \ rhs]            # entry k+1 holds node k
+    i_batt = 0.0
+    for (a, b, R) in edges
+        a == 1 && (i_batt += (V0 - vfull[b+1]) / R)
+        b == 1 && (i_batt += (V0 - vfull[a+1]) / R)
+    end
+    return vfull, i_batt
+end
+```
+
+With `edges = [(1,2,R1), (1,3,R2), (2,0,R3), (3,0,R4), (2,3,R5)]` it gives the
+potentials $[0, 12, 9.1445, 8.3004]$ V, a battery current of 4.5371 mA and
+$R_\text{eq} = 2644.85$ Ω, as in the chapter. For a ladder (the link `(1,2,R)`,
+then for each node $k$ a shunt `(k,0,R)` and a link `(k,k+1,R)` except at the end) it
+gives 2000, 1666.667 and 1625 Ω for $N = 1, 2, 3$.
+
+**Build 9.** The matrix is `[2Y_R + Y_C  -Y_R; -Y_R  Y_R + Y_C]` and the right side
+`[Y_R, 0]`, with the output in the second entry. At 50 Hz $|H| = 0.76683$ from both
+routes, at 159.155 Hz $|H| = 0.33333$ and at 500 Hz $|H| = 0.07727$; the complex
+numbers agree to about $10^{-16}$.
+
+```julia
+R9 = 1.0e3; C9 = 1.0e-6
+for f in (50.0, 159.155, 500.0)
+    ω = 2π * f
+    Y_R = 1 / R9
+    Y_C = im * ω * C9
+    out = ([2Y_R + Y_C  -Y_R; -Y_R  Y_R + Y_C] \ [Y_R + 0im, 0.0im])[2]
+    x = ω * R9 * C9
+    println(f, ": |v| = ", abs(out), ", difference from H ", abs(out - 1 / (1 - x^2 + 3im * x)))
+end
+```
+
+**Reflection.** The code showed a cliff: above a certain step the voltage reaches
+$10^{182}$ V while the physics is a calm 5 V. A residual of $10^{-16}$ was true of the
+right and the wrong matrix alike, so only the power balance told them apart. And the
+explicit step was bound by a 1 ms time scale that stopped mattering after the first
+millisecond. Stiffness is the name for that mismatch.
+:::
