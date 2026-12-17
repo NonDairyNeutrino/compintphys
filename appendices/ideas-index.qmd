@@ -9,6 +9,7 @@ in the order they appear, with a link to the box where each is explained.
 4. **Quadrature and its order of accuracy** (Chapter 4): @nte-quadrature.
 5. **Vector state and constraints** (Chapter 5): @nte-constraints.
 6. **Symplectic integration** (Chapter 6): @nte-symplectic.
+7. **RK4, phase space, and Poincare sections** (Chapter 7): @nte-rk4.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->

@@ -20,6 +20,7 @@ book:
     - chapters/04-momentum.qmd
     - chapters/05-rotation.qmd
     - chapters/06-orbits.qmd
+    - chapters/07-oscillations.qmd
   appendices:
     - appendices/julia-primer.qmd
     - appendices/ideas-index.qmd

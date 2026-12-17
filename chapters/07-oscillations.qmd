@@ -1,0 +1,992 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/07-oscillations.ipynb
+---
+
+# Oscillations, Resonance, and Chaos {#sec-oscillations}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+A pendulum clock keeps good time only because its swing is small. Three
+questions follow. How small is small: at what amplitude does the period start to
+depend on how far the pendulum swings? If we damp the pendulum and push it
+periodically, where is the resonance peak and how tall is it? And is there a
+regime where two pendulums released almost together end up doing completely
+different things?
+
+Paper answers the first two for the linear oscillator and fails on the third:
+the damped, driven pendulum with $\sin\theta$ has no closed-form solution. The
+answer will come from a better integrator than Euler's, and that is the
+computational theme. We meet RK4, a method whose error falls as the fourth
+power of the step. The equation also gets a drive that depends on time, and we
+learn to look at a motion in phase space and through a stroboscope.
+
+## The pen-and-paper model
+
+Knight Chapter 15 gives the full treatment of oscillations. Here is the part we
+need. A pendulum of length $L$ swinging through a small angle $\theta$ obeys
+$\theta'' = -\omega_0^2\theta$ with $\omega_0 = \sqrt{g/L}$, so
+$\theta = \theta_0\cos\omega_0 t$ and the period is $T_0 = 2\pi/\omega_0$. The
+mass has cancelled, so we never write it. Every acceleration in this chapter is
+an angular acceleration, and the energy
+$E = \tfrac12\omega^2 + \tfrac12\omega_0^2\theta^2$ is per unit moment of
+inertia, in rad²/s². We choose $L = g/4 = 2.4525$ m so that $\omega_0$ is
+exactly 2 rad/s. That is deliberate: a forgotten $\omega_0^2$ then changes the
+answer, where $\omega_0 = 1$ would hide it.
+
+```{julia}
+#| label: params-paper
+g = 9.81                 # m/s^2
+L = 2.4525               # m, pendulum length (chosen so that ω0 = 2 rad/s)
+ω0 = sqrt(g / L)         # rad/s, natural angular frequency
+T0 = 2π / ω0             # s, small-angle period
+println("ω0 = ", ω0, " rad/s, T0 = ", round(T0; digits = 4), " s")
+```
+
+With damping $-\gamma\omega$ added, the underdamped solution released from rest
+at $\theta_0$ is
+$\theta = \theta_0 e^{-\gamma t/2}\left(\cos\omega_d t + \frac{\gamma}{2\omega_d}\sin\omega_d t\right)$,
+with $\omega_d = \sqrt{\omega_0^2 - \gamma^2/4}$. The envelope shrinks as
+$e^{-\gamma t/2}$, so the energy, the square of the amplitude, decays as
+$e^{-\gamma t}$ on average. The quality factor is $Q = \omega_0/\gamma$.
+
+Now add a drive, $\theta'' = -\omega_0^2\theta - \gamma\omega + f_0\sin\Omega t$.
+After the transient $e^{-\gamma t/2}$ has died, the pendulum oscillates at the
+drive frequency $\Omega$ with amplitude (Knight derives it)
+
+$$
+A(\Omega) = \frac{f_0}{\sqrt{(\omega_0^2 - \Omega^2)^2 + (\gamma\Omega)^2}} ,
+$$
+
+which peaks at $\Omega_\text{peak} = \sqrt{\omega_0^2 - \gamma^2/2}$, a little
+*below* $\omega_0$. We use $\gamma = 0.4$ 1/s and a small drive,
+$f_0 = 0.2$ rad/s², so that the pendulum stays near linear.
+
+```{julia}
+#| label: params-damped
+γ = 0.4                  # 1/s, damping rate
+f0 = 0.2                 # rad/s^2, drive amplitude
+θ0 = 0.1                 # rad, a small starting angle
+
+ωd = sqrt(ω0^2 - γ^2 / 4)               # rad/s, damped frequency
+Q = ω0 / γ                              # quality factor
+Ω_peak = sqrt(ω0^2 - γ^2 / 2)           # rad/s, drive frequency of maximum amplitude
+θ_damped(t) = θ0 * exp(-γ * t / 2) * (cos(ωd * t) + γ / (2ωd) * sin(ωd * t))
+A_steady(Ω) = f0 / sqrt((ω0^2 - Ω^2)^2 + (γ * Ω)^2)
+println("ωd = ", round(ωd; digits = 4), " rad/s, Q = ", Q, ", peak at Ω = ", round(Ω_peak; digits = 4),
+        " rad/s, A(peak) = ", round(A_steady(Ω_peak); digits = 4), " rad, A(0) = ", A_steady(0.0), " rad")
+```
+
+The peak is only 1 percent below $\omega_0$ for $Q = 5$, and it stands at
+0.2513 rad, against 0.25 rad at $\omega_0$ and 0.05 rad for a slow push
+($\Omega = 0$).
+
+For a real pendulum the restoring term is $-\omega_0^2\sin\theta$. Without
+damping and drive the exact period is
+$T = (4/\omega_0)\,K(m)$ with $m = \sin^2(\theta_0/2)$ and
+$K(m) = \int_0^{\pi/2} d\varphi/\sqrt{1 - m\sin^2\varphi}$. We state this; it is
+one substitution in the energy integral. For small $\theta_0$ it expands to
+$T \approx T_0\left(1 + \theta_0^2/16 + 11\theta_0^4/3072\right)$, which is good
+only for small angles.
+
+## The computational model
+
+### State, slopes and RK4
+
+The state is $u = [\theta, \omega]$, with $\dot\theta = \omega$ and
+$\dot\omega = a(\theta, \omega, t)$. Chapter 3 used the same two-number state and
+unpacked it with `θ, ω = u`. It wrote the acceleration as `accel(x)`, a function
+of position alone. Two things are new here. The acceleration may depend on the
+velocity, through damping, and on the *time*, through the drive. So `accel` takes
+three arguments, `accel(θ, ω, t)`, and each step function takes the time as an
+extra argument: `step(accel, u, t, dt)`.
+
+One Euler step and one Euler-Cromer step by hand, from rest at
+$\theta_0 = 0.1$ with $\mathrm{dt} = 0.1$ s (no damping, no drive), against the
+exact motion:
+
+```{julia}
+#| label: one-step
+dt = 0.1                 # s
+θ, ω = θ0, 0.0
+α = -ω0^2 * θ            # rad/s^2, angular acceleration at the start
+θ_euler, ω_euler = θ + ω * dt, ω + α * dt
+ω_cromer = ω + α * dt
+θ_cromer = θ + ω_cromer * dt
+println("Euler:        θ = ", round(θ_euler; digits = 6), ", ω = ", round(ω_euler; digits = 6))
+println("Euler-Cromer: θ = ", round(θ_cromer; digits = 6), ", ω = ", round(ω_cromer; digits = 6))
+println("exact:        θ = ", round(θ0 * cos(ω0 * dt); digits = 6), ", ω = ", round(-ω0 * θ0 * sin(ω0 * dt); digits = 6))
+```
+
+Both are poor: Euler leaves $\theta$ where it was, because it uses the slope at
+the start of the step, when the pendulum has no velocity. We can do better by
+averaging slopes. **RK4** (the fourth-order Runge-Kutta method) takes four
+slopes. `k1` is the slope at the start. Use it to step half-way and take the
+slope there, `k2`. Step half-way again, this time using `k2`, and take the slope
+`k3`. Use `k3` to step all the way and take the slope `k4` at the end. Then
+average them with weights 1, 2, 2, 1, so the two midpoint slopes count double.
+The weights come from matching the Taylor series of the true motion to fourth
+order, which we do not derive. This is the midpoint idea of Chapter 3 taken
+further. A "slope" here is a pair, the rates $(\dot\theta, \dot\omega)$, and
+arrays add and scale like numbers, so `u + k1 * dt / 2` is a state.
+
+```{julia}
+#| label: one-step-rk4
+slope(u) = [u[2], -ω0^2 * u[1]]      # the rates of change (θ̇, ω̇) at state u = [θ, ω]
+u = [θ0, 0.0]
+k1 = slope(u)
+k2 = slope(u + k1 * dt / 2)
+k3 = slope(u + k2 * dt / 2)
+k4 = slope(u + k3 * dt)
+u_rk4 = u + (k1 + 2 * k2 + 2 * k3 + k4) * dt / 6
+println("k1 = ", k1, "\nk2 = ", round.(k2; digits = 6), "\nk3 = ", round.(k3; digits = 6), "\nk4 = ", round.(k4; digits = 6))
+println("RK4:          θ = ", round(u_rk4[1]; digits = 6), ", ω = ", round(u_rk4[2]; digits = 6))
+```
+
+After one step of 0.1 s, RK4 agrees with the exact $\theta$ to the six digits
+printed, and with $\omega$ to within 1 in the last.
+
+### The acceleration and four steppers
+
+All the physics of this chapter is one function. Its required keywords are
+`ω0`, and the optional ones default to zero, so damping and drive are off unless
+we ask. With `linear = true`, $\sin\theta$ becomes $\theta$. The wrappers
+`a_shm`, `a_damped` and `a_pend` fix the keywords and have the three arguments
+the steppers expect. (The ternary `c ? x : y` means "`x` if `c` is true, else
+`y`".)
+
+```{julia}
+#| label: accel
+function pendulum_accel(θ, ω, t; ω0, γ = 0.0, f0 = 0.0, Ω = 0.0, linear = false)
+    return -ω0^2 * (linear ? θ : sin(θ)) - γ * ω + f0 * sin(Ω * t)     # rad/s^2
+end
+a_shm(θ, ω, t) = pendulum_accel(θ, ω, t; ω0 = ω0, linear = true)
+a_damped(θ, ω, t) = pendulum_accel(θ, ω, t; ω0 = ω0, γ = γ, linear = true)
+a_pend(θ, ω, t) = pendulum_accel(θ, ω, t; ω0 = ω0)
+```
+
+Now four steppers, all `(accel, u, t, dt) -> new u`. Euler and Euler-Cromer are
+Chapter 3's, and velocity Verlet is Chapter 6's kick, drift, kick. Verlet
+evaluates the acceleration at the new position with the half-stepped velocity,
+which is only right when the acceleration does not depend on $\omega$, so we use
+it only for conservative runs. RK4 is the new one. Inside it, `rates` is a small
+function defined within a function, which packages "$(\dot\theta, \dot\omega)$ at
+state $u$ and time $t$" so that each `k` is one short line.
+
+```{julia}
+#| label: steppers
+function euler_step(accel, u, t, dt)
+    θ, ω = u
+    return [θ + ω * dt, ω + accel(θ, ω, t) * dt]
+end
+
+function cromer_step(accel, u, t, dt)
+    θ, ω = u
+    ω_new = ω + accel(θ, ω, t) * dt
+    return [θ + ω_new * dt, ω_new]
+end
+
+function verlet_step(accel, u, t, dt)       # only for accel that does not depend on ω
+    θ, ω = u
+    ω = ω + accel(θ, ω, t) * dt / 2         # kick
+    θ = θ + ω * dt                          # drift
+    ω = ω + accel(θ, ω, t + dt) * dt / 2    # kick, with the force at the new position
+    return [θ, ω]
+end
+
+function rk4_step(accel, u, t, dt)
+    rates(u, t) = [u[2], accel(u[1], u[2], t)]
+    k1 = rates(u, t)
+    k2 = rates(u + k1 * dt / 2, t + dt / 2)
+    k3 = rates(u + k2 * dt / 2, t + dt / 2)
+    k4 = rates(u + k3 * dt, t + dt)
+    return u + (k1 + 2 * k2 + 2 * k3 + k4) * dt / 6
+end
+```
+
+The driver is Chapter 6's `orbit` with the time passed along. It returns the
+times and a $2\times(N+1)$ array whose columns are states.
+
+```{julia}
+#| label: solve
+function solve(step, accel, u0; dt, tmax)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(2, N + 1)
+    u[:, 1] = u0
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        u[:, i+1] = step(accel, u[:, i], t[i], dt)
+    end
+    return t, u
+end
+```
+
+### Phase space
+
+We plot $\theta$ against $\omega/\omega_0$, which gives the **phase plane**:
+one point is the whole state. For the oscillator the exact motion
+is a circle of radius $\theta_0$, traversed once per period, because
+$\theta^2 + (\omega/\omega_0)^2$ is constant. Five periods at
+$\mathrm{dt} = 0.05$ s, with the ratio of the final to the initial radius. The
+lists `names` and `steps` hold the labels and the functions, as in Chapter 3.
+
+```{julia}
+#| label: methods-run
+names = ["Euler", "Euler-Cromer", "velocity Verlet", "RK4"]
+steps = [euler_step, cromer_step, verlet_step, rk4_step]
+dt = 0.05                # s
+tmax = 5 * T0            # s, five periods
+runs = []
+for (j, step) in enumerate(steps)
+    t, u = solve(step, a_shm, [θ0, 0.0]; dt = dt, tmax = tmax)
+    radius = sqrt(u[1, end]^2 + (u[2, end] / ω0)^2) / θ0
+    println(rpad(names[j], 16), "final radius / initial radius = ", round(radius; digits = 4))
+    push!(runs, u)
+end
+```
+
+```{julia}
+#| label: fig-methods
+#| fig-cap: "Phase-plane orbits (θ against ω/ω₀) of a small-angle oscillator over five periods at dt = 0.05 s, for four methods. The black dot is the starting state."
+#| fig-alt: "Four square panels in two rows, titled Euler, Euler-Cromer, velocity Verlet and RK4, all with the same axis limits. In the Euler panel a blue spiral starts at a black dot at theta = 0.1 on the horizontal axis and winds outward through about five turns to a radius of about 0.48. In each of the other three panels a single circle of radius 0.1 passes through the dot."
+fig = Figure(size = (640, 640))
+for (j, u) in enumerate(runs)
+    ax = Axis(fig[div(j - 1, 2) + 1, mod(j - 1, 2) + 1]; title = names[j], xlabel = "θ (rad)",
+              ylabel = "ω/ω₀ (rad)", aspect = DataAspect())
+    lines!(ax, u[1, :], u[2, :] ./ ω0)
+    scatter!(ax, [θ0], [0.0]; color = :black, markersize = 8)
+    xlims!(ax, -0.55, 0.55)
+    ylims!(ax, -0.55, 0.55)
+end
+fig
+```
+
+In @fig-methods Euler's orbit spirals out: its amplitude is multiplied by exactly
+$\sqrt{1 + \omega_0^2\mathrm{dt}^2}$ every step, which is 1.005 here, and
+$1.005^{314}$ (314 steps in five periods) is the 4.77 we printed. The other three look like one circle.
+A picture over five periods cannot tell Euler-Cromer, Verlet and RK4 apart, and
+the next cell can.
+
+### A thousand periods
+
+We follow the *worst* energy error so far, relative to the starting energy, over
+a thousand periods at a deliberately coarse step, $\mathrm{dt} = 0.1$ s (about 31
+steps per period). The function `accumulate(max, x)` returns the running
+maximum: entry $k$ is the largest of the first $k$ values. The energy is
+`energy_shm(u)`. We leave Euler out: its energy is multiplied by $1 + \omega_0^2\mathrm{dt}^2 = 1.04$
+every step, which over 31,000 steps overflows double precision.
+
+```{julia}
+#| label: fig-energy
+#| fig-cap: "The largest energy error so far, |E − E₀|/E₀, against time in periods for Euler-Cromer, velocity Verlet and RK4, over 1000 periods at dt = 0.1 s (about 31 steps per period). The vertical axis is logarithmic."
+#| fig-alt: "A plot with a logarithmic vertical axis of the largest energy error so far against time in periods, from 0 to 1000. Euler-Cromer, blue, jumps within the first period to about 0.11 and stays flat. Velocity Verlet, orange, jumps to about 0.01 and stays flat. RK4, green, starts near 1e-6 and rises steadily, crossing the orange line at about 360 periods and reaching about 0.03 by 1000 periods. The legend is at the lower right."
+energy_shm(u) = @. u[2, :]^2 / 2 + ω0^2 * u[1, :]^2 / 2     # rad^2/s^2, energy per unit moment of inertia
+dt = 0.1                 # s
+tmax = 1000 * T0         # s, a thousand periods
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "time (periods)", ylabel = "largest |E - E₀|/E₀ so far", yscale = log10)
+worst_all = []
+for j in 2:4
+    t, u = solve(steps[j], a_shm, [θ0, 0.0]; dt = dt, tmax = tmax)
+    E = energy_shm(u)
+    worst = accumulate(max, abs.(E ./ E[1] .- 1))
+    push!(worst_all, worst)
+    println(rpad(names[j], 16), "largest energy error: ", round(100 * worst[end]; digits = 2),
+            " percent;  within the first 100 periods: ", round(100 * worst[round(Int, 100 * T0 / dt)]; digits = 2), " percent")
+    lines!(ax, t[2:end] ./ T0, worst[2:end]; label = names[j])
+end
+axislegend(ax; position = :rb)
+crossing = findfirst(worst_all[3] .> worst_all[2])        # first step at which RK4's worst error exceeds Verlet's
+println("RK4's worst error passes Verlet's after ", round(Int, (crossing - 1) * dt / T0), " periods")
+fig
+```
+
+@fig-energy tells two stories. Euler-Cromer and Verlet have *bounded* energy
+errors, 11.1 and 1.0 percent, which never grow: they are the symplectic schemes
+of Chapters 3 and 6. RK4 starts far lower, near $10^{-6}$, and then rises steadily.
+By 1000 periods its error is 2.74 percent, above Verlet's bounded 1 percent, and
+the lines cross after 362 periods. So RK4 is more accurate per step but
+it does not keep the energy bounded. In the first 100 periods its worst error is
+0.28 percent, against Verlet's 1.0. For a few hundred periods RK4 wins. For very long
+conservative runs, such as orbits, Verlet's structure is worth more than RK4's
+order.
+
+## Checking the result
+
+### Against the exact oscillator
+
+For the small-angle oscillator we know the answer, $\theta_0\cos\omega_0 t$. We run
+all four methods at $\mathrm{dt} = 0.01$ s to $T = 10$ s.
+
+```{julia}
+#| label: check-shm
+dt = 0.01                # s
+T = 10.0                 # s
+θ_exact = θ0 * cos(ω0 * T)
+errs = zeros(4)
+for (j, step) in enumerate(steps)
+    t, u = solve(step, a_shm, [θ0, 0.0]; dt = dt, tmax = T)
+    errs[j] = abs(u[1, end] - θ_exact)
+    println(rpad(names[j], 16), "|θ(10 s) - exact| = ", round(errs[j]; sigdigits = 3), " rad")
+end
+@assert errs[4] < 1e-7
+@assert errs[1] > 1e-3
+```
+
+RK4's error is 2.4e-9 rad, some 400,000 times smaller than Euler-Cromer's. The first
+assertion allows $10^{-7}$, about 40 times RK4's value and far below the
+second-order methods, so a broken RK4 would fail it. (If `k3` stepped a whole
+`dt` the error would be 0.0026 rad. With equal weights $1/4$ instead of
+$1, 2, 2, 1$ over 6 it is 1.5e-5, so a lazy tolerance of $10^{-4}$ would
+miss that bug; we ran both.) The second assertion only guards against testing the wrong stepper.
+
+### Convergence, and where it stops
+
+Chapter 3 measured order by halving the step. We repeat it for all four methods
+over eleven steps. The helper `loglog_slope` is Chapter 3's, with the step sizes
+as the second argument. The table in the cell is the error against $\mathrm{dt}$,
+and the second printed line gives RK4's slope between neighbouring rows.
+
+```{julia}
+#| label: convergence
+dts = [0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001, 0.00005]
+conv = zeros(4, length(dts))                # conv[j, k]: error of method j at step dts[k]
+for (j, step) in enumerate(steps), (k, dt) in enumerate(dts)
+    t, u = solve(step, a_shm, [θ0, 0.0]; dt = dt, tmax = T)
+    conv[j, k] = abs(u[1, end] - θ_exact)
+end
+loglog_slope(errs, dts) = (log(errs[end]) - log(errs[1])) / (log(dts[end]) - log(dts[1]))
+println("    dt        Euler       Cromer       Verlet          RK4")
+for k in eachindex(dts)
+    println(rpad(dts[k], 9), join([lpad(round(conv[j, k]; sigdigits = 3), 13) for j in 1:4]))
+end
+window = 4:8             # dt from 0.01 down to 0.0005
+for j in 1:4
+    println(rpad(names[j], 16), "measured order ", round(loglog_slope(conv[j, window], dts[window]); digits = 2))
+end
+println("RK4 slope between neighbouring rows: ",
+        [round(loglog_slope(conv[4, k:k+1], dts[k:k+1]); digits = 2) for k in 1:length(dts)-1])
+@assert abs(loglog_slope(conv[1, window], dts[window]) - 1) < 0.1
+@assert abs(loglog_slope(conv[2, window], dts[window]) - 1) < 0.1
+@assert abs(loglog_slope(conv[3, window], dts[window]) - 2) < 0.1
+@assert abs(loglog_slope(conv[4, window], dts[window]) - 4) < 0.1
+```
+
+The measured orders are 1.04, 1.01, 2.00 and 4.01, within the tolerance 0.1.
+The window is part of the experiment. Over $\mathrm{dt} = 0.1$ to $0.005$ Euler
+reads 1.51, which is not yet first-order behaviour, and below
+$\mathrm{dt} \approx 5\times10^{-4}$ RK4 reaches its floor. The error there is
+$10^{-14}$ and then $10^{-15}$ to $10^{-16}$: it is roundoff, from adding 200,000
+steps of size about 0.1 in 16-digit arithmetic. The last slope, $-4.88$, means the error got
+*bigger* when the step got smaller. @fig-convergence shows both the slopes and
+the floor.
+
+```{julia}
+#| label: fig-convergence
+#| fig-cap: "Error in θ at t = 10 s against dt for four methods, on logarithmic axes. The dashed gray lines have slopes 1, 2 and 4 and sit a factor of 3 above the first point of the Euler, Verlet and RK4 curves."
+#| fig-alt: "A log-log plot of the error against dt, with four marked lines descending toward smaller dt on the left. Euler is highest and Euler-Cromer slightly below it with the same slope. Velocity Verlet is steeper and RK4 steepest, from about 2e-5 at dt = 0.1 to about 1e-14 at dt = 5e-4. Below that the RK4 curve flattens, falls to about 6e-17 at dt = 1e-4 and then rises to about 1.6e-15 at dt = 5e-5. Euler, velocity Verlet and RK4 each run parallel to a dashed gray line, and Euler-Cromer parallel to Euler. The legend is at the lower right."
+fig = Figure(size = (640, 440))
+ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|θ(10 s) error| (rad)", xscale = log10, yscale = log10)
+for j in 1:4
+    scatterlines!(ax, dts, conv[j, :]; label = names[j])
+end
+for (p, j) in zip((1, 2, 4), (1, 3, 4))
+    lines!(ax, dts, 3 * conv[j, 1] .* (dts ./ dts[1]) .^ p; color = :gray, linestyle = :dash)
+end
+ylims!(ax, 1e-17, 3)
+axislegend(ax; position = :rb)
+fig
+```
+
+What does the order buy? To get below $10^{-6}$ rad at $T = 10$ s the table's
+first hit is RK4 at $\mathrm{dt} = 0.02$ (500 steps, with four evaluations of the
+acceleration each), and velocity Verlet at $\mathrm{dt} = 0.001$ (10,000 steps).
+Euler and Euler-Cromer never get there in the table. (Extrapolating Euler's
+$\text{error} \approx 0.83\,\mathrm{dt}$ says about $10^6$ steps. That is an
+extrapolation, not a run.)
+
+### Damping
+
+We run RK4 and Euler on the damped oscillator for 20 s and compare with
+`θ_damped`. For the energy we fit a straight line to $\ln E$ against $t$ with
+`linfit`, a least-squares slope, and report minus the slope as the decay rate,
+which should be $\gamma$.
+
+```{julia}
+#| label: check-damped
+linfit(x, y) = sum((x .- sum(x) / length(x)) .* (y .- sum(y) / length(y))) / sum((x .- sum(x) / length(x)) .^ 2)
+dt = 0.01                # s
+tmax = 20.0              # s
+t, u_euler = solve(euler_step, a_damped, [θ0, 0.0]; dt = dt, tmax = tmax)
+t, u_rk4 = solve(rk4_step, a_damped, [θ0, 0.0]; dt = dt, tmax = tmax)
+E_euler = energy_shm(u_euler)
+E_rk4 = energy_shm(u_rk4)
+rate_euler = -linfit(t, log.(E_euler))
+rate_rk4 = -linfit(t, log.(E_rk4))
+err_damped = maximum(abs.(u_rk4[1, :] .- θ_damped.(t)))
+println("RK4:   largest |θ - exact| over 20 s = ", round(err_damped; sigdigits = 3), " rad")
+println("RK4:   decay rate of the energy = ", round(rate_rk4; digits = 4), " 1/s (γ = ", γ, " 1/s)")
+println("Euler: decay rate of the energy = ", round(rate_euler; digits = 4), " 1/s")
+@assert err_damped < 1e-7
+@assert abs(rate_rk4 - γ) / γ < 0.01
+@assert abs(rate_euler - γ) / γ > 0.05
+```
+
+RK4 follows the exact solution to $5\times10^{-10}$ rad. Its fitted decay rate is
+0.4002 against $\gamma = 0.4$. The excess is not numerical error: the energy has a ripple at twice the oscillation frequency, which the fit
+sees, and the *exact* solution fitted over the same window gives the same
+number. That is why the tolerance is 1 percent, not 0.01. This check tests the integrator against the formula for the same
+equation, nothing more. Euler decays at 0.3609: its amplitude growth of
+$\omega_0^2\mathrm{dt} = 0.04$ per second eats nearly a tenth of the damping, which is $\gamma - \omega_0^2\,\mathrm{dt}
+= 0.36$. The third assertion confirms that Euler is off by more than 5 percent,
+so the test can tell the methods apart; at $\mathrm{dt} = 0.001$ it would fail,
+rightly.
+
+### Resonance
+
+Now the drive. For each of 13 drive frequencies we start from rest, run RK4 for
+100 s and take the largest $|\theta|$ over the last five drive periods. The
+anonymous function `(θ, ω, t) -> ...` of Chapter 5 fixes the drive for this run.
+The formula `A_steady` is independent of the simulation, so this check can fail.
+
+```{julia}
+#| label: check-resonance
+function steady_amplitude(Ω; f0, linear = true, tmax = 100.0, dt = 0.01)
+    accel = (θ, ω, t) -> pendulum_accel(θ, ω, t; ω0 = ω0, γ = γ, f0 = f0, Ω = Ω, linear = linear)
+    t, u = solve(rk4_step, accel, [0.0, 0.0]; dt = dt, tmax = tmax)
+    tail = findall(t .>= tmax - 5 * 2π / Ω)        # the last five drive periods
+    return maximum(abs.(u[1, tail]))
+end
+Ωs = 0.5:0.25:3.5
+A_sim = [steady_amplitude(Ω; f0 = f0) for Ω in Ωs]
+rel = abs.(A_sim .- A_steady.(Ωs)) ./ A_steady.(Ωs)
+println("largest relative difference from the formula over ", length(Ωs), " drive frequencies: ", round(maximum(rel); sigdigits = 2))
+@assert maximum(rel) < 1e-3
+
+Ω_scan = 1.5:0.01:2.3
+A_scan = [steady_amplitude(Ω; f0 = f0) for Ω in Ω_scan]
+println("scan maximum at Ω = ", Ω_scan[argmax(A_scan)], " rad/s, A = ", round(maximum(A_scan); digits = 4),
+        " rad;  formula: Ω = ", round(Ω_peak; digits = 3), " rad/s, A = ", round(A_steady(Ω_peak); digits = 4), " rad")
+@assert abs(Ω_scan[argmax(A_scan)] - Ω_peak) < 0.011
+```
+
+The simulation agrees with the formula to 2.7e-5 in relative terms. The tolerance
+$10^{-3}$ covers the sampling of the sinusoid's maximum at $\mathrm{dt} = 0.01$
+(at most $1.5\times10^{-4}$ at the highest frequency) and a leftover transient
+far smaller still. The scan peaks at 1.98 rad/s, as the formula says, but its
+grid spacing is 0.01, so the scan cannot separate 1.98 from the 1.9799 of the formula or
+prove the shift from 2. The shift is larger for heavier damping (Predict problem 1).
+
+```{julia}
+#| label: fig-resonance
+#| fig-cap: "Steady-state amplitude against drive frequency for γ = 0.4 1/s and f₀ = 0.2 rad/s²: the formula (line) and RK4 simulations (dots). The dashed vertical line marks ω₀ = 2 rad/s."
+#| fig-alt: "A plot of amplitude in radians against drive frequency from 0.5 to 3.5 rad/s. A blue curve starts near 0.05, rises to a sharp peak of about 0.25 at 2 rad/s, very slightly to the left of a dashed vertical gray line at 2, and falls to about 0.02 at 3.5. Thirteen orange dots lie on the curve. The legend is at the upper right."
+Ω_fine = 0.5:0.02:3.5
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "drive frequency Ω (rad/s)", ylabel = "steady amplitude (rad)")
+lines!(ax, Ω_fine, A_steady.(Ω_fine); label = "formula")
+scatter!(ax, Ωs, A_sim; color = :darkorange, label = "RK4 simulation")
+vlines!(ax, [ω0]; color = :gray, linestyle = :dash)
+axislegend(ax; position = :rt)
+fig
+```
+
+### The real pendulum at small angle
+
+Now $\sin\theta$ itself. We time the pendulum from release at $\theta_0$ to the
+first time $\theta$ reaches zero, a quarter period, and multiply by 4 (the
+motion is symmetric). The crossing is interpolated linearly between the two
+samples, as for the landing of Chapter 2. Near $\theta = 0$ the acceleration is
+nearly zero, so $\theta$ is almost a straight line there, and the interpolation is better than it
+looks; we do not claim it is exact. The agreement with the
+series, below, is the evidence.
+
+```{julia}
+#| label: quarter-period
+function quarter_period(θ_start; dt)
+    t, u = solve(rk4_step, a_pend, [θ_start, 0.0]; dt = dt, tmax = 4.0)
+    i = findfirst(u[1, :] .<= 0)
+    i === nothing && error("the pendulum did not reach θ = 0 within 4 s")
+    s = u[1, i-1] / (u[1, i-1] - u[1, i])          # where the straight line between the two samples crosses zero
+    return t[i-1] + s * dt
+end
+θ_small = 0.1            # rad
+T_sim = 4 * quarter_period(θ_small; dt = 0.01)
+excess = T_sim / T0 - 1
+series = θ_small^2 / 16 + 11 * θ_small^4 / 3072
+println("T/T0 - 1 = ", round(excess; sigdigits = 4), "; θ0²/16 = ", round(θ_small^2 / 16; sigdigits = 4),
+        "; with the next term: ", round(series; sigdigits = 4))
+@assert abs(excess) < 1e-3
+@assert abs(excess - series) < 1e-6
+```
+
+At 0.1 rad the small-angle period is right to 0.1 percent, and the pendulum is slower by
+the $\theta_0^2/16$ that the series predicts. The tolerance $10^{-6}$ is 30 times the observed
+gap of $3.5\times10^{-8}$ and well below the first term, so using `linear = true`
+here would fail it.
+
+## Exploration
+
+### Phase portrait of the pendulum
+
+The phase plane shows what the pendulum can do. Energy conservation fixes each
+orbit, so each orbit is a curve of constant energy. Blue orbits start at rest and
+swing back and forth. Orange ones start at the top, $\theta = \pm\pi$, with some
+speed and go round and round. Between them is the **separatrix**,
+$\omega/\omega_0 = \pm 2\cos(\theta/2)$, the energy of a pendulum that just
+reaches the top.
+
+```{julia}
+#| label: fig-phase-pendulum
+#| fig-cap: "Phase portrait of the undamped pendulum. Blue: swinging orbits that start at rest at 0.5, 1.5, 2.5 and 3.0 rad. Orange: orbits that go over the top. Dashed black: the separatrix ω/ω₀ = ±2 cos(θ/2)."
+#| fig-alt: "A plot of omega over omega-zero against theta from minus pi to pi. Four nested closed blue loops surround the origin, round for the smallest and increasingly pointed at the ends for the larger ones. The outermost loop nearly lies on a dashed black lens-shaped curve, the separatrix, which reaches 2 and minus 2 at theta = 0 and meets the horizontal axis at plus and minus pi. Six orange curves run across the whole width, three above the lens and three mirror images below it."
+fig = Figure(size = (640, 440))
+ax = Axis(fig[1, 1]; xlabel = "θ (rad)", ylabel = "ω/ω₀ (rad)")
+for θ_start in [0.5, 1.5, 2.5, 3.0]
+    t, u = solve(rk4_step, a_pend, [θ_start, 0.0]; dt = 0.01, tmax = 12.0)
+    lines!(ax, u[1, :], u[2, :] ./ ω0; color = :royalblue)
+end
+for ω_top in [0.5, 1.0, 1.5]
+    for direction in (1, -1)           # start at the top and let it go around either way
+        t, u = solve(rk4_step, a_pend, [-direction * π, direction * ω_top * ω0]; dt = 0.01, tmax = 12.0)
+        lines!(ax, u[1, :], u[2, :] ./ ω0; color = :darkorange)
+    end
+end
+θ_curve = range(-π, π, length = 200)
+lines!(ax, θ_curve, 2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
+lines!(ax, θ_curve, -2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
+xlims!(ax, -π, π)
+ylims!(ax, -3.0, 3.0)
+fig
+```
+
+@fig-phase-pendulum also explains why the period grows with amplitude. Orbits
+near the separatrix pass close to the points $\theta = \pm\pi$, where the
+pendulum is balanced on top, and it lingers there.
+
+### Period against amplitude
+
+For the exact period we need $K(m)$. We compute it with the trapezoid rule of
+Chapter 4 on 2000 intervals. The simulation is the `quarter_period` of the last
+section at $\mathrm{dt} = 0.01$ s. The two routes are independent, so their
+agreement is a real test. (The angles are listed in degrees here and converted
+with `deg2rad`; everywhere else angles are in radians.)
+
+```{julia}
+#| label: period-amplitude
+function K(m; n = 2000)
+    h = π / 2 / n
+    φ = h .* (0:n)
+    integrand = @. 1 / sqrt(1 - m * sin(φ)^2)
+    return h * (sum(integrand) - (integrand[1] + integrand[end]) / 2)
+end
+period_exact(θ_start) = 4 * K(sin(θ_start / 2)^2) / ω0
+
+angles = 5:5:175         # degrees
+T_sim_all = [4 * quarter_period(deg2rad(a); dt = 0.01) for a in angles]
+T_ex_all = [period_exact(deg2rad(a)) for a in angles]
+T_ser_all = [T0 * (1 + deg2rad(a)^2 / 16 + 11 * deg2rad(a)^4 / 3072) for a in angles]
+println("angle  T/T0 (sim)  T/T0 (integral)  T/T0 (series)")
+for a in (5, 20, 45, 90, 120, 150, 170)
+    j = findfirst(angles .== a)
+    println(lpad(a, 4), "   ", lpad(round(T_sim_all[j] / T0; digits = 5), 10), "   ", lpad(round(T_ex_all[j] / T0; digits = 5), 14),
+            "   ", lpad(round(T_ser_all[j] / T0; digits = 5), 12))
+end
+gap = maximum(abs.(T_sim_all .- T_ex_all)) / T0
+println("largest |sim - integral| / T0 over all ", length(angles), " amplitudes: ", round(gap; sigdigits = 2))
+@assert gap < 1e-6
+@assert abs(K(0.0) - π / 2) < 1e-12
+```
+
+The simulation and the integral agree to $8.2\times10^{-8}$ of $T_0$ over all 35
+amplitudes. The tolerance $10^{-6}$ would fail for a step of 0.05 s (error about
+$10^{-5}$), or if $m = \sin^2\theta_0$ were typed without the half angle. The last
+assertion is true by construction (the integrand is exactly 1 when $m = 0$) and
+only shows that the code is wired up. The series is good to 0.005 percent at 45
+degrees, but at 90 degrees it is 1.176 against the true 1.180, and at 150 degrees 1.597
+against 1.762. The true period reaches 2.88 $T_0$ at 175 degrees and diverges as
+$\theta_0 \to \pi$ (@fig-period).
+
+```{julia}
+#| label: fig-period
+#| fig-cap: "Period of the pendulum in units of the small-angle period against starting angle. Line: the elliptic-integral formula by quadrature. Dots: RK4 simulation. Dashed: the series 1 + θ₀²/16 + 11θ₀⁴/3072."
+#| fig-alt: "A plot of T over T0 against starting angle from 5 to 175 degrees. A blue curve rises slowly from 1 near 0 degrees to about 1.18 at 90 degrees, then steeply to about 2.9 at 175 degrees. Orange dots lie on it everywhere. A green dashed curve follows it up to about 90 degrees, then falls well below, reaching about 1.9 at 175 degrees. The legend is at the upper left."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "starting angle (degrees)", ylabel = "T / T₀")
+lines!(ax, angles, T_ex_all ./ T0; label = "elliptic integral")
+scatter!(ax, angles, T_sim_all ./ T0; color = :darkorange, label = "RK4 simulation")
+lines!(ax, angles, T_ser_all ./ T0; color = :seagreen, linestyle = :dash, label = "series to θ₀⁴")
+hlines!(ax, [1.0]; color = :gray, linestyle = :dot)
+ylims!(ax, 0.9, 3.2)
+axislegend(ax; position = :lt)
+fig
+```
+
+### The driven, damped pendulum
+
+Now the full equation. To compare with the literature we change units here: time
+is measured in units of $1/\omega_0$, so $\omega_0 = 1$, and the parameters are
+the standard ones: damping $q = \gamma/\omega_0 = 0.5$, drive frequency
+$\Omega_D = 2/3$, and drive strength $F_D = f_0/\omega_0^2$. Everything below
+(`t`, `ω`, `T_D`) is in these dimensionless units; for our 2.45 m pendulum one
+unit of time is 0.5 s. We use a step of $T_D/200$, a whole number of steps per
+drive period, and discard 50 drive periods as transient (the damping time
+$2/q$ is 4 time units, and 50 periods is 471).
+
+The **stroboscopic** or **Poincare section** records the state once per drive
+period, at times $0, T_D, 2T_D, \dots$ The `wrap` function brings $\theta$ into
+$[-\pi, \pi)$ using `mod(x, y)`, the remainder of $x$ after dividing by $y$ (in
+$[0, y)$), so $\theta = 2\pi + 0.1$ is plotted as 0.1.
+
+```{julia}
+#| label: drive-setup
+q = 0.5                  # damping, in units of ω0
+Ω_D = 2 / 3              # drive frequency, in units of ω0
+T_D = 2π / Ω_D           # drive period, in units of 1/ω0
+steps_per_drive = 200    # time steps in one drive period
+wrap(θ) = mod(θ + π, 2π) - π
+
+function drive_run(F_D, u0; periods, steps_per_drive = 200)
+    accel = (θ, ω, t) -> pendulum_accel(θ, ω, t; ω0 = 1.0, γ = q, f0 = F_D, Ω = Ω_D)
+    return solve(rk4_step, accel, u0; dt = T_D / steps_per_drive, tmax = periods * T_D)
+end
+println("T_D = ", round(T_D; digits = 4), " (dimensionless), dt = ", round(T_D / steps_per_drive; digits = 5))
+```
+
+We run two drive strengths for 1500 drive periods.
+
+```{julia}
+#| label: drive-runs
+periods = 1500
+transient = 50           # drive periods to discard
+sections = []            # for each F_D: (strobe θ, strobe ω, t, u)
+for F_D in (0.5, 1.2)
+    t, u = drive_run(F_D, [0.2, 0.0]; periods = periods)
+    idx = 1 + transient * steps_per_drive : steps_per_drive : size(u, 2)
+    θs, ωs = wrap.(u[1, idx]), u[2, idx]
+    push!(sections, (θs, ωs, t, u))
+    println("F_D = ", F_D, ": ", length(θs), " strobe points; last three (θ, ω): ",
+            [(round(θs[k]; digits = 4), round(ωs[k]; digits = 4)) for k in length(θs)-2:length(θs)])
+    println("        θ from ", round(minimum(θs); digits = 2), " to ", round(maximum(θs); digits = 2),
+            ", ω from ", round(minimum(ωs); digits = 2), " to ", round(maximum(ωs); digits = 2),
+            ";  unwrapped θ at the end = ", round(u[1, end]; digits = 1), " rad")
+end
+θ_p, ω_p = sections[1][1], sections[1][2]
+@assert maximum(abs.(diff(θ_p[end-99:end]))) < 1e-9
+@assert maximum(abs.(diff(ω_p[end-99:end]))) < 1e-9
+θ_c = sections[2][1]
+@assert length(unique(round.(θ_c[end-99:end]; digits = 3))) > 50
+```
+
+`diff(x)` gives the differences between neighbours and `unique` removes repeats.
+For $F_D = 0.5$ the last hundred strobe points are one point to within $10^{-9}$:
+the motion repeats every drive period. For $F_D = 1.2$ nothing repeats: the last
+hundred points give more than 50 distinct values of $\theta$, and the pendulum
+goes over the top so often that the unwrapped angle ends 165.6 rad from where it
+began.
+
+```{julia}
+#| label: fig-poincare
+#| fig-cap: "Phase-space orbit (gray, 20 drive periods after the transient) and stroboscopic section (red, one point per drive period, 1451 points) for F_D = 0.5 (left) and F_D = 1.2 (right). θ is wrapped to [−π, π]."
+#| fig-alt: "Two panels of omega against theta. Left, F_D = 0.5: a thin tall closed gray ellipse, theta from about minus 0.9 to 0.9 and omega from minus 0.6 to 0.6, with a single red dot on it at upper left. Right, F_D = 1.2: a gray cloud of dots and loops filling theta from minus pi to pi and omega from about minus 2.4 to 2.4. The red points form a few thin curved bands: a long shallow curve along the bottom, a hairpin fold at the upper left, and tight folded strands at the lower right."
+fig = Figure(size = (720, 380))
+for (col, F_D) in enumerate((0.5, 1.2))
+    θs, ωs, t, u = sections[col]
+    ax = Axis(fig[1, col]; xlabel = "θ (rad)", ylabel = col == 1 ? "ω" : "", title = "F_D = $F_D")
+    j = findall((t .>= transient * T_D) .& (t .<= (transient + 20) * T_D))
+    scatter!(ax, wrap.(u[1, j]), u[2, j]; color = (:gray, 0.5), markersize = 2)
+    scatter!(ax, θs, ωs; color = :crimson, markersize = 4)
+    xlims!(ax, -π, π)
+end
+fig
+```
+
+@fig-poincare shows the difference. The gray orbit for $F_D = 0.5$ is a closed
+loop; the section is one point. For $F_D = 1.2$ the orbit fills the strip and the
+section is a thin, folded, stretched curve, not a smear and not a few points.
+We have not measured a dimension, so we do not call it a fractal.
+
+### Sensitive dependence
+
+Take two pendulums that differ in their starting angle by $\delta_0 = 10^{-8}$ rad
+and watch the distance between them in phase space, with $\theta$ wrapped. The
+growth rate is the slope of $\ln(\text{distance})$ against $t$ while the distance
+is between $10^{-6}$ and $10^{-2}$, found with `linfit`.
+
+```{julia}
+#| label: sensitivity
+δ0 = 1e-8                # rad, the size of the initial difference
+seps = []                # distance in phase space against time, for F_D = 0.5 and 1.2
+for F_D in (0.5, 1.2)
+    t, u1 = drive_run(F_D, [0.2, 0.0]; periods = 60)
+    t, u2 = drive_run(F_D, [0.2 + δ0, 0.0]; periods = 60)
+    push!(seps, (t, @. sqrt(wrap(u1[1, :] - u2[1, :])^2 + (u1[2, :] - u2[2, :])^2)))
+end
+t_s, d_period = seps[1]
+t_s, d_chaos = seps[2]
+at(τ) = 1 + round(Int, τ / T_D * steps_per_drive)       # index of the sample nearest time τ
+println("F_D = 0.5: separation at t = 0, 50, 100, 200, 282: ", [round(d_period[at(τ)]; sigdigits = 2) for τ in (0, 50, 100, 200, 282)])
+println("F_D = 1.2: separation at t = 0, 25, 50, 100, 200: ", [round(d_chaos[at(τ)]; sigdigits = 2) for τ in (0, 25, 50, 100, 200)])
+
+i1 = findfirst(d_chaos .> 1e-6)
+i2 = findfirst(d_chaos .> 1e-2)
+λ = linfit(t_s[i1:i2], log.(d_chaos[i1:i2]))
+println("growth rate between separations 1e-6 and 1e-2: λ = ", round(λ; digits = 3), ", window t = ",
+        round(t_s[i1]; digits = 1), " to ", round(t_s[i2]; digits = 1))
+println("e-folding time 1/λ = ", round(1 / λ; digits = 1), " = ", round(1 / λ / T_D; digits = 2), " drive periods")
+println("a starting error 1e8 times smaller buys ln(1e8)/λ = ", round(log(1e8) / λ; digits = 0), " more time units = ",
+        round(log(1e8) / λ / T_D; digits = 1), " drive periods")
+zero_at = findfirst(d_period .== 0)
+println("F_D = 0.5: the separation is exactly zero from t = ", round(t_s[zero_at]; digits = 1))
+@assert λ > 0.05
+@assert d_period[end] < 1e-12
+```
+
+```{julia}
+#| label: fig-divergence
+#| fig-cap: "Distance in phase space between two pendulums whose starting angles differ by 10⁻⁸ rad, on a logarithmic axis. Blue: F_D = 1.2. Orange: F_D = 0.5, where the distance is exactly zero after a time and is drawn at the 10⁻¹⁶ floor of the plot, since zero cannot be drawn on a logarithmic axis. The dashed line is exp(λt) with the fitted λ over the window used."
+#| fig-alt: "A plot of separation on a logarithmic axis against time. The blue curve climbs, with wiggles, from 1e-8 to about 1 by a time of about 115 and then fluctuates around 1 until the end at about 565. A dashed black line, between times of about 34 and 92, lies along the climb. The orange curve falls from 1e-8 to the 1e-16 bottom edge of the plot by about 70 and stays there. The legend is at the right."
+fig = Figure(size = (640, 400))
+ax = Axis(fig[1, 1]; xlabel = "t (units of 1/ω₀)", ylabel = "separation in phase space", yscale = log10)
+lines!(ax, t_s, max.(d_chaos, 1e-16); label = "F_D = 1.2")
+lines!(ax, t_s, max.(d_period, 1e-16); label = "F_D = 0.5")
+lines!(ax, t_s[i1:i2], exp.(log(d_chaos[i1]) .+ λ .* (t_s[i1:i2] .- t_s[i1])); color = :black, linestyle = :dash, label = "exp(λt)")
+ylims!(ax, 1e-16, 10)
+axislegend(ax; position = :rc)
+fig
+```
+
+For $F_D = 1.2$ the distance grows from $10^{-8}$ to about 1 in @fig-divergence,
+by a factor of $e$ every 6.2 time units (0.66 drive periods) in the window we
+fitted. It then stops growing near 1, because it cannot exceed the size of the
+attractor; that is a bound, not an exponential law. For $F_D = 0.5$ the
+difference dies out, and is exactly zero in floating point from $t = 69$ on
+(the plot draws it at its $10^{-16}$ floor).
+
+"Predictable" must therefore mean something precise: that a forecast's error
+stays small. In the chaotic case the useful forecast time grows only like
+$\ln(1/\delta_0)/\lambda$, so a starting error $10^8$ times smaller buys only
+114 more time units, about 12 drive periods.
+
+Is $\lambda = 0.16$ a property of the system? The cell below repeats the
+measurement from ten starting angles, and for one pair with two other windows.
+
+```{julia}
+#| label: growth-spread
+function growth_rate(θ_start, lo, hi)          # λ from the window where the separation is between lo and hi
+    t, u1 = drive_run(1.2, [θ_start, 0.0]; periods = 60)
+    t, u2 = drive_run(1.2, [θ_start + δ0, 0.0]; periods = 60)
+    d = @. sqrt(wrap(u1[1, :] - u2[1, :])^2 + (u1[2, :] - u2[2, :])^2)
+    i1, i2 = findfirst(d .> lo), findfirst(d .> hi)
+    return linfit(t[i1:i2], log.(d[i1:i2]))
+end
+rates = [growth_rate(θ_start, 1e-6, 1e-2) for θ_start in 0.2:0.1:1.1]
+println("ten starting angles: λ from ", round(minimum(rates); digits = 3), " to ", round(maximum(rates); digits = 3),
+        ", mean ", round(sum(rates) / length(rates); digits = 3))
+println("one pair, windows 1e-5..1e-2 and 1e-4..1e-1: ", round(growth_rate(0.2, 1e-5, 1e-2); digits = 3),
+        " and ", round(growth_rate(0.2, 1e-4, 1e-1); digits = 3))
+```
+
+The rate runs from 0.045 to 0.195 over the starting angles, and one pair gives
+0.145 or 0.181 depending on the window. So we say "about 0.1 to 0.2 per unit
+time, and it varies from place to place".
+
+### What a finite simulation can and cannot show
+
+Sensitivity makes the computer's own errors matter. We run $F_D = 1.2$ twice for 1000
+drive periods, with 200 and with 400 steps per drive period, and compare the
+two trajectories at every drive period.
+
+```{julia}
+#| label: halve-dt
+t1, u_a = drive_run(1.2, [0.2, 0.0]; periods = 1000, steps_per_drive = 200)
+t2, u_b = drive_run(1.2, [0.2, 0.0]; periods = 1000, steps_per_drive = 400)
+θ_a, ω_a = wrap.(u_a[1, 1:200:end]), u_a[2, 1:200:end]
+θ_b, ω_b = wrap.(u_b[1, 1:400:end]), u_b[2, 1:400:end]
+d_dt = @. sqrt(wrap(θ_a - θ_b)^2 + (ω_a - ω_b)^2)
+k = findfirst(d_dt .> 0.1)
+println("the two runs stay within 0.1 of each other for ", k - 1, " drive periods")
+println("difference at 5 periods: ", round(d_dt[6]; sigdigits = 2), ";  at 10 periods: ", round(d_dt[11]; sigdigits = 2))
+meanω(ω) = sum(ω[51:end]) / length(ω[51:end])
+println("mean ω in the section after 50 periods: ", round(meanω(ω_a); digits = 3), " (200 steps), ", round(meanω(ω_b); digits = 3), " (400 steps)")
+println("ω range of the section: ", round.(extrema(ω_a[51:end]); digits = 2), " and ", round.(extrema(ω_b[51:end]); digits = 2))
+@assert d_dt[6] < 1e-3
+@assert abs(meanω(ω_a) - meanω(ω_b)) < 0.1
+```
+
+The two runs agree within 0.1 for 11 drive periods (at 5 periods they differ by
+$4.4\times10^{-5}$, at 10 by 0.088) and then part company: the
+integrator's own truncation error is a perturbation, and chaos amplifies it. Yet
+the *statistics* of the section agree: the mean $\omega$ is $-0.609$ and $-0.613$,
+and the range is $-1.83$ to $0.55$ for both. So
+the long trajectory the code prints is not "the" trajectory of the equation. What
+is reproducible is the shape of the section and the growth rate. We have shown
+sensitivity at one set of parameters. We estimated a growth rate, but with a fit whose
+answer depends on its window and starting point, not as the long-time limit that
+defines a Lyapunov exponent, and we have not proved that the numerics follow a
+true trajectory. So we have *not* proved the system chaotic. We have shown that it
+behaves as a chaotic system would, and that what we can reproduce is the
+statistics, not the trajectories.
+
+::: {#nte-rk4 .callout-note title="Computational idea: RK4, phase space and Poincare sections"}
+Euler's method follows the slope at the start of each step. RK4 samples the slope
+four times, at the start, twice at the midpoint and at the end, and combines them
+with weights 1, 2, 2, 1, so its error falls as `dt` to the fourth power instead
+of `dt`; the price is four evaluations per step, and below about `dt` = 5e-4 here
+roundoff takes over. Plotting angle against angular velocity, the phase space,
+shows the whole motion at once: closed curves for oscillation, spirals for
+damping. For a driven system, recording the state once per drive period gives a
+Poincare section: one point for periodic motion, a folded curve for chaos, where
+nearby starts separate exponentially.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. Double the damping to $\gamma = 0.8$ 1/s. Predict the frequency and height of
+   the resonance peak from the formulas, then run the scan.
+2. If $\mathrm{dt}$ is doubled, by what factor does RK4's error change? And
+   Euler's? Predict, then read the convergence table.
+3. Predict $T/T_0$ for a 60 and a 90 degree starting angle from the two-term
+   formula $1 + \theta_0^2/16$, then compute them.
+
+### Modify the code
+
+1. Replace $\sin\theta$ by $\theta$ in the chaotic run (`linear = true`) at
+   $F_D = 1.2$. Is there chaos?
+2. Make the drive strong, $f_0 = 0.8$ rad/s², and compare the resonance curve of
+   the pendulum with that of the linear oscillator.
+
+### Build from scratch
+
+A **double pendulum**: two equal masses (1 kg) on two rods (1 m), started at
+rest from $\theta_1 = \theta_2 = 2.0$ rad. Write the state as
+$[\theta_1, \theta_2, \omega_1, \omega_2]$ and a four-variable RK4 step. Use the
+energy to choose $\mathrm{dt}$, run 30 s, and repeat with a $10^{-9}$ rad
+difference in $\theta_1$.
+
+### Reflection
+
+What did the simulation show you about chaos that the equation alone did not, and
+what could it not show?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Predict 1.** $\Omega_\text{peak} = \sqrt{4 - 0.32} = 1.918$ rad/s and
+$A = f_0/(\gamma\sqrt{\omega_0^2 - \gamma^2/4}) = 0.1276$ rad. The peak moves
+to a lower frequency, 4 percent below $\omega_0$, and its height is about half. The scan agrees
+(`steady_amplitude` reads the global `γ`, so we set it and put it back).
+
+To check, set `γ = 0.8` (the global that `steady_amplitude` reads), scan `Ω` over
+`1.5:0.01:2.3` with `tmax = 60.0`, and put `γ` back to 0.4.
+The scan peaks at 1.92 with $A = 0.1276$, and the formula gives 1.918 and
+0.1276.
+
+**Predict 2.** RK4's error falls as $\mathrm{dt}^4$, so doubling the step
+multiplies it by 16, and the table gives a factor of 15.9. Euler's factor is
+2 for fine steps and larger for coarse ones.
+
+**Predict 3.** The two-term values are 1.0685 and 1.1542. The simulations give
+1.0732 and 1.1803, and the three-term series 1.0728 and 1.1760. So the first
+correction is low by 0.4 percent at 60 degrees and 2.2 percent at 90.
+
+**Modify 1.** No. With `linear = true` the strobe settles to one point, a start
+$10^{-3}$ rad away is forgotten (separation 0.0 after 300 drive periods), and the
+steady amplitude, 1.8521 rad, matches the linear formula's 1.8522 rad. A linear
+system cannot be chaotic.
+
+```julia
+accel_lin = (θ, ω, t) -> pendulum_accel(θ, ω, t; ω0 = 1.0, γ = q, f0 = 1.2, Ω = Ω_D, linear = true)
+dt = T_D / 200
+t, u1 = solve(rk4_step, accel_lin, [0.2, 0.0]; dt = dt, tmax = 300 * T_D)
+t, u2 = solve(rk4_step, accel_lin, [0.2 + 1e-3, 0.0]; dt = dt, tmax = 300 * T_D)
+println("separation after 300 periods: ", sqrt(sum((u1[:, end] - u2[:, end]) .^ 2)))
+println("amplitude over the last 20 periods ", round(maximum(abs.(u1[1, end-4000:end])); digits = 4), "; formula ",
+        round(1.2 / sqrt((1 - Ω_D^2)^2 + (q * Ω_D)^2); digits = 4))
+```
+
+**Modify 2.** The pendulum's peak is taller and at a lower frequency: 1.076 rad
+at 1.83 rad/s, against 1.005 rad at 1.98 rad/s for the linear oscillator. At
+$\Omega = 1.8$ the pendulum gives 1.052 and the linear oscillator 0.764; at 2.0
+they give 0.896 and 1.0. A large swing is slower (see the period plot), which
+moves the peak down. One sweep from rest; we did not look for coexisting
+solutions.
+
+In code: `steady_amplitude(Ω; f0 = 0.8, linear = true)` and the same with
+`linear = false`, over the scan `Ω_scan` of the resonance cell.
+
+**Build.** The equations of motion are the standard ones for two point masses
+on rigid rods. The energy is conserved to $1.3\times10^{-7}$ J of $E_0 = 12.2472$
+J at $\mathrm{dt} = 0.001$, and only to $4.5\times10^{-3}$ J at $0.01$, so the
+energy check helps choose $\mathrm{dt}$. Two runs that differ by $10^{-9}$ rad in
+$\theta_1$ are $4.4\times10^{-8}$ apart at 5 s, $7.0\times10^{-6}$ at 10 s, 0.016 at
+15 s and 3.4 at 20 s (angles are not wrapped, so the last number includes
+different numbers of full turns). Started from $[0.3, 0.3]$ the separation
+never exceeds $1.7\times10^{-9}$: no growth. In the large run $\theta_2$ reaches
+$-32.5$ rad, so the pendulum flips over. The double pendulum is chaotic at large
+amplitude and well behaved at small amplitude.
+
+```julia
+m1, m2, l1, l2 = 1.0, 1.0, 1.0, 1.0      # kg, kg, m, m
+function double_slope(u)                 # u = [θ1, θ2, ω1, ω2]
+    θ1, θ2, ω1, ω2 = u
+    Δ = θ1 - θ2
+    den = 2m1 + m2 - m2 * cos(2Δ)
+    α1 = (-g * (2m1 + m2) * sin(θ1) - m2 * g * sin(θ1 - 2θ2) -
+          2 * sin(Δ) * m2 * (ω2^2 * l2 + ω1^2 * l1 * cos(Δ))) / (l1 * den)
+    α2 = (2 * sin(Δ) * (ω1^2 * l1 * (m1 + m2) + g * (m1 + m2) * cos(θ1) +
+          ω2^2 * l2 * m2 * cos(Δ))) / (l2 * den)
+    return [ω1, ω2, α1, α2]
+end
+function rk4_vec(f, u, dt)
+    k1 = f(u); k2 = f(u + k1 * dt / 2); k3 = f(u + k2 * dt / 2); k4 = f(u + k3 * dt)
+    return u + (k1 + 2k2 + 2k3 + k4) * dt / 6
+end
+function energy_dp(u)
+    θ1, θ2, ω1, ω2 = u
+    K = m1 * l1^2 * ω1^2 / 2 + m2 * (l1^2 * ω1^2 + l2^2 * ω2^2 + 2 * l1 * l2 * ω1 * ω2 * cos(θ1 - θ2)) / 2
+    V = -(m1 + m2) * g * l1 * cos(θ1) - m2 * g * l2 * cos(θ2)
+    return K + V
+end
+function run_double(u0; dt, tmax)
+    U = zeros(4, round(Int, tmax / dt) + 1)
+    U[:, 1] = u0
+    for i in 1:size(U, 2)-1
+        U[:, i+1] = rk4_vec(double_slope, U[:, i], dt)
+    end
+    return U
+end
+for dt in (0.01, 0.001)
+    U = run_double([2.0, 2.0, 0.0, 0.0]; dt = dt, tmax = 30.0)
+    E = [energy_dp(U[:, i]) for i in 1:size(U, 2)]
+    println("dt = ", dt, ": E0 = ", round(E[1]; digits = 4), " J, largest |E - E0| = ", round(maximum(abs.(E .- E[1])); sigdigits = 2), " J")
+end
+dt = 0.001
+Ua = run_double([2.0, 2.0, 0.0, 0.0]; dt = dt, tmax = 30.0)
+Ub = run_double([2.0 + 1e-9, 2.0, 0.0, 0.0]; dt = dt, tmax = 30.0)
+sepd(U, V, T) = (i = round(Int, T / dt) + 1; sqrt(sum((U[1:2, i] - V[1:2, i]) .^ 2)))
+println("separation at 5, 10, 15, 20 s: ", [round(sepd(Ua, Ub, T); sigdigits = 2) for T in (5, 10, 15, 20)])
+```
+
+(The same code with `[0.3, 0.3, 0.0, 0.0]` and `[0.3 + 1e-9, 0.3, 0.0, 0.0]`
+gives the small-amplitude result.)
+
+**Reflection.** The code showed sensitive dependence, the folded section and a
+growth rate; the equation alone shows none of these. It could not prove chaos.
+The long trajectory depends on $\mathrm{dt}$ (two step sizes parted after 11 drive
+periods), the growth rate depends on the window and the starting point (0.045 to
+0.195 here), and the separation saturates, which limits any fit.
+:::
