@@ -1,0 +1,878 @@
+---
+code-links:
+  - text: Download notebook
+    icon: download
+    href: ../notebooks/14-fdtd.ipynb
+---
+
+# Induction, Electromagnetic Waves, and FDTD {#sec-fdtd}
+
+```{julia}
+#| label: setup
+#| echo: false
+using CairoMakie, Plumbing
+set_physics_theme!()
+```
+
+## The physical question
+
+Slide a loop of wire through the gap of a magnet and a voltage appears across it.
+How big is it, and which way does the current go? That is the first question.
+
+The second is larger. The same law of induction, together with its partner (a
+changing electric field makes a magnetic field), makes a *wave* that moves at one
+fixed speed through empty space, comes back upside down from a conductor, and splits
+at the surface of glass. We will build a simulation of light in a box, a pulse in one
+dimension, whose only inputs are the two constants $\mu_0$ and $\epsilon_0$ that
+appear in the laws of electricity and magnetism. Then we ask it for the speed of light, for the
+reflection from a mirror and from glass, and we find out what the numerical scheme costs us.
+
+## The pen-and-paper model
+
+Knight Chapters 30 and 31 cover this in full. Here is what we need.
+
+**Faraday and Lenz.** The EMF around a loop is $\mathcal E = -d\Phi/dt$, with the flux
+$\Phi = \int\vec B\cdot d\vec A$. The minus sign is Lenz's law: the current the EMF drives
+makes a field that opposes the change of flux. Our loop (height $h$, width $w$) moves
+along $+x$ at speed $v$ through a field that points out of the page, with the loop
+traversed counter-clockwise, so a negative EMF means a clockwise current. Then
+$\Phi = h\int_{x_l}^{x_r}B\,dx$, and since only the two vertical edges move,
+$$
+\frac{d\Phi}{dt} = h\,v\,[B(x_r) - B(x_l)],\qquad \mathcal E = -h\,v\,[B(x_r)-B(x_l)].
+$$
+This is why we know the right answer: the EMF needs no integral, so the numerical
+$-d\Phi/dt$ has something exact to be compared with. While the flux is rising the EMF
+is negative, a clockwise current whose own field points into the page and opposes the rise.
+
+**Two laws make a wave.** In vacuum take a wave along $z$ with $\vec E = E(z,t)\,\hat x$
+and $\vec B = B(z,t)\,\hat y$. Only the $z$-derivatives survive in the curls, and
+$$
+\frac{\partial B}{\partial t} = -\frac{\partial E}{\partial z}\quad\text{(Faraday)},\qquad
+\frac{\partial E}{\partial t} = -\frac{1}{\mu_0\epsilon}\frac{\partial B}{\partial z}\quad\text{(Ampere-Maxwell, no current)},
+$$
+with $\epsilon = \epsilon_r\epsilon_0$. We use only $\vec E$, $\vec B$ and $\epsilon$. Eliminating
+$B$ gives $\partial^2E/\partial t^2 = [1/(\mu_0\epsilon)]\,\partial^2E/\partial z^2$, the wave
+equation of Chapter 8 with speed $v = 1/\sqrt{\mu_0\epsilon} = c/n$, where $n = \sqrt{\epsilon_r}$
+and
+$$
+c = \frac{1}{\sqrt{\mu_0\epsilon_0}}.
+$$
+This is a statement about two constants measured with magnets and batteries, with no
+light in sight. A pulse $E = f(z-ct)$ has $B = E/c$. The energy density is
+$\epsilon E^2/2 + B^2/2\mu_0$, equal in the two fields, and the energy flux is $S = EB/\mu_0$.
+
+**Interfaces.** Across a surface with no surface currents $E$ and $B$ are continuous.
+For a pulse going from index $n_1$ to $n_2$ this gives, for the $E$ amplitude,
+$$
+r = \frac{n_1-n_2}{n_1+n_2},\qquad t = \frac{2n_1}{n_1+n_2},\qquad R = r^2,\qquad T = \frac{n_2}{n_1}t^2,
+$$
+and $R+T=1$. The factor $n_2/n_1$ is there because the flux is $EB/\mu_0 = nE^2/\mu_0c$ and
+depends on $n$. A perfect conductor has $E = 0$ on its surface, so $r=-1$ (an upside-down
+reflection) and $B$ doubles at the wall. In glass the speed is $c/n$, the wavelength
+shortens and the frequency stays. For $n = 1.5$:
+$r=-0.2$, $t=0.8$, $R=0.04$, $T=0.96$. Note $T > t^2$: the transmitted *amplitude* is
+80% but the transmitted *energy* is 96%.
+
+**A prediction to test.** A pulse on a glass slab of thickness $d$ should send back echoes of
+heights $r$, $(1+r)(-r)(1-r) = 0.192$ and $0.192\,r^2 = 0.0077$ (front face, back face,
+and one more round trip), spaced by the round-trip time $2dn/c$ in the glass.
+
+## The computational model
+
+### The loop
+
+The field of the magnet is $B(x) = B_0/\cosh^2(x/s)$ with $s = 0.10$ m, a smooth bump out of the page
+($\cosh$ and $\tanh$ are the hyperbolic functions, and Julia has both). Its integral is
+$\int B\,dx = B_0 s\tanh(x/s)$, so the flux through the loop is known on paper too. In the first cell
+`trapezoid` is the rule of Chapter 4 written as a loop, and `Bfield` is the physical field.
+We compute the flux at 0.2 s by the trapezoid rule with 400 intervals and compare. Since the
+numbers are small we print them in milliwebers and millivolts.
+
+```{julia}
+#| label: faraday-setup
+B0 = 0.20                # T, peak field in the gap
+Bwidth = 0.10            # m, width of the field region
+hgt = 0.05               # m, height of the loop (along y)
+w = 0.10                 # m, width of the loop (along x)
+v = 2.0                  # m/s, speed of the loop along +x
+x_start = -0.5           # m, trailing edge of the loop at t = 0
+
+Bfield(x) = B0 / cosh(x / Bwidth)^2                                               # T, out of the page
+Phi_exact(xl, xr) = hgt * B0 * Bwidth * (tanh(xr / Bwidth) - tanh(xl / Bwidth))   # Wb, the integral done on paper
+xl_of(t) = x_start + v * t                                                        # m, trailing edge at time t
+
+function trapezoid(f, a, b, n)
+    dx = (b - a) / n
+    total = 0.5 * (f(a) + f(b))
+    for k in 1:n-1
+        total += f(a + k * dx)
+    end
+    return total * dx
+end
+
+xl = xl_of(0.2)
+Phi_num = hgt * trapezoid(Bfield, xl, xl + w, 400)
+println("flux at t = 0.2 s: ", round(1000 * Phi_num; sigdigits = 6), " mWb (paper: ", round(1000 * Phi_exact(xl, xl + w); sigdigits = 6), " mWb)")
+@assert abs(Phi_num / Phi_exact(xl, xl + w) - 1) < 1e-5
+```
+
+This is a real test of the quadrature against the closed form. The two numbers agree to the six digits printed, and the trapezoid rule on a
+smooth field with 400 intervals is good to far better than $10^{-5}$ (Chapter 4), which we allow.
+
+Now the EMF. `emf_numeric` samples the flux every `dts` seconds and forms $-\Delta\Phi/\Delta t$ from the
+samples, never using the edge formula. The *central* difference
+$-(\Phi_{i+1}-\Phi_{i-1})/(2\,\mathrm{dts})$ estimates the EMF at $t_i$. The *forward* difference
+$-(\Phi_{i+1}-\Phi_i)/\mathrm{dts}$ really estimates it half a step later, and we will compare it with the exact
+value at $t_i$ on purpose, to see the first-order error. Samples that cannot be formed are marked
+`NaN` ("not a number", a value that means "nothing here"), made by `fill(NaN, n)`. `emf_exact` is
+the edge formula. The figure uses `linkxaxes!` to give two panels one time axis.
+
+```{julia}
+#| label: fig-faraday
+#| fig-cap: "Flux through the loop (top) and EMF (bottom) as it slides through the field. Lines are the paper results; orange dots are computed from flux samples taken every 0.01 s."
+#| fig-alt: "Two stacked panels sharing a time axis from 0 to 0.5 seconds. Top: flux in milliwebers, a single smooth bump rising from near zero to a peak of about 0.92 at about 0.23 seconds and falling back to near zero, with orange dots lying on the line. Bottom: EMF in millivolts, a dip to about minus 13 near 0.19 seconds, a zero crossing near 0.23 seconds, a rise to about plus 13 near 0.26 seconds and a decay to zero; orange dots lie on the line, sitting slightly inside the two extremes. A dashed gray line marks zero and a legend naming the exact curve and the flux samples sits at the lower right."
+emf_exact(t) = -hgt * v * (Bfield(xl_of(t) + w) - Bfield(xl_of(t)))    # V, from the two edges alone
+
+function emf_numeric(dts; kind = :central, n = 400, t_end = 0.5)
+    t = 0:dts:t_end
+    Phi = [hgt * trapezoid(Bfield, xl_of(ti), xl_of(ti) + w, n) for ti in t]
+    emf = fill(NaN, length(t))
+    for i in 1:length(t)-1
+        if kind == :forward
+            emf[i] = -(Phi[i+1] - Phi[i]) / dts
+        elseif i > 1
+            emf[i] = -(Phi[i+1] - Phi[i-1]) / (2 * dts)
+        end
+    end
+    return t, Phi, emf
+end
+
+dts = 0.01               # s, spacing of the flux samples
+t_s, Phi_s, emf_s = emf_numeric(dts)
+tt = 0:0.001:0.5
+fig = Figure(size = (640, 480))
+ax1 = Axis(fig[1, 1]; ylabel = "flux (mWb)")
+lines!(ax1, tt, 1000 .* [Phi_exact(xl_of(ti), xl_of(ti) + w) for ti in tt])
+scatter!(ax1, t_s, 1000 .* Phi_s; color = :darkorange, markersize = 7)
+ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "EMF (mV)")
+hlines!(ax2, [0.0]; color = :gray, linestyle = :dash, linewidth = 1)
+lines!(ax2, tt, 1000 .* emf_exact.(tt); label = "exact")
+scatter!(ax2, t_s[2:end-1], 1000 .* emf_s[2:end-1]; color = :darkorange, markersize = 7, label = "from flux samples")
+axislegend(ax2; position = :rb)
+linkxaxes!(ax1, ax2)
+fig
+i_min = argmin(emf_exact.(tt)); i_max = argmax(emf_exact.(tt))
+println("flux peaks at ", round(1000 * maximum(Phi_s); sigdigits = 3), " mWb at t = ", t_s[argmax(Phi_s)], " s")
+println("EMF: ", round(1000 * emf_exact(tt[i_min]); sigdigits = 3), " mV at t = ", tt[i_min], " s, then +", round(1000 * emf_exact(tt[i_max]); sigdigits = 3), " mV at t = ", tt[i_max], " s")
+```
+
+@fig-faraday shows the sign story. The EMF is negative while the flux rises, zero at
+the flux maximum and positive while it falls. The integral of the EMF over the whole passage is zero,
+because the flux starts and ends at zero. The dots lie just inside the extremes because
+a central difference smooths a peak a little; we measure that error in the checks.
+
+### From the two laws to a grid
+
+Here is the heart of the chapter. Take the two laws and replace each derivative by a *difference
+across one cell*. To get $\partial B/\partial t = -\partial E/\partial z$ at a point we need $E$ on both
+sides of that point, so we put $B$ *halfway between* the $E$ points. Then
+$\partial E/\partial t = -(1/\mu_0\epsilon)\,\partial B/\partial z$ at an $E$ point needs $B$ on both sides of
+it, which is the same arrangement. The same logic works in time: $E^n$ is surrounded by $B^{n-1/2}$ and
+$B^{n+1/2}$, and $B^{n+1/2}$ by $E^n$ and $E^{n+1}$:
+
+```
+ z:       k-1      k-1/2      k       k+1/2     k+1
+ E^n       o                  o                 o
+ B^(n+1/2)         x                  x
+```
+
+The $E$ values live at $z = k\,\mathrm{dz}$ and the $B$ values at $(k+\tfrac12)\,\mathrm{dz}$; the $E$ values are at
+whole time steps and the $B$ values at half steps. Every difference is centred on the point being
+updated, so its error is $O(\mathrm{dz}^2)$ and $O(\mathrm{dt}^2)$. Each update uses the newest value of the other
+field, which is the leapfrog of Chapter 8 in space and time as well. The two update lines are
+
+- `E[k] -= ke / epsr[k] * (B[k] - B[k-1])`, with `ke = dt / (mu0 * eps0 * dz)`: Ampere-Maxwell, at the $E$ point $k$, whose neighbours are `B[k-1]` and `B[k]`;
+- `B[k] -= kb * (E[k+1] - E[k])`, with `kb = dt / dz`: Faraday, at the $B$ point between `E[k]` and `E[k+1]`.
+
+The physics-to-code mapping is then: `E[k]` is $E_x(k\,\mathrm{dz})$, `B[k]` is $B_y((k+\tfrac12)\,\mathrm{dz})$, and `epsr[k]`
+is the medium *at the $E$ point*. The loop for $E$ skips the two end nodes, so $E = 0$ there for ever: that
+*is* a perfect conductor, and there is no other boundary code. We do not use whole-array arithmetic for
+the updates, because the loops make the stagger visible. The time loop is a loop over steps, each one an $E$ loop then a $B$ loop.
+
+We work in SI. The grid is in metres (`dz` = 2 mm) and the times are picoseconds to nanoseconds.
+The only scale we choose is the amplitude, $E = 1$ V/m, and the scheme is linear, so it cancels from
+every ratio. We compute $c$ from $\mu_0$ and $\epsilon_0$ and *never type it*. The cell also compares it with the
+defined value of the SI, 299 792 458 m/s. A few Julia constructs: `E = copy(E)` makes the function its own
+copy of the array, so that updating it in place does not change the caller's; `E[k] -= x` means
+`E[k] = E[k] - x`; and the histories `Eh` and `Bh` are matrices with one column per saved
+time, so `Eh[:, j]` is the field at one instant. `every` keeps only every `every`-th step (we use it to save memory).
+Column $j$ holds $E^{j-1}$ and $B^{j-1/2}$ (the first column is the start).
+
+```{julia}
+#| label: yee
+mu0 = 4π * 1e-7          # T m/A
+eps0 = 8.8541878128e-12  # C^2/(N m^2)
+c_light = 1 / sqrt(mu0 * eps0)   # m/s, from the two constants alone
+println("c = ", round(c_light; sigdigits = 9), " m/s; relative difference from 299792458 m/s: ", round(c_light / 299792458 - 1; sigdigits = 2))
+@assert abs(c_light / 299792458 - 1) < 5e-9
+
+function run_fdtd(E, B, epsr; dz, dt, nsteps, every = 1)
+    E = copy(E); B = copy(B)                  # work on copies; the caller's arrays stay as they were
+    nE = length(E); nB = nE - 1               # E at z = k dz, B halfway between
+    ke = dt / (mu0 * eps0 * dz)               # coefficient of the E update
+    kb = dt / dz                              # coefficient of the B update
+    steps = 0:every:nsteps
+    Eh = zeros(nE, length(steps)); Bh = zeros(nB, length(steps))
+    Eh[:, 1] = E; Bh[:, 1] = B                # E^0 and B^(1/2)
+    for n in 1:nsteps
+        for k in 2:nE-1                       # E^(n-1) -> E^n, using B^(n-1/2)
+            E[k] -= ke / epsr[k] * (B[k] - B[k-1])
+        end
+        for k in 1:nB                         # B^(n-1/2) -> B^(n+1/2), using E^n
+            B[k] -= kb * (E[k+1] - E[k])
+        end
+        if n % every == 0
+            Eh[:, n÷every+1] = E; Bh[:, n÷every+1] = B
+        end
+    end
+    return Eh, Bh
+end
+```
+
+The SI check is a real test, not a tautology: $4\pi\times10^{-7}$ and $8.854\times10^{-12}$ come from experiments with magnets
+and charges, and the speed of light is defined separately, so the two agree only if the laws are right
+(here to $3\times10^{-10}$; the 2018 value of $\mu_0$ itself differs from $4\pi\times10^{-7}$ by $5\times10^{-10}$, so we allow $5\times10^{-9}$). Do not type $c = 3\times10^8$ in
+these cells: it would put a $7\times10^{-4}$ error into every comparison, the size of the effect we want to measure.
+
+### A pulse in vacuum
+
+We send out a single pulse, not a pair. A pulse going toward $+z$ has $B = E/c$, and since $B$ lives half a step
+later than $E$ the starting $B$ is the same pulse shifted half a step along: `gauss.(zb .- c_light * dt / 2, z0, σ)`.
+The box is 3 m long (1501 $E$ points), the Courant number $c\,\mathrm{dt}/\mathrm{dz}$ is 0.5, and the pulse is a Gaussian of
+width $\sigma = 2$ cm, which is 10 cells. The numbers $c$ and the shift appear in the *initial condition*; the update
+lines contain only $\mu_0$, $\epsilon_0$, `dz` and `dt`, so the speed of the pulse is never put in.
+
+```{julia}
+#| label: pulse
+dz = 2e-3                # m, grid spacing
+nz = 1501                # number of E points: a box 3 m long
+courant = 0.5            # c dt / dz
+dt = courant * dz / c_light    # s
+E_amp = 1.0              # V/m, pulse amplitude
+z0 = 0.5                 # m, pulse centre at t = 0
+σ = 0.02                 # m, pulse width
+
+gauss(z, z0, σ) = exp(-0.5 * ((z - z0) / σ)^2)
+z = (0:nz-1) .* dz                       # where E lives
+zb = ((0:nz-2) .+ 0.5) .* dz             # where B lives, halfway between
+E0 = E_amp .* gauss.(z, z0, σ)
+B_half = E_amp / c_light .* gauss.(zb .- c_light * dt / 2, z0, σ)   # B at t = dt/2: the same pulse, half a step later
+epsr = ones(nz)                          # relative permittivity: vacuum everywhere
+println("dt = ", round(dt * 1e12; digits = 3), " ps; the pulse is ", σ / dz, " cells wide (sigma); box ", (nz - 1) * dz, " m")
+```
+
+We run for 4 ns and measure the speed from the peak. `peakpos` refines the highest sample by the vertex
+of the parabola through it and its two neighbours, as in Chapter 8. The speed is the shift of the peak divided by the time.
+
+```{julia}
+#| label: speed
+t_run = 4e-9             # s
+nsteps = round(Int, t_run / dt)
+Eh, Bh = run_fdtd(E0, B_half, epsr; dz, dt, nsteps)
+
+function peakpos(zs, f; lo = 1, hi = length(f))
+    k = lo - 1 + argmax(f[lo:hi])
+    y0, y1, y2 = f[k-1], f[k], f[k+1]
+    δ = 0.5 * (y0 - y2) / (y0 - 2y1 + y2)     # vertex of the parabola through three points
+    return zs[k] + δ * (zs[2] - zs[1])
+end
+t_end = nsteps * dt
+speed = (peakpos(z, Eh[:, end]) - peakpos(z, Eh[:, 1])) / t_end
+println("steps: ", nsteps, ", time ", round(t_end * 1e9; digits = 3), " ns")
+println("measured speed: ", round(speed; sigdigits = 7), " m/s;  c = ", round(c_light; sigdigits = 7), " m/s;  relative difference ", round(speed / c_light - 1; sigdigits = 2))
+@assert abs(speed / c_light - 1) < 3e-3
+println("E / (c B) at the peak: ", round(maximum(Eh[:, end]) / (c_light * maximum(Bh[:, end])); digits = 4))
+```
+
+### A mirror
+
+Now run long enough for the pulse to reach the wall at $z = 3$ m and come back to $z = 2$ m (11.7 ns).
+What is *imposed* is $E = 0$ at the wall. What is *measured* is the sign and size of the returned pulse,
+its arrival time, and the field $B$ next to the wall, which should be twice the incident one.
+
+```{julia}
+#| label: pec
+t_pec = 11.7e-9                              # s: out to the wall at z = 3 m and back
+n_pec = round(Int, t_pec / dt)
+Ep, Bp = run_fdtd(E0, B_half, epsr; dz, dt, nsteps = n_pec)
+area_ratio = sum(Ep[:, end]) / sum(E0)       # the area under E(z), reflected over incident
+z_peak = peakpos(z, -Ep[:, end])
+z_expect = 3.0 - (speed * n_pec * dt - 2.5)  # where a pulse moving at the measured speed should be
+println("reflected pulse: minimum ", round(minimum(Ep[:, end]); digits = 4), " V/m at z = ", round(z_peak; digits = 4), " m (expected ", round(z_expect; digits = 4), " m)")
+println("area under E(z), reflected / incident = ", round(area_ratio; digits = 6))
+println("largest c|B| in the cell next to the wall: ", round(c_light * maximum(abs.(Bp[end, :])); digits = 3), " V/m")
+@assert abs(area_ratio + 1) < 1e-4
+@assert abs(z_peak - z_expect) < 1e-3
+@assert c_light * maximum(abs.(Bp[end, :])) > 1.9 * E_amp
+```
+
+### Glass
+
+For glass from $z = 1.5$ m we set `epsr` to $n^2 = 2.25$ on the glass side. The cell then shows
+four snapshots, using two plotting tools: `vspan!` shades a range of $z$ and `text!` with
+`space = :relative` places a label by fractions of the axis. `hidexdecorations!` hides the
+$x$ labels of the upper panels, and `col(t)` finds the column of the history that holds time `t`.
+
+```{julia}
+#| label: fig-snapshots
+#| fig-cap: "The electric field of a pulse meeting glass (gray, from z = 1.5 m). From top: t = 0, 3.0, 3.7 and 6.0 ns."
+#| fig-alt: "Four stacked panels with the same axes, z from 0 to 3 meters and E from minus 0.4 to 1.15 volts per meter, the right half shaded gray and labelled glass, n = 1.5, in the top panel. Top, t = 0: one narrow peak of height 1 at 0.5 meters. Second, t = 3.0 ns: the same peak at about 1.4 meters, just before the glass. Third, t = 3.7 ns: a narrow peak of height about 0.8 inside the glass at about 1.6 meters and a small negative dip of about minus 0.2 in front of the glass. Bottom, t = 6.0 ns: the negative dip at 0.7 meters and a peak of about 0.8 at 2.03 meters, well separated; the peak in the glass is narrower than the original pulse."
+n2 = 1.5                 # refractive index of the glass
+z_glass = 1.5            # m, where the glass starts
+epsr_glass = [zk < z_glass - dz / 2 ? 1.0 : n2^2 for zk in z]    # epsilon_r = n^2
+t_int = 6e-9             # s
+n_int = round(Int, t_int / dt)
+Ei, Bi = run_fdtd(E0, B_half, epsr_glass; dz, dt, nsteps = n_int)
+col(t) = round(Int, t / dt) + 1          # column of the history that holds time t
+
+times = [0.0, 3.0e-9, 3.7e-9, 6.0e-9]
+fig = Figure(size = (640, 620))
+for (i, tsnap) in enumerate(times)
+    ax = Axis(fig[i, 1]; ylabel = "E (V/m)", xlabel = i == 4 ? "z (m)" : "")
+    vspan!(ax, z_glass, 3.0; color = (:gray, 0.15))
+    lines!(ax, z, Ei[:, col(tsnap)])
+    text!(ax, 0.01, 0.9; text = "t = " * string(round(tsnap * 1e9; digits = 1)) * " ns", space = :relative, align = (:left, :top))
+    i == 1 && text!(ax, 0.99, 0.9; text = "glass, n = 1.5", space = :relative, align = (:right, :top))
+    xlims!(ax, 0, 3); ylims!(ax, -0.4, 1.15)
+    i < 4 && hidexdecorations!(ax; grid = false)
+end
+fig
+println("t = 3.0 ns: peak ", round(maximum(Ei[:, col(3.0e-9)]); digits = 3), " V/m at z = ", z[argmax(Ei[:, col(3.0e-9)])], " m")
+println("t = 6.0 ns: minimum at z = ", z[argmin(Ei[:, end])], " m, maximum at z = ", z[argmax(Ei[:, end])], " m")
+```
+
+@fig-snapshots reads like a textbook diagram. At 3.0 ns the pulse (peak 0.999 V/m at 1.398 m) is
+about to reach the glass. At 3.7 ns the front is in the glass and a small inverted copy is on its way back.
+At 6.0 ns the reflected pulse (the minimum) is at 0.7 m and the transmitted one (the maximum) at 2.03 m, and the transmitted
+pulse is *narrower in space*, because it moves slower in glass while its duration stays the same.
+
+## Checking the result
+
+The question of a check here is not "does the code run" but "does the grid reproduce the speed,
+the reflection, the transmission and the energy". For each assertion we say whether it is a *real test*
+(compared with something computed independently of the scheme) or *true by construction*, and
+whether it can catch a plausible mistake.
+
+### Faraday: differences against the edge formula
+
+The numerical EMF from flux samples is compared with the exact edge formula at the same instants,
+for four sample spacings. At `dts` = 0.01 s the central error is 2.6% of the 13.2 mV peak; we allow 4%
+(0.5 mV). Central differences are second order and forward ones first, so halving
+`dts` should divide the errors by about 4 and 2; we allow 1.8 to 2.2 and 0.8 to 1.2 for the measured orders, which come from two points.
+
+```{julia}
+#| label: check-faraday
+function emf_error(dts; kind)
+    t, Phi, emf = emf_numeric(dts; kind)
+    ok = .!isnan.(emf)                       # keep the samples that exist (`.!isnan.(emf)` is true where a sample was formed)
+    return maximum(abs.(emf[ok] .- emf_exact.(t[ok])))
+end
+steps = [0.04, 0.02, 0.01, 0.005]                         # s
+err_c = [emf_error(d; kind = :central) for d in steps]    # V
+err_f = [emf_error(d; kind = :forward) for d in steps]    # V
+for i in eachindex(steps)
+    println("dts = ", steps[i], " s: central ", round(1000 * err_c[i]; sigdigits = 3), " mV, forward ", round(1000 * err_f[i]; sigdigits = 3), " mV")
+end
+order_c = log2(err_c[3] / err_c[4])
+order_f = log2(err_f[3] / err_f[4])
+println("observed order: central ", round(order_c; digits = 2), ", forward ", round(order_f; digits = 2))
+@assert err_c[3] < 5e-4          # V: 4% of the 13 mV peak; the observed error at dts = 0.01 s is 2.6%
+@assert 1.8 < order_c < 2.2
+@assert 0.8 < order_f < 1.2
+```
+
+These are real tests: the flux samples know nothing about the edge formula. They are sensitive to the
+minus sign (dropping it in the forward difference gives an error of 26 mV at every `dts`, an order of 0, and a failed assertion). They do *not* verify Lenz's law, which is the sign
+convention itself; Problem 4 checks it with an energy bill. The one trap is the forward difference:
+compared at the *midpoint* of its interval it also looks second order. It is first order
+*at the instant it is assigned*, which is how `emf_error` compares it.
+
+### The speed of the pulse, and the half step
+
+The measured speed is $0.09\%$ below $c$. The assertion allows $0.3\%$. Where does the $0.09\%$ come
+from? Not from a mistake: the grid has its own, slightly slower, speed for a pulse of finite width, called **numerical
+dispersion**, and it shrinks as `dz` shrinks (the convergence run below shows the field error falling by four each time `dz` halves, and Problem 7 compares periods with the grid's own formula).
+This is a real test, since `c_light` is never in the update. It is also a loose test: its tolerance leaves a factor of 3 above the observed error.
+
+The half-step shift is a different mistake. If we start $B$ at $E/c$ with no shift, the pulse is not quite one-way and a weak
+backward pulse follows. The cell measures the largest field to the left of $z = 0.7$ m, where nothing should be, for the starting
+$B$ of the chapter and for one without the shift.
+
+```{julia}
+#| label: backward
+function backward_amp(B_start)          # largest backward-going field, and the speed error of the main pulse
+    Ef, _ = run_fdtd(E0, B_start, epsr; dz, dt, nsteps, every = nsteps)
+    leak = maximum(abs.(Ef[1:round(Int, 0.7 / dz), end]))     # anything left of z = 0.7 m has gone backward
+    return leak, (peakpos(z, Ef[:, end]) - peakpos(z, E0)) / (nsteps * dt) / c_light - 1
+end
+leak_right, speed_right = backward_amp(B_half)
+leak_wrong, speed_wrong = backward_amp(E_amp / c_light .* gauss.(zb, z0, σ))    # no half-step shift
+println("backward-going amplitude with the half-step shift: ", round(leak_right; sigdigits = 2), " V/m; without: ", round(leak_wrong; sigdigits = 2), " V/m")
+println("speed error with the shift: ", round(speed_right; sigdigits = 2), "; without: ", round(speed_wrong; sigdigits = 2))
+@assert leak_right < 1e-4
+```
+
+The unshifted start leaks $7.9\times10^{-3}$ V/m, against $5.7\times10^{-6}$ with the shift. The speed check does *not* see this
+mistake: the speed error without the shift is $-1.1\times10^{-3}$, under the $3\times10^{-3}$ tolerance. Checks catch different mistakes, so we need several.
+The tolerance $10^{-4}$ is an order of magnitude below the mistake and well above the observed leak.
+
+### The mirror
+
+For the mirror the area under $E(z)$ is conserved by dispersion, which only spreads the pulse. The
+reflected area is $-0.999997$ of the incident one, we allow $10^{-4}$. The pulse comes back
+with the right sign and at the right place: the peak is within 0.0002 m of the position predicted from the measured speed. The minimum is $-0.991$, not
+$-1$: after 3.5 m of travel the pulse has spread a little (dispersion lowers the peak and keeps the area), so we do not assert $-1$. The largest $cB$
+next to the wall is 1.989 V/m against the incident 1, close to the doubling. Note that $E = 0$ at the wall is
+*imposed*; what the code can fail at is the sign, the timing and the doubling. The timing test uses the speed
+measured above, so it checks the geometry of the wall (a wall one cell off would move the peak by 2 mm and fail).
+
+### Fresnel
+
+The peak heights give $r$ and $t$; the energies give $R$ and $T$. The energy in a region is
+$\sum[\tfrac12\epsilon E^2 + B^2/2\mu_0]\,\mathrm{dz}$, but on this grid the right pairing is not the obvious one. We
+write the sum with $E^{n-1}E^n$ and $(B^{n-1/2})^2$ (we explain why in the energy check); the history
+column $j$ holds $E^{j-1}$ and $B^{j-1/2}$, so the code multiplies columns `j` and `j+1` of `Eh` and squares column `j` of `Bh`.
+
+```{julia}
+#| label: fresnel
+ki = round(Int, z_glass / dz) + 1        # index of the first glass point
+r_sim = minimum(Ei[1:ki-1, end]) / E_amp
+t_sim = maximum(Ei[ki:end, end]) / E_amp
+r_fresnel = (1 - n2) / (1 + n2)
+t_fresnel = 2 / (1 + n2)
+println("r: simulated ", round(r_sim; digits = 4), ", Fresnel ", r_fresnel)
+println("t: simulated ", round(t_sim; digits = 4), ", Fresnel ", t_fresnel)
+@assert abs(r_sim - r_fresnel) < 1e-3
+@assert abs(t_sim - t_fresnel) < 1e-2
+
+function energy_split(Eh, Bh, er, j, ki)      # energy left and right of the interface, J/m^2
+    uE = 0.5 * eps0 .* er .* Eh[:, j] .* Eh[:, j+1]     # E^(n-1) times E^n, at the E points
+    uB = Bh[:, j] .^ 2 ./ (2mu0)                        # B^(n-1/2) squared, between them
+    return sum(uE[1:ki-1]) * dz + sum(uB[1:ki-1]) * dz, sum(uE[ki:end]) * dz + sum(uB[ki:end]) * dz
+end
+UL0, UR0 = energy_split(Ei, Bi, epsr_glass, 1, ki)
+UL, UR = energy_split(Ei, Bi, epsr_glass, n_int, ki)
+R_sim, T_sim = UL / (UL0 + UR0), UR / (UL0 + UR0)
+println("energy fractions: reflected ", round(R_sim; digits = 4), " (r^2 = ", round(r_fresnel^2; digits = 4), "), transmitted ", round(T_sim; digits = 4), " (n t^2 = ", round(n2 * t_fresnel^2; digits = 4), ")")
+println("reflected + transmitted = ", round(R_sim + T_sim; digits = 10))
+@assert abs(R_sim - r_fresnel^2) < 2e-3
+@assert abs(T_sim - n2 * t_fresnel^2) < 2e-3
+```
+
+These are real tests against Fresnel's formulae, and we state the tolerances honestly. The reflected peak is within
+$2\times10^{-4}$ of $r$, and we allow $10^{-3}$. The transmitted peak is $0.7948$, about $5\times10^{-3}$ low, and we allow $10^{-2}$:
+the transmitted pulse is 1.5 times narrower (6.7 cells), so dispersion distorts it more and its raw peak is
+sampled on a grid. The energy fractions are within $2\times10^{-4}$, and we allow $2\times10^{-3}$. They are the sharper test, because they add up the
+whole pulse, not one sample. Do not read "$R + T = 1$" as a test: it follows from exact energy conservation once the pulses
+separate. The independent tests are $R = r^2$ and $T = nt^2$ taken separately. A last warning: a grid twice as coarse ($\mathrm{dz}$ = 4 mm)
+fails the two peak tests but still passes the energy ones (Problem 5).
+
+### Energy
+
+The scheme conserves an energy *exactly*, but only in one pairing. The next cell computes the total energy
+at every step of a longer run (4000 steps, 13.3 ns: the pulse meets the glass, the wall and the glass again) in two ways. `W_leap`
+is the pairing of the Fresnel cell. `W_naive` is the textbook $\tfrac12\epsilon E^2 + B^2/2\mu_0$ with $E^n$ and $B^{n-1/2}$.
+
+Why the pairing? Write the updates with $\Delta B_k = B_k - B_{k-1}$ and multiply: the sum of the changes of
+$\tfrac12\epsilon E^{n-1}E^n$ and $\tfrac1{2\mu_0}(B^{n-1/2})^2$ over a step is a sum of terms
+$-(\mathrm{dt}/2\mu_0\mathrm{dz})[E_k(S_k - S_{k-1}) + (E_{k+1}-E_k)S_k]$, with $S = B^{n+1/2}+B^{n-1/2}$, which
+telescopes to terms at the two ends, where $E = 0$.
+
+```{julia}
+#| label: energy
+n_box = 4000                                         # 13.3 ns: the pulse meets the glass, the wall and the glass again
+Eb, Bb = run_fdtd(E0, B_half, epsr_glass; dz, dt, nsteps = n_box)
+W_leap(j) = (sum(0.5 * eps0 .* epsr_glass .* Eb[:, j] .* Eb[:, j+1]) + sum(Bb[:, j] .^ 2) / (2mu0)) * dz
+W_naive(j) = (sum(0.5 * eps0 .* epsr_glass .* Eb[:, j] .^ 2) + sum(Bb[:, j] .^ 2) / (2mu0)) * dz
+W_start = W_leap(1)
+drift_leap = maximum(abs.([W_leap(j) / W_start - 1 for j in 1:n_box]))
+drift_naive = maximum(abs.([W_naive(j) / W_start - 1 for j in 1:n_box]))
+println("energy per unit area: ", round(W_start; sigdigits = 4), " J/m^2")
+println("largest relative change over ", n_box, " steps: staggered pairing ", round(drift_leap; sigdigits = 2), ", naive E^2 + B^2 ", round(drift_naive; sigdigits = 2))
+@assert drift_leap < 1e-12
+```
+
+The paired energy changes by $10^{-15}$, which is rounding, over a run with a wall and an interface. The
+naive form wobbles by about 1%: it is not conserved even though the fields are right. Like Boris in Chapter 13, the leapfrog
+scheme conserves something exactly, but you must find the right something. This is a *consistency test*, not a physics test: the
+paired energy is conserved for any positive `epsr`, so it does not know that the physics is right. What it does is
+catch a scheme that is not one consistent scheme. Our own experiments show how much that is worth. Using
+`epsr[k+1]` in place of `epsr[k]` in the $E$ update (the medium taken at the wrong node) leaves
+$r$ and $t$ within the tolerances above, and only this assertion sees it.
+
+### Convergence and the Courant limit
+
+For a vacuum pulse the exact answer is known: $f(z - ct)$. The function `vacuum_error` runs the whole
+simulation for a given `dz` (with the pulse 2 cm wide each time) and returns the largest difference from that
+exact pulse, for $\mathrm{dz}$ = 4, 2, 1 and 0.5 mm. The second experiment is a pulse in a short box at Courant numbers around 1. The
+function `largest_field` returns the largest $|E|$ at each step, `vec(maximum(abs.(A); dims = 1))` taking the maximum over each
+column (each step) of a matrix `A`. The figure puts both on one page.
+
+```{julia}
+#| label: fig-checks
+#| fig-cap: "Left: largest error of the computed pulse against dz, on log axes; the dashed line has slope 2 and is anchored at the coarsest point. Right: largest field against step for four Courant numbers."
+#| fig-alt: "Left panel, log-log axes: four markers joined by a line for dz of 0.5, 1, 2 and 4 millimetres, with errors rising from about 0.0016 to 0.107 volts per meter, lying on a dashed gray line of slope 2 anchored at the 4 millimetre point, which is hard to tell from the markers' line. Right panel, largest field on a log axis from 0.1 to 10^60 against step number: the lines for Courant numbers 0.5 and 1.0 stay flat at 1 and overlap, the 0.5 line dipping briefly to lower values; the lines for 1.05 and 1.2 start flat at 1, then rise straight on this log scale, the 1.2 line from about step 30 and the 1.05 line from about step 60, and both leave the top of the plot. A legend at the right sits over part of the green line."
+function vacuum_error(dz_run; courant = 0.5, t_run = 4e-9)
+    nz_run = round(Int, 3.0 / dz_run) + 1
+    dt_run = courant * dz_run / c_light
+    n_run = round(Int, t_run / dt_run)
+    zr = (0:nz_run-1) .* dz_run
+    zbr = ((0:nz_run-2) .+ 0.5) .* dz_run
+    Er = E_amp .* gauss.(zr, z0, σ)
+    Br = E_amp / c_light .* gauss.(zbr .- c_light * dt_run / 2, z0, σ)
+    Ef, _ = run_fdtd(Er, Br, ones(nz_run); dz = dz_run, dt = dt_run, nsteps = n_run, every = n_run)
+    return maximum(abs.(Ef[:, end] .- gauss.(zr, z0 + c_light * n_run * dt_run, σ)))   # exact: f(z - ct)
+end
+dzs = [4e-3, 2e-3, 1e-3, 0.5e-3]          # m
+errs = [vacuum_error(d) for d in dzs]     # V/m
+for i in eachindex(dzs)
+    println("dz = ", dzs[i] * 1000, " mm: largest error ", round(errs[i]; sigdigits = 3), " V/m", i > 1 ? ", ratio to the previous " * string(round(errs[i-1] / errs[i]; digits = 2)) : "")
+end
+order = log2(errs[3] / errs[4])
+println("order from the two finest grids: ", round(order; digits = 2), ";  with courant = 1: error ", round(vacuum_error(2e-3; courant = 1.0); sigdigits = 2), " V/m")
+@assert 1.9 < order < 2.1
+
+function largest_field(courant_run; n_run = 400)
+    nzc = 301; dzc = 2e-3; dtc = courant_run * dzc / c_light
+    zc = (0:nzc-1) .* dzc; zbc = ((0:nzc-2) .+ 0.5) .* dzc
+    Ec = gauss.(zc, 0.3, 0.02)
+    Bc = gauss.(zbc .- c_light * dtc / 2, 0.3, 0.02) ./ c_light
+    Eh_c, _ = run_fdtd(Ec, Bc, ones(nzc); dz = dzc, dt = dtc, nsteps = n_run)
+    return vec(maximum(abs.(Eh_c); dims = 1))     # largest |E| at each step
+end
+courants = [0.5, 1.0, 1.05, 1.2]
+growth = [largest_field(cc) for cc in courants]
+show_size(x) = x < 1e3 ? string(round(x; sigdigits = 2)) : "10^" * string(round(log10(x); digits = 1))
+for (cc, g) in zip(courants, growth)
+    println("c dt/dz = ", cc, ": largest |E| after 100 steps ", show_size(g[101]), ", after 400 steps ", show_size(g[end]), " V/m")
+end
+g_slow = largest_field(1.001; n_run = 1000)
+println("c dt/dz = 1.001: largest |E| ", show_size(g_slow[401]), " V/m after 400 steps, but ", show_size(g_slow[end]), " after 1000")
+@assert maximum(growth[1]) < 1.5 && maximum(growth[2]) < 1.5
+@assert growth[4][end] > 1e6
+
+fig = Figure(size = (720, 340))
+ax1 = Axis(fig[1, 1]; xlabel = "dz (mm)", ylabel = "largest error in E (V/m)", xscale = log10, yscale = log10,
+           title = "Convergence", xticks = ([0.5, 1, 2, 4], ["0.5", "1", "2", "4"]))
+scatterlines!(ax1, dzs .* 1000, errs; markersize = 9)
+lines!(ax1, dzs .* 1000, errs[1] .* (dzs ./ dzs[1]) .^ 2; color = :gray, linestyle = :dash, linewidth = 1.5)
+ax2 = Axis(fig[1, 2]; xlabel = "step", ylabel = "largest |E| (V/m)", yscale = log10, title = "Courant number")
+for (cc, g) in zip(courants, growth)
+    lines!(ax2, 0:length(g)-1, g; label = "c dt/dz = " * string(cc))
+end
+axislegend(ax2; position = :rc)
+ylims!(ax2, 1e-1, 1e60)
+fig
+```
+
+The errors fall by factors close to 4 per halving of `dz` (@fig-checks, left), an order of 2.01 from the two finest
+grids, which is what centred differences promise. The test is real, since the exact solution is independent of
+the scheme. At Courant number 1 the error is $9\times10^{-15}$, rounding: in a uniform 1-D medium the discrete scheme then
+reproduces the travelling wave exactly. That is a special case and not a design goal. With glass in the box, Courant 1 is
+merely stable (Problem 6).
+
+The right panel is the speed limit. Information moves at most one cell per step, since $E_k$ reads only $B_{k-1}$ and $B_k$.
+If the true wave moves more than one cell in a step, the scheme cannot be following it. The numbers agree: the
+pulse at Courant numbers 0.5 and 1.0 keeps its height of 1.0, while 1.05 reaches $10^{10.7}$ after 100 steps and $10^{92.2}$ after 400,
+and 1.2 reaches $10^{36.9}$ and $10^{198.5}$. The stability limit in one dimension is $c\,\mathrm{dt}/\mathrm{dz} \le 1$.
+A short run proves nothing: at 1.001 the largest field is still 1.0 after 400 steps and $10^{22.3}$ after 1000. In a medium
+with $n>1$ the local Courant number is $c\,\mathrm{dt}/(n\,\mathrm{dz})$, which is smaller, so the vacuum sets the limit.
+
+### What each check can see
+
+We broke the code in five ways and ran every check. Each change below was made to a copy of the chapter's cells, the
+whole sequence re-run, and the original left alone.
+
+| mistake | what notices it |
+|---|---|
+| no half-step shift in `B_half` | `leak_right` (7.9e-3 V/m against 1e-4) and the mirror area; not the speed |
+| the $E$ update with `+=` (wrong sign) | the speed, the mirror, the leak, `r_sim`, energy, order and echoes: the field grows without bound |
+| `epsr = n` in place of `n^2` | `r_sim` (-0.101 against -0.2) |
+| `epsr[k+1]` in place of `epsr[k]` | the energy assertion only (`r_sim` -0.2002 and `t_sim` 0.795 still pass) |
+| `kb` multiplied by 0.9 (the wrong Courant number in the $B$ update only) | the speed (-0.052), the leak, `r_sim`, energy, order and echoes; the mirror passes |
+
+## Exploration
+
+### A slab and its echoes
+
+Put a glass slab 0.3 m thick between 1.5 and 1.8 m and place a probe at $z = 1.0$ m. The
+prediction of the paper section is three echoes of heights $-0.2$, $0.192$ and $0.0077$, spaced by
+$2dn/c = 3.002$ ns. The cell finds the biggest bump in a window around each
+(`echo` takes a window and the sign of the bump) and compares with the prediction.
+
+```{julia}
+#| label: fig-slab
+#| fig-cap: "The field at z = 1.0 m as a pulse hits a 0.3 m glass slab. The first peak is the incident pulse; the later bumps are the echoes from the front face, the back face, and the second round trip inside the glass."
+#| fig-alt: "One line against time from 0 to 11.3 nanoseconds. A tall peak of height 1 at about 1.7 nanoseconds, a negative dip of about minus 0.2 at 5 nanoseconds, a positive bump of about 0.19 at 8 nanoseconds and a barely visible bump near 11 nanoseconds; the line is flat at zero elsewhere."
+slab_start, slab_end = 1.5, 1.8        # m
+epsr_slab = [(slab_start - dz / 2 <= zk < slab_end - dz / 2) ? n2^2 : 1.0 for zk in z]
+t_slab = 11.5e-9
+n_slab = round(Int, t_slab / dt)
+Es, Bs = run_fdtd(E0, B_half, epsr_slab; dz, dt, nsteps = n_slab)
+kp = round(Int, 1.0 / dz) + 1           # a probe at z = 1.0 m, in front of the slab
+probe = Es[kp, :]
+tns = (0:n_slab) .* dt .* 1e9           # ns
+function echo(t_lo, t_hi, sign)         # time and height of the biggest bump in a window
+    lo, hi = round(Int, t_lo * 1e-9 / dt) + 1, round(Int, t_hi * 1e-9 / dt) + 1
+    k = lo - 1 + (sign > 0 ? argmax(probe[lo:hi]) : argmin(probe[lo:hi]))
+    return tns[k], probe[k]
+end
+t1, a1 = echo(4.5, 5.5, -1)
+t2, a2 = echo(7.5, 8.5, +1)
+t3, a3 = echo(10.6, 11.3, +1)
+rf = (1 - n2) / (1 + n2)                           # reflection going into the glass; +0.2 going out
+pred = [rf, (1 + rf) * (-rf) * (1 - rf), (1 + rf) * (-rf) * (1 - rf) * rf^2]
+delay = 2 * (slab_end - slab_start) * n2 / c_light * 1e9
+println("echo times (ns): ", round.([t1, t2, t3]; digits = 3), ", spacing ", round(t2 - t1; digits = 3), " and ", round(t3 - t2; digits = 3), " (predicted 2 d n / c = ", round(delay; digits = 3), ")")
+println("echo heights (V/m): ", round.([a1, a2, a3]; digits = 4), " (predicted ", round.(pred; digits = 4), ")")
+@assert abs(a1 - pred[1]) < 2e-3 && abs(a2 - pred[2]) < 4e-3 && abs(a3 - pred[3]) < 5e-4
+@assert abs((t2 - t1) - delay) < 0.03 * delay
+
+fig = Figure(size = (640, 300))
+ax = Axis(fig[1, 1]; xlabel = "t (ns)", ylabel = "E at z = 1.0 m (V/m)")
+lines!(ax, tns, probe)
+xlims!(ax, 0, 11.3)
+fig
+```
+
+The echoes arrive at 5.000, 8.009 and 11.018 ns with heights $-0.2004$, $0.1907$ and $0.0076$ (@fig-slab). The spacing is
+3.009 ns against the predicted 3.002 ns, a 0.2% difference, which we allow up to 3%. The second echo is
+the largest miss (1.3e-3) because its pulse crosses the glass twice. These are real tests, and the delay is a measurement of the
+optical path $nd$ using nothing but the grid. The echoes are separate only because the pulse (0.07 ns wide) is much shorter than the 3 ns
+round trip in the glass. A long wave train would make them overlap and interfere, which is how thin films get
+their colours (Chapter 15); we do not simulate that.
+
+### Watching it
+
+The movie shows $E$ (solid) and $cB$ (dashed) as the pulse meets the glass. As in Chapter 6, an `Observable` holds what is
+drawn and `record` runs the loop body once per frame, with `video_html` wrapping the file for the page. Every
+eighth step of the glass run is a frame. After the clip we print what it shows in numbers, since the page does not need the video to be understood.
+
+```{julia}
+#| label: fig-fields-video
+#| fig-cap: "A pulse meets glass: E (solid) and cB (dashed). Press play."
+frame_every = 8
+idx = 1:frame_every:n_int+1              # history columns used as frames
+E_now = Observable(Ei[:, 1])
+cB_now = Observable(c_light .* Bi[:, 1])
+note = Observable("")
+fig = Figure(size = (640, 300))
+ax = Axis(fig[1, 1]; xlabel = "z (m)", ylabel = "field (V/m)")
+vspan!(ax, z_glass, 3.0; color = (:gray, 0.15))
+lines!(ax, z, E_now; label = "E")
+lines!(ax, zb, cB_now; color = :darkorange, linestyle = :dash, label = "cB")
+text!(ax, 0.01, 0.95; text = note, space = :relative, align = (:left, :top))
+axislegend(ax; position = :rt)
+xlims!(ax, 0, 3); ylims!(ax, -0.4, 1.4)
+path = tempname() * ".mp4"
+record(fig, path, 1:length(idx); framerate = 30) do f
+    E_now[] = Ei[:, idx[f]]
+    cB_now[] = c_light .* Bi[:, idx[f]]
+    note[] = "t = " * string(round((idx[f] - 1) * dt * 1e9; digits = 2)) * " ns"
+end
+println("clip: ", length(idx), " frames, ", round(filesize(path) / 1000; digits = 1), " kB")
+println("t = 3.0 ns: peak of E ", round(maximum(Ei[:, col(3.0e-9)]); digits = 3), ", peak of cB ", round(c_light * maximum(Bi[:, col(3.0e-9)]); digits = 3))
+println("t = 6.0 ns, reflected pulse: E ", round(minimum(Ei[1:ki-1, end]); digits = 3), ", cB ", round(c_light * maximum(Bi[1:ki-1, end]); digits = 3),
+        "; in the glass: E ", round(maximum(Ei[ki:end, end]); digits = 3), ", cB ", round(c_light * maximum(Bi[ki:end, end]); digits = 3))
+video_html(path; alt = "A pulse of the electric field E and the scaled magnetic field cB travels to the right and meets a glass half-space, where it splits into a reflected and a transmitted pulse.")
+```
+
+@fig-fields-video, at its last frame, is the picture above in two curves. Before the glass the dashed $cB$ lies under the solid $E$
+(both peaks are 0.999 at 3.0 ns), as $E = cB$ says for a pulse going right. The reflected pulse goes left, where
+$B = -E/c$: its $E$ is $-0.2$ and its $cB$ is $+0.2$, opposite signs. In the glass $cB$ is $1.193$ and $E$ is $0.795$, a ratio
+of 1.5 = $n$ (the flux $EB/\mu_0$ is $n$ times larger per $E^2$).
+
+::: {#nte-fdtd .callout-note title="Computational idea: staggered grids (FDTD)"}
+Two coupled fields, each the curl of the other, are best stored on interleaved grids. Put `E`
+at the grid points and `B` halfway between them, and update them alternately, half a time step
+apart. Each spatial difference is then centred on the point it updates, so the error shrinks as
+`dz^2`, and the scheme is the leapfrog method in space and time: it conserves a discrete energy
+exactly and needs no iteration. Its price is a speed limit: a wave must not move more than one
+cell per time step (`c dt <= dz` in one dimension), or the solution grows without bound. Short
+waves also travel a little too slowly, an effect called numerical dispersion.
+:::
+
+## Problems
+
+### Predict, then run
+
+1. **A denser glass.** For a pulse from vacuum into $n=2$ glass predict $r$, $t$, $R$ and $T$,
+   then run the interface and Fresnel cells with `n2 = 2.0`. Which of the two ways of measuring
+   $t$ is better, and why?
+2. **From glass into vacuum.** A pulse inside $n=1.5$ glass reaches a vacuum half-space. Predict $r$,
+   $t$ (the transmitted $E$ is *larger* than the incident one: where does the energy go?) and the
+   energy fractions. The pulse must start in the glass with $B = nE/c$.
+3. **A faster loop.** Double the loop speed in the Faraday cells. Predict the peak EMF, the times of
+   the extremes and the integral of $|\mathcal E|$ over the passage, then run.
+
+### Modify the code
+
+4. **Lenz and the energy bill.** Give the loop a resistance $R = 0.010$ ohm and compute the current,
+   the magnetic force $F = I\,h\,[B(x_r)-B(x_l)]$ on the loop and show that the work you do against the drag
+   equals the heat $\int I^2R\,dt$. What happens if you drop the minus sign in the EMF?
+5. **Coarser grid.** Put the interface cells in a function of `dz` (keep the pulse 2 cm wide) and run it at
+   `dz` = 4 mm. Which assertions of the Fresnel cell fail? Do the energy fractions agree better or worse than the peaks?
+6. **Courant one with glass.** Run the interface at Courant 1.0 and at 1.05. Does glass change the stability limit?
+   What happens to the accuracy at 1.0?
+7. **Standing waves.** Put the field $E = \sin(m\pi z/L)$ in the 3 m perfectly conducting box, with
+   $B^{1/2} = -(\mathrm{dt}/2)\,\partial E/\partial z$ (the field starts at rest), and measure the period of the mode from the
+   zero crossings of $E$ at an antinode, for $m$ = 10, 50 and 250 (300, 60 and 12 cells per wavelength).
+   Compare with $2L/(mc)$ and with the exact period of the grid, from $\sin(\omega\,\mathrm{dt}/2) = C\sin(k\,\mathrm{dz}/2)$ with
+   $k = m\pi/L$. Predict first which of the two comparisons should be closer. Then predict the error at Courant 1.0 and 0.9.
+
+### Build from scratch
+
+8. **A leaky cavity.** Put a perfect conductor at $z=0$ and a half-space of $n=3$ glass from $z = 1$ m on
+   (run the 3 m box to 16 ns). A pulse bounces between them and leaks into the glass. Predict the time between
+   passes at $z = 0.5$ m and the ratio of successive pass heights, then measure them.
+
+### Reflection
+
+9. What did the staggered grid allow that "$E$ and $B$ at the same points" would not? Which of our checks
+   would have caught a mistake of the stagger, and which would not?
+
+::: {.callout-tip collapse="true" title="Solutions"}
+
+These continue from the chapter's cells.
+
+**Predict 1.** $r = (1-2)/(1+2) = -1/3$, $t = 2/3$, $R = 1/9 = 0.1111$, $T = 2(2/3)^2 = 8/9 = 0.8889$. The function
+`fresnel_at` below (it starts the pulse in medium `n_a` with $B = n_aE/c$, shifted by half a step at the speed $c/n_a$, and
+measures the peaks and the energies as in the chapter; the factor `dz` inside `energy_split` cancels in the fractions) gives
+$r = -0.334$, $t = 0.6551$ (1.7% below 2/3), $R = 0.1117$, $T = 0.8883$ and $R+T = 1.0$. The energy fractions are far
+better than the peak $t$, because the pulse in the glass is only 5 cells wide, and the peak of a narrow, slightly dispersed pulse sampled on a grid
+sits low, while the energy adds up the whole pulse.
+
+```julia
+function fresnel_at(n_a, n_b; dz_run = 2e-3, courant_run = 0.5, t_run = 6e-9)
+    nz_run = round(Int, 3.0 / dz_run) + 1
+    dt_r = courant_run * dz_run / c_light
+    zr = (0:nz_run-1) .* dz_run; zbr = ((0:nz_run-2) .+ 0.5) .* dz_run
+    ep = [zk < z_glass - dz_run / 2 ? n_a^2 : n_b^2 for zk in zr]
+    E_r = E_amp .* gauss.(zr, z0, σ)
+    B_r = E_amp * n_a / c_light .* gauss.(zbr .- (c_light / n_a) * dt_r / 2, z0, σ)   # one-way pulse in medium a
+    nst = round(Int, t_run / dt_r)
+    Eh_, Bh_ = run_fdtd(E_r, B_r, ep; dz = dz_run, dt = dt_r, nsteps = nst)
+    kk = round(Int, z_glass / dz_run) + 1
+    left = Eh_[1:kk-1, end]; right = Eh_[kk:end, end]
+    UL0, UR0 = energy_split(Eh_, Bh_, ep, 1, kk)
+    UL, UR = energy_split(Eh_, Bh_, ep, nst, kk)
+    return left[argmax(abs.(left))], right[argmax(abs.(right))], UL / (UL0 + UR0), UR / (UL0 + UR0), maximum(abs.(Eh_[:, end]))
+end
+println(fresnel_at(1.0, 2.0))      # r, t, R, T, and the largest |E| at the end
+```
+
+**Predict 2.** $r = +0.2$ (no inversion going from the denser to the thinner medium), $t = 2(1.5)/2.5 = 1.2$ (the field is larger in vacuum,
+but the flux $EB/\mu_0$ is $n$ times smaller for the same $E^2$), $R = 0.04$, $T = 1.2^2/1.5 = 0.96$: the energy goes into the
+transmitted wave, which is larger in $E$ and smaller in $B$. `fresnel_at(1.5, 1.0)` gives $r = 0.2$, $t = 1.1981$, $R = 0.0401$,
+$T = 0.9599$, with $R + T = 1.0$.
+
+**Predict 3.** The EMF is proportional to $v$ and the passage takes half as long, so the peak EMF doubles to 26.4 mV, and the extremes come at half the earlier times, 0.0935 s and 0.1315 s (against 0.187 and 0.263). The integral
+$\int|\mathcal E|\,dt$ stays at twice the peak flux, as it must, since the flux rises from 0 to its maximum and falls back. The run gives 1.848 mWb against $2\times0.917 = 1.834$ mWb; the 0.8% difference comes from adding up $|\mathcal E|$ at 0.5 ms spacing, a rough rule that we did not refine.
+
+```julia
+emf_fast(t) = -hgt * 4.0 * (Bfield(x_start + 4.0 * t + w) - Bfield(x_start + 4.0 * t))   # V, loop at 4 m/s
+tf = 0:0.0005:0.5
+ef = emf_fast.(tf)
+println(round(1000 * minimum(ef); sigdigits = 3), " mV at ", tf[argmin(ef)], " s, ", round(1000 * maximum(ef); sigdigits = 3), " mV at ", tf[argmax(ef)], " s; integral ", round(1000 * sum(abs.(ef)) * 0.0005; sigdigits = 4), " mWb")
+```
+
+**Problem 4.** With $R = 0.010$ ohm and `dts` = 0.001 s the peak current is 1.32 A, the peak drag 8.7 mN, the heat 1.7063 mJ and the
+work against the drag 1.7066 mJ (ratio 1.00016). The drag points against the motion at the entry and at the exit, since the
+sign of the current and the sign of $B(x_r) - B(x_l)$ both flip. Without the minus sign the "work" comes out as $-1.7066$ mJ: the
+loop would be pushed along and gain energy from nothing. This is a bookkeeping and sign check, since $Fv = -\mathcal E I$ is an identity once
+the EMF is the exact one, but it is the check that Lenz's sign is consistent with energy conservation.
+
+```julia
+R_loop = 0.010                                      # ohm
+t2, Phi2, emf2 = emf_numeric(0.001)
+ok = .!isnan.(emf2)
+tm = t2[ok]; I = emf2[ok] ./ R_loop                 # A
+F = I .* hgt .* (Bfield.(xl_of.(tm) .+ w) .- Bfield.(xl_of.(tm)))   # N, along x
+heat = sum(I .^ 2 .* R_loop) * 0.001                # J
+work = -sum(F .* v) * 0.001                         # J, done against the drag
+```
+
+**Problem 5.** At `dz` = 4 mm (the pulse 5 cells wide), `fresnel_at(1.0, 1.5; dz_run = 4e-3)` gives $r = -0.1972$ (error $2.8\times10^{-3}$, fails
+$10^{-3}$) and $t = 0.7512$ (error 0.049, fails $10^{-2}$), while $R = 0.0406$ and $T = 0.9594$ are still within
+$2\times10^{-3}$ of 0.04 and 0.96. At 2 mm the same function gives $-0.2002$, $0.7948$, $0.0402$ and $0.9598$. Peak heights degrade faster than energies,
+which is why the chapter's energy test would not have noticed a grid this coarse.
+
+**Problem 6.** `fresnel_at(1.0, 1.5; courant_run = 1.0)` is stable: $r = -0.2008$, $t = 0.7979$, $R = 0.0402$, $T = 0.9598$, so the
+peaks are off by $8\times10^{-4}$ and $2.1\times10^{-3}$ (against $2\times10^{-4}$ and $5\times10^{-3}$ at 0.5): in glass the scheme is not exact at Courant 1. At 1.05 the largest field after 6 ns is $7.6\times10^{217}$ V/m. So glass does not change the limit: the vacuum, where the wave is fastest, sets it (in glass the
+local Courant number is smaller by $1/n$).
+
+**Problem 7.** The code is `cavity_period`, with the starting field of the problem (the wall nodes are zero
+because $\sin(m\pi) = 0$ at both ends); the period comes from the zero crossings of the probe six periods apart.
+
+```julia
+function cavity_period(m; courant_run = 0.5)
+    dt_c = courant_run * dz / c_light
+    Ec = sin.(m * π .* z ./ 3.0)
+    Bc = -(dt_c / 2) .* diff(Ec) ./ dz                  # B^(1/2) for a field that starts at rest
+    kprobe = round(Int, 3.0 / (2m) / dz) + 1            # an antinode of the mode
+    T_exact = 2 * 3.0 / (m * c_light)
+    n_c = round(Int, 6.6 * T_exact / dt_c)
+    Eh_c, _ = run_fdtd(Ec, Bc, epsr; dz, dt = dt_c, nsteps = n_c)
+    p = Eh_c[kprobe, :]
+    crossings = Float64[]                               # times when the probe signal changes sign
+    for k in 1:length(p)-1
+        if p[k] * p[k+1] <= 0
+            push!(crossings, (k - 1 + p[k] / (p[k] - p[k+1])) * dt_c)
+        end
+    end
+    T_sim = (crossings[13] - crossings[1]) / 6          # six periods apart
+    k_wave = m * π / 3.0
+    T_grid = 2π / (2 / dt_c * asin(courant_run * sin(k_wave * dz / 2)))
+    return T_sim / T_exact - 1, T_sim / T_grid - 1
+end
+```
+
+The grid's own formula $\sin(\omega\,\mathrm{dt}/2) = C\sin(k\,\mathrm{dz}/2)$ comes from putting $E\propto e^{i(kz-\omega t)}$ in the
+update, and at $C=1$ it reduces to $\omega = ck$. At Courant 0.5 the periods are off from $2L/(mc)$ by $1.4\times10^{-5}$,
+$3.4\times10^{-4}$ and $8.7\times10^{-3}$ for $m$ = 10, 50 and 250, but from the grid formula by $2.1\times10^{-10}$, $5.3\times10^{-8}$ and $3.0\times10^{-6}$. So the grid is a medium with its own dispersion, which the code
+obeys to $10^{-6}$; a wave of 12 cells per wavelength travels 0.9% slow. The agreement with the formula is a consistency test of the
+code and of our algebra, since the formula is derived from the scheme; the disagreement with $2L/(mc)$ is dispersion, not an error, and
+is not asserted. At Courant 0.9 and $m = 250$ the error from $2L/(mc)$ is $2.2\times10^{-3}$, and at 1.0 it is zero to the 16 digits printed,
+at every $m$. The exactness is special to a uniform 1-D medium.
+
+**Problem 8.** The round trip takes $2L/c = 6.671$ ns. On each round trip the pulse meets the glass once (a factor $r = (1-3)/(1+3) = -0.5$) and the conductor once (a factor $-1$), so
+the heights should be multiplied by $+0.5$ per round trip (the energy by 1/4 per round trip, the rest leaking into the glass). The passes at $z = 0.5$ m are
+at 0.0, 3.332, 6.671, 10.004 and 13.343 ns with heights 1.0, $-0.5035$, 0.5024, $-0.2522$ and 0.2511; the ratios after a round trip are 0.501 and 0.5.
+
+```julia
+n_m = 3.0; L_c = 1.0                                   # glass index, cavity length (m)
+ep_c = [zk < L_c - dz / 2 ? 1.0 : n_m^2 for zk in z]
+nst_c = round(Int, 16e-9 / dt)
+Ec, Bc = run_fdtd(E0, B_half, ep_c; dz, dt, nsteps = nst_c)
+pc = Ec[round(Int, 0.5 / dz) + 1, :]                   # E at z = 0.5 m
+tc = (0:nst_c) .* dt .* 1e9                            # ns
+T_rt = 2 * L_c / c_light * 1e9                         # ns, round trip at c
+heights = Float64[]
+for k in 0:4                                           # the pulse passes z = 0.5 m about every T_rt / 2
+    lo = max(1, round(Int, (k * T_rt / 2 - 0.5) * 1e-9 / dt) + 1)
+    hi = round(Int, (k * T_rt / 2 + 0.5) * 1e-9 / dt) + 1
+    j = lo - 1 + argmax(abs.(pc[lo:hi]))               # the biggest bump near the expected time
+    push!(heights, pc[j])
+    println("pass ", k, " at ", round(tc[j]; digits = 3), " ns, height ", round(pc[j]; digits = 4))
+end
+println("ratios after a round trip: ", round.(heights[4:end] ./ heights[2:end-2]; digits = 3))
+```
+
+**Reflection.** With $E$ and $B$ at the same points, a centred difference has to span two cells; with the stagger it spans one, so each
+difference is centred exactly on the point it updates. That gives second-order accuracy in space and time, the leapfrog pairing and the conserved energy of the energy cell, with no iteration.
+It does not give stability for free: the Courant limit remains. Which check sees what? The speed test could not see the missing half-step shift or
+a misplaced `epsr`; the leak test saw the first, and only the energy conservation saw the second. A mistake of the stagger is
+therefore found by the consistency test (energy) and by tests aimed at the mistake (the leak), not by agreement with a single textbook number.
+
+
+:::

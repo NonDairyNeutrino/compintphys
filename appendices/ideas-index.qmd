@@ -16,6 +16,7 @@ in the order they appear, with a link to the box where each is explained.
 11. **Iterative solvers (relaxation)** (Chapter 11): @nte-relaxation.
 12. **Linear solves and stiffness** (Chapter 12): @nte-linear-solve.
 13. **Structure-preserving integration (the Boris method)** (Chapter 13): @nte-boris.
+14. **Staggered grids (Yee/FDTD)** (Chapter 14): @nte-fdtd. Leapfrog in space and time, a conserved discrete energy, the Courant limit again, numerical dispersion on a grid.
 
 <!-- format: N. **Idea name** (Chapter K): @nte-slug. -->
 <!-- ideas -->
