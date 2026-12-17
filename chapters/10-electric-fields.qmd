@@ -277,7 +277,9 @@ We start 16 lines on a small circle of radius 5 mm around the $+$ charge, evenly
 spaced in angle, count where they end, and list the start angles of those that leave
 the box. `count(f, list)` counts the entries for
 which the little function `f` returns `true`; `l -> ...` defines such a function in
-place.
+place. `minimum(f(l) for l in list)` is the same idea for the smallest value of
+`f`: the part after `minimum(` is a generator, a recipe for the values that `minimum`
+consumes without storing a list first.
 
 ```{julia}
 #| label: lines
@@ -316,12 +318,11 @@ fig
 not cross because the field has one direction at each point; the picture shows
 that, and we do not test it.
 
-We wrote our own tracer instead of calling Makie's `streamplot!` for four reasons.
-It is Chapter 1's idea applied in space, not a new black box. We can stop lines on
-charges and count where each one ends. We can start lines where we choose. And we
-can measure its error against an exact invariant, as we do below. `streamplot!`
-draws a fine picture for free and is the right tool when a picture is all you
-want; a problem asks you to compare the two.
+We wrote our own tracer instead of calling Makie's `streamplot!` because it is
+Chapter 1's idea applied in space, we can stop lines on charges, count where each
+ends and start them where we choose, and we can measure its error against an exact
+invariant. `streamplot!` is the right tool when a picture is all you want; a
+problem asks you to compare the two.
 
 ### A charged rod and a ring as sums
 
@@ -559,10 +560,10 @@ midpoint step (the drift quarters). We measure only at points more than 5 mm fro
 either charge: the last few millimetres next to a charge, where the stopping rule
 acts, are noisy.
 The comprehension below, `[... for (x, y) in zip(xs, ys)]`, walks two lists
-together. Assertions: the midpoint drift at $ds = 1$ mm is below $10^{-3}$ (the
-value we see is well below), the Euler ratios are within 0.2 of 2 and the midpoint
-ratios within 0.4 of 4. The first assertion also fails for Euler, whose drift at
-1 mm is much larger.
+together, and `eachindex(dss)` is the valid indices of `dss`, here 1 to 4. We
+assert that the midpoint drift at $ds = 1$ mm is below $10^{-3}$ (Euler's is far
+larger), the Euler ratios are within 0.2 of 2 and the midpoint ratios within 0.4
+of 4.
 
 ```{julia}
 #| label: check-psi
@@ -613,7 +614,10 @@ Adding $n$ equal point charges at the centres of $n$ pieces is exactly the
 **midpoint rule** for the integral over the rod: the integrand's value at the
 middle of each piece, times the piece's width. So we can compare it with a rule of
 Chapter 4. We redefine `trapezoid` here and apply it to the $x$-field integrand at
-$d = 0.1$ m. Nothing is asserted in this cell; the checks are in the rod cell above.
+$d = 0.1$ m. The cell asserts that the midpoint error falls by about 4 each time
+$n$ doubles from 32, and that the rod's $E_y$ vanishes at $d = 0.1$ m. The second
+fixes the placement of the pieces: shifting every piece by half a piece leaves the
+$E_x$ error small and second order, but gives a non-zero $E_y$.
 
 ```{julia}
 #| label: rod-quadrature
@@ -626,10 +630,16 @@ function rod_rules(n, d)
     return E_mid / E_rod(d) - 1, trapezoid(f, h) / E_rod(d) - 1
 end
 println("relative error of E_x at d = 0.1 m:")
+errs_mid = Float64[]
 for n in (16, 32, 64, 128)
     e_mid, e_trap = rod_rules(n, 0.1)
+    push!(errs_mid, e_mid)
     println("  n = ", n, " (h = ", L_rod / n, " m): point charges ", round(e_mid; sigdigits = 2), ", trapezoid ", round(e_trap; sigdigits = 2))
 end
+@assert all(abs.(errs_mid[2:3] ./ errs_mid[3:4] .- 4) .< 0.4)      # second order from n = 32
+Ey_rod = efield(0.1, 0.0, 0.0, rod_charges(256))[2]
+println("rod's E_y at d = 0.1 m: ", Ey_rod, " N/C")
+@assert abs(Ey_rod) < 1e-9 * E_rod(0.1)
 println("point charges at d = 0.02 m:")
 for n in (16, 32, 64, 128)
     println("  n = ", n, " (h = ", L_rod / n, " m): ", round(rod_rules(n, 0.02)[1]; sigdigits = 2))
@@ -647,14 +657,16 @@ which the integrand varies, and that scale here is the distance from the rod.
 Part of the ring check is true by construction, and we say which. The on-axis
 $E_x$ equals the closed form, and the transverse part vanishes, by symmetry for
 any $N \ge 2$ (as the $N = 1, 2, 3$ lines showed). These tests of $10^{-9}$
-relative check the code's geometry and not the accuracy of the sum. Two tests are
-real. First, the largest on-axis field over $z$ from 0 to 0.4 m, scanned in steps
-of 0.1 mm, sits at $R/\sqrt2$ to within $10^{-3}$ m. Second, far from the ring in
-its own plane the field tends to $k_eQ/r^2$, with a deviation that falls like
-$1/r^2$. We use $r = 8R$ and $16R$ in the plane of the ring, where the deviation
-is largest. The sign of the deviation depends on the angle from the axis, and
-the cell prints it at $8R$ for four angles: near one of them it is almost zero and
-a test there would hardly be a test.
+relative check the code's geometry and not the accuracy of the sum. Of
+the two remaining checks only one tests the sum. The largest on-axis field over $z$
+from 0 to 0.4 m, scanned in steps of 0.1 mm, sits at $R/\sqrt2$ to within $10^{-3}$ m,
+but that holds exactly for any $N \ge 2$: it checks the code against the paper
+formula, like the first two. The real test is that far from the ring the field
+tends to $k_eQ/r^2$, with a deviation that falls like $1/r^2$. We use $r = 8R$ and
+$16R$ in the plane of the ring. The sign of the deviation depends on the angle from
+the axis, and the cell prints it at $8R$ for four angles: $-2.3$ % on the axis,
+$+1.19$ % in the plane, and only $0.29$ % at 60 degrees, where a test would hardly
+be a test.
 
 ```{julia}
 #| label: check-ring
@@ -690,8 +702,8 @@ its own, because $k_e$ is defined from $\epsilon_0$ and the factor $4\pi$ is sha
 The charge-outside case is the instructive one: the outward part and the inward
 part cancel to a small residue. A sphere and a cube are different surfaces, and
 agreement with the same $Q_\text{enclosed}$ is what "any closed surface" means. We
-assert $10^{-3}$ in units of $q/\epsilon_0$, a few times the worst error printed
-above. The cell also prints how the centre-case error falls as the grid is refined;
+assert $10^{-3}$ in units of $q/\epsilon_0$, 1.7 times the worst error printed
+above (the cube's $6\times10^{-4}$). The cell also prints how the centre-case error falls as the grid is refined;
 it falls by about 4 each time $n$ doubles.
 
 ```{julia}
@@ -712,7 +724,7 @@ println("centre-case error for n_th = 20, 40, 80: ", round.(err_grid; sigdigits 
 
 A proton is released from rest where the field points toward the $-$ charge, at
 $(0, 3\text{ cm})$, on the perpendicular bisector. There the field is exactly along
-$-x$. Most other release points send it out of the picture: the cell below tries four. We step the proton with the Euler-Cromer order
+$-x$. All four other release points the cell below tries send it out of the picture. We step the proton with the Euler-Cromer order
 of Chapter 3, velocity first and then position, with the state $[x, y, v_x, v_y]$
 and acceleration $qE/m$. The run stops within 1 cm of the $-$ charge or at the box.
 
@@ -764,18 +776,26 @@ speed_p = hypot(u_p[3], u_p[4])
 println("release field ", round.(efield(x_r, y_r, 0.0, dip)[1:2]; digits = 1), " N/C; speed at the end ", round(speed_p; sigdigits = 3), " m/s (", round(speed_p / 2.998e8; sigdigits = 2), " c), time ", round((length(xs_p) - 1) * 5e-11 * 1e6; digits = 3), " microseconds")
 @assert abs(K_p - dU_p) < 1e-3 * dU_p
 fl_x, fl_y = trace(x_r, y_r, dip; step = step_midpoint, ds = 1e-3, box = 0.3)
-gap = maximum(minimum(hypot.(fl_x .- x, fl_y .- y)) for (x, y) in zip(xs_p, ys_p))
+gap_of(xs, ys) = maximum(minimum(hypot.(fl_x .- x, fl_y .- y)) for (x, y) in zip(xs, ys))
+gap = gap_of(xs_p, ys_p)
 println("largest distance of the proton's path from the field line through its release point: ", round(1000 * gap; digits = 1), " mm")
+for s_m in (0.01, 0.1, 10.0)     # scale the mass; dt scales with sqrt(mass), so the run takes as many steps
+    xs, ys, _ = simulate_charge(x_r, y_r, dip; q_test = e_charge, m = s_m * m_proton, dt = 5e-11 * sqrt(s_m), stop_r = 0.01)
+    println("mass x", s_m, ": gap ", round(1000 * gap_of(xs, ys); digits = 1), " mm, ends at (", round(xs[end]; digits = 4), ", ", round(ys[end]; digits = 4), ") m")
+    @assert abs(gap_of(xs, ys) - gap) < 1e-6 && hypot(xs[end] - xs_p[end], ys[end] - ys_p[end]) < 1e-6    # same path, same end point
+end
 for (x0, y0) in ((0.065, 0.01), (0.06, 0.03), (0.05, 0.03), (0.07, 0.02))     # other release points
     xs, ys, _ = simulate_charge(x0, y0, dip; q_test = e_charge, m = m_proton, dt = 1e-10, stop_r = 0.01)
     println("released at ", (x0, y0), " m: the run ends at (", round(xs[end]; digits = 2), ", ", round(ys[end]; digits = 2), ") m")
 end
 ```
 
-The proton ends at a speed of about 0.0013 of the speed of light, so treating it
-without relativity is fine. The last line measures how far the path strays from the
-field line through the release point: for each point of the proton's path, the
-distance to the nearest point of the line, then the largest of those.
+The proton ends at about 0.0013 of the speed of light, so ignoring relativity is
+fine. The energy check cannot see a scale error in $k_e$, since the potential and
+the field both use it; the constants assertion covers that. `gap_of` takes each
+point of the proton's path (a generator over `zip`, as before), finds the distance
+to the nearest point of the line, and returns the largest. The loop reruns the
+proton with the mass scaled by 0.01, 0.1 and 10.
 
 ```{julia}
 #| label: fig-proton
@@ -794,10 +814,13 @@ fig
 ```
 
 @fig-proton shows that the proton does not follow the field line. It starts
-along it, since the field there points along the line, but its inertia carries it
-on in a straighter path while the line bends. A field line is where a *massless*
-charge would go, one with no inertia, which is why we call the lines a picture of
-the field and not of trajectories. The path ends because the run stops 1 cm from
+along it, since the field there points along the line, but the velocity it has
+built up does not turn with the field: the line bends, and the proton's momentum
+carries it outward. Mass does not change this: the gap is 11.1 mm for every mass
+above, because in a static field without damping the path from rest is independent
+of mass (mass only rescales the time). A charge that followed the lines would have
+to be strongly damped, so that its velocity is set by the field at each moment; we
+did not run that case. Lines are a picture of the field, not of trajectories. The path ends because the run stops 1 cm from
 the $-$ charge; the endpoint is not a landing.
 
 ::: {#nte-fields .callout-note title="Computational idea: fields on grids and numerical field lines"}
@@ -805,11 +828,10 @@ A field is a function of position, so we can sample it on a grid of points and
 draw it, or follow it. Superposition makes the sampling easy: sum the contribution
 of every charge, and treat a continuous charge as many small ones (that sum is a
 quadrature). A field line is found by Euler's method with the distance along the
-line in place of the time, so its error is first order, and the midpoint step makes
-it second order. Draw a field with arrows of equal length and a colour for the
-strength, because the field changes by orders of magnitude. Test the answers
-against an invariant, a closed form or Gauss's law, and remember that an agreement
-by symmetry says nothing about the sum.
+line in place of the time (first order; the midpoint step makes it second). Draw a
+field with equal-length arrows and a colour for the strength. Test the answers
+against an invariant, a closed form or Gauss's law, and remember that agreement by
+symmetry says nothing about the sum.
 :::
 
 ## Problems
@@ -900,15 +922,16 @@ println("m_p / m_e = ", round(m_proton / m_electron; digits = 1), "; electron ac
 **Modify 4.** At the origin the two fields cancel exactly: the code prints $(0, 0, 0)$.
 A line that starts heading for the origin (180 degrees) runs into that zero, where
 the field has no direction. It takes all 100000 steps of 1 mm and still ends within
-1 mm of the origin (at $(-0.001, 0)$), so it has been bouncing back and forth there. The
+1 mm of the origin (at $(-0.001, 0)$), so it is stuck there: the last positions printed below alternate between $-0.001$ and $0$. The
 other two take 230 and 202 steps and leave through the top of the box. A fix is a
-stopping rule for a field near zero, or starting lines slightly off the axis. It is
-also why lines start on a charge and end on a charge or at infinity, never at a null
-point.
+stopping rule for a field near zero, or starting lines slightly off the axis. Lines
+end on a charge or at infinity, never at a null point.
 
 ```julia
 same = [(q, a, 0.0, 0.0), (q, -a, 0.0, 0.0)]
 println("field at the origin: ", efield(0.0, 0.0, 0.0, same))
+xs0, _ = trace(a + r_start * cosd(180), 0.0, same; step = step_midpoint, ds = 1e-3, box = 0.2)
+println("last x positions of the 180 degree line: ", round.(xs0[end-5:end]; digits = 4))
 for ang in (180.0, 170.0, 120.0)
     xs, ys = trace(a + r_start * cosd(ang), r_start * sind(ang), same; step = step_midpoint, ds = 1e-3, box = 0.2)
     println("start angle ", ang, ": ", length(xs) - 1, " steps, ends at (", round(xs[end]; digits = 4), ", ", round(ys[end]; digits = 4), ")")
@@ -933,10 +956,11 @@ println("uniform: ", round.(efield(0.1, 0.0, 0.0, rod_charges(n_rod)); digits = 
 
 **Build 6.** The code finds that 7 of the 16 lines from the $+2q$ charge end on the
 $-q$ charge, close to the half we expect (the $-q$ charge can absorb only half the
-lines). It is not exactly half because lines started evenly in angle in the plane are
-not equal-flux lines of a three-dimensional field; we did not test why it is 7 and
-not 8, so we claim only "about half". `streamplot!` runs with the field written as a
-function that takes a `Point2f` and returns one. In the picture it draws many curves
+lines). Lines started evenly in angle in the plane are not equal-flux lines of a
+three-dimensional field; we did not test why it is 7 and not 8, so we claim only
+"about half". `streamplot!` runs with the field written as a
+function that takes a `Point2f` and returns one; `-0.2..0.2` is Makie's way to write
+the interval from $-0.2$ to $0.2$. In the picture it draws many curves
 with arrowheads along the field, but they do not start on the charges, so unlike our
 lines they cannot be counted by where they end.
 
@@ -966,11 +990,12 @@ streamplot!(ax, f2d, -0.2..0.2, -0.15..0.15)
 fig
 ```
 
-**Reflection.** The ring check on the axis is exact for any $N$ by symmetry, so it
-tested the code's geometry and not the sum; only the rod at $d = 0.02$ m
-showed that the pieces must be closer than the distance to the rod. The proton has
-inertia, so its path leaves the field line it started on; only massless or heavily
-damped charges would follow it. The flux tables showed what Gauss's law means: for a
+**Reflection.** The ring check on the axis is exact for any $N$, so it tested the
+code's geometry and not the sum; the rod at $d = 0.02$ m showed that the pieces
+must be closer than the distance to the rod. The proton's
+path leaves the field line it started on because its velocity does not turn with
+the field, whatever its mass; only a strongly damped charge would be expected to
+follow the line. The flux tables showed what Gauss's law means: for a
 charge outside, the inward and outward parts are each about 0.127 $q/\epsilon_0$ and
 cancel.
 :::
