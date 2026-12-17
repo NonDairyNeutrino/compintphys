@@ -51,8 +51,8 @@ perpendicular to it.
 **Capacitors.** $Q = CV$. For parallel plates of area $A$ a distance $d$ apart,
 $C = \epsilon_0A/d$ and the field between them is $E = V/d$, which are the
 numbers that ignore the edges. The stored energy is $U = \tfrac12CV^2$, and it is
-also $U = \tfrac{\epsilon_0}{2}\int E^2\,dV$ over all space. The second form lets
-us find $C$ from a field.
+also $U = \tfrac{\epsilon_0}{2}\int E^2\,dA$ over the plane (per metre of depth), which
+for us means the grounded box. The second form lets us find $C$ from a field.
 
 **Laplace's equation.** Where there is no charge,
 $$
@@ -210,7 +210,12 @@ four neighbours, and the next line moves the value a fraction `omega` of the way
 to it. With `omega = 1` the value becomes the average. A value between 1 and 2
 **over-relaxes**: it overshoots on purpose. We keep that for the exploration, but
 the capacitor needs it, so the function `omega_sor(N)` is defined here. It is a
-known result for a square grid with fixed edges (stated, not derived).
+known result for a square grid with fixed edges (stated, not derived). We test it
+only on the box; the capacitor reuses it untuned.
+
+Two small constructs: `cond && action` runs `action` only if `cond` is true, so
+`fixed[i, j] && continue` skips to the next point when the point is fixed; and
+`Vold .= V` copies the values of `V` into the existing table `Vold`.
 
 We stop when the largest change in a sweep falls below `tol`. If that never
 happens, `error(...)` stops the run, as in Chapter 1: a solver must not return an
@@ -249,7 +254,8 @@ function box_problem(N; V0 = 100.0)      # unit square, top side at V0, other si
 end
 ```
 
-Try it on the smallest grid worth the name: $5\times5$ points, so a $3\times3$
+`display(x)` prints a value in its table form. Try it on the smallest grid worth
+the name: $5\times5$ points, so a $3\times3$
 interior, with the top edge at 100 V and the other three at 0.
 
 ```{julia}
@@ -269,7 +275,7 @@ left and the right. Whether the numbers are *right* we check later.
 ### The box
 
 Now the same problem on a finer grid: a 1 m square, the top side at 100 V and the
-other three grounded, with $N = 32$. We colour each grid cell with `heatmap!(ax, xs, ys, matrix)`
+other three grounded, with $N = 32$ (`N÷2` is whole-number division, as in Chapter 6). We colour each grid cell with `heatmap!(ax, xs, ys, matrix)`
 and draw equipotentials on top with `contour!`; `Colorbar(fig[1, 2], hm)` adds the
 scale.
 
@@ -310,7 +316,8 @@ the mask, and a few indices that locate the plates.
 To get $C$ we use the field energy. On the grid we take the field in the middle of
 each square of four neighbouring points from the four values at its corners, and add
 $\tfrac{\epsilon_0}{2}(E_x^2 + E_y^2)h^2$ over all squares (per metre of depth).
-With the plates at $\pm V_\text{plate}/2$ the charges are $\pm Q$ and
+With the plates at $\pm V_\text{plate}/2$ the problem is antisymmetric (reverse
+every voltage and every charge reverses), so the charges are $\pm Q$ and
 $U = \tfrac12QV_\text{plate}$, so $C = Q/V_\text{plate} = 2U/V_\text{plate}^2$. The
 grounded box is at $V = 0$ and adds nothing to $\tfrac12\sum qV$, so it does not
 enter.
@@ -345,6 +352,8 @@ function capacitance(V, h)                          # F per metre of depth
     return 2U / V_plate^2
 end
 
+# tol = 1e-7 is a generous, safe choice (1e-3 leaves C unchanged to 4 figures).
+# omega_sor is the plain-box formula, reused without tuning for the plates.
 function solve_capacitor(h; Lb = 0.4, w = w, d = d)
     V0, fixed, geo = capacitor(h; Lb, w, d)
     V, sweeps = relax(V0, fixed; omega = omega_sor(size(V0, 1) - 1), tol = 1e-7)
@@ -368,8 +377,8 @@ together. We compare at $(3\text{ cm}, 4\text{ cm})$ for four spacings $h$, with
 the centred difference and with the **forward** difference
 $-(V(x+h) - V(x))/h$, which uses one neighbour only. The Taylor series says the
 centred error falls by 4 when $h$ is halved (second order) and the forward error
-by 2 (first order), the halving test of Chapters 1 and 4. We assert the centred error at $h = 1$ mm is
-below $10^{-3}$ (three times what we see), the centred ratios within 0.2 of 4 and
+by 2 (first order), the halving test of Chapters 1 and 4. We assert the centred
+error at $h = 1$ mm is below $10^{-3}$ (three times what we see), the centred ratios within 0.2 of 4 and
 the forward ratios within 0.2 of 2.
 
 ```{julia}
@@ -405,8 +414,10 @@ Rotate the box by 90 degrees three times and add the four problems (each with a
 different side at 100 V). The sum has all four sides at 100 V, whose solution is
 $V = 100$ everywhere, so by symmetry the four centre values are equal and each is
 25 V. The same argument holds for the grid equations, so the grid answer at the
-centre is 25 V *whatever the stencil*. This check therefore tells us whether the
-iteration has converged, and nothing about whether the averaging rule is accurate.
+centre is 25 V for any stencil that a 90-degree rotation leaves unchanged (a wrong
+but symmetric one, such as the four diagonal neighbours, passes too). This check
+therefore tells us whether the iteration has converged, and nothing about whether
+the averaging rule is accurate.
 We assert $10^{-5}$, ten times the error we see.
 
 ```{julia}
@@ -430,9 +441,9 @@ and the terms fall like $e^{-n\pi(1-y)}$, so 199 terms are far more than enough 
 $y = 0.75$. The series gives 25 at the centre, a mild test of the series itself.
 
 We solve at $N = 8, 16, 32, 64$ and compare at $(0.25, 0.75)$, which is a grid point
-for each $N$. We stop at `tol = 1e-10` so that the solver's own error, which the next check shows
-can be a hundred times `tol`, stays far below the stencil error we want to see. If the Taylor remainder is right, the error
-falls by 4 for each halving of $h$. We assert ratios within 0.3 of 4 and an error
+for each $N$. We stop at `tol = 1e-10` so that the solver's own error, which the next check
+shows can be a hundred times `tol`, stays far below the stencil error we want to
+see. If the Taylor remainder is right, the error falls by 4 for each halving of $h$. We assert ratios within 0.3 of 4 and an error
 below 0.01 at $N = 32$. Only this interior point is tested: near the corners, where
 the boundary values jump, the error is not second order, and we do not claim it is.
 
@@ -468,7 +479,8 @@ is halved, as promised. The stencil is second order at this point.
 We stopped when the largest change in a sweep fell below `tol`. Does that mean the
 error is below `tol`? We measure it. The reference is the same problem solved to
 `tol = 1e-13`. For each method we print the sweeps, the residual of the grid
-equation (the largest value of $4V$ minus the four neighbours), and the true error
+equation (the largest value of $4V$ minus the four neighbours; `maximum(expr for ...)`
+takes the largest value the loop produces), and the true error
 against the reference. The residual is close to 4 `tol` for Jacobi: that is true by
 construction, because a Jacobi sweep changes a value by one quarter of that
 residual, so the stopping rule is a residual test in disguise. For Gauss-Seidel it
@@ -501,22 +513,24 @@ separate checks.
 
 ### The capacitor
 
-First the energy sum itself. A linear ramp $V = V_\text{plate}\,y$ over a 1 m
-square has the uniform field $E_y = V_\text{plate}$ per metre, so its energy per
-metre of depth is $\tfrac{\epsilon_0}{2}V_\text{plate}^2$ and `capacitance` should
-return exactly $\epsilon_0$. This is true by construction for our difference
-(exact for a linear function), so it tests the sum, the factor 2 and the
-$\epsilon_0/2$, and not accuracy on a real field.
+First the energy sum itself. A tilted ramp $V = V_\text{plate}(0.6\,x + 0.8\,y)$
+over a 1 m square has the uniform field $E_x = -0.6\,V_\text{plate}$,
+$E_y = -0.8\,V_\text{plate}$ per metre, so its energy per metre of depth is
+$\tfrac{\epsilon_0}{2}(0.6^2 + 0.8^2)V_\text{plate}^2$ and `capacitance` should
+return exactly $\epsilon_0$. A ramp in $y$ alone would leave $E_x$ untested, and the
+$x$ field is what fringing is made of. This is true by construction for our
+difference (exact for a linear function), so it tests both components, the sum, the
+factor 2 and the $\epsilon_0/2$, and not accuracy on a real field.
 
 ```{julia}
 #| label: check-ramp
-ramp = [V_plate * (j - 1) / 100 for i in 1:101, j in 1:101]     # V, rises by V_plate over 1 m in y
-println("ramp over a 1 m square: C = ", capacitance(ramp, 0.01) / eps0, " eps0 per metre of depth")
+ramp = [V_plate * (0.6 * (i - 1) + 0.8 * (j - 1)) / 100 for i in 1:101, j in 1:101]   # V, tilted: slopes 0.6 and 0.8 of V_plate per m
+println("tilted ramp over a 1 m square: C = ", capacitance(ramp, 0.01) / eps0, " eps0 per metre of depth")
 @assert abs(capacitance(ramp, 0.01) / eps0 - 1) < 1e-9
 ```
 
 Now the capacitor, solved on four grids and in three boxes. There is no formula to
-compare with, so the checks are physical and about convergence. Fringing adds field
+compare with, so the checks are about convergence, a sign and the geometry. Fringing adds field
 energy, so $C$ must be larger than $\epsilon_0w/d$. As $h$ falls the answer must
 settle, and as the box grows it must settle too.
 
@@ -546,10 +560,13 @@ differences fall by a factor of 1.8 to 1.9 each time, which is first-order
 convergence, not second. The reason is the sharp plate edges, where the field is
 singular, as we see below. So we quote no slope. If the differences keep
 roughly halving, the limit is near 1.31. The box matters by about 1% between the
-0.4 m and the 1.6 m box. The tolerances
-are 0.01 for $h$ (about three times the last change we see) and 0.015 for the box
-(about twice the change we see). So fringing raises this capacitor's $C$ by about
-a third above $\epsilon_0w/d$, with a numerical uncertainty well below that.
+0.4 m and the 1.6 m box. The tolerances are 0.01 for $h$ (about three times the
+last change we see) and 0.015 for the box (about twice the change we see). These
+asserts show only that the value settles under refinement and under a larger box;
+they do not fix its value. That rests on the tilted-ramp test of the energy sum,
+the plate geometry asserted below, and the trend with $w/d$ in the exploration. On
+that basis fringing raises this capacitor's $C$ by about a third above
+$\epsilon_0w/d$, with a numerical uncertainty well below that.
 
 The ideal formula also says the field between the plates is $V/d$. The code never
 uses $V/d$ anywhere, so this is a real test. We solve at $h = 2.5$ mm and take
@@ -564,6 +581,7 @@ deviate by $1.2\times10^{-3}$ and fail it.
 #| label: check-midplane
 h_fig = 0.0025
 Vc, nc, (xc, jt, jb, cols) = solve_capacitor(h_fig)
+@assert (cols[end] - cols[1]) * h_fig ≈ w && (jt - jb) * h_fig ≈ d     # the plates have the intended width and gap
 jm = (jt + jb) ÷ 2                                           # the row midway between the plates
 Ey_mid = [-(Vc[i, jm+1] - Vc[i, jm-1]) / (2h_fig) for i in 2:size(Vc, 1)-1]
 x_mid = [(i - 1) * h_fig for i in 2:size(Vc, 1)-1]
@@ -639,15 +657,16 @@ axislegend(ax; position = :lt)
 fig
 ```
 
-On these three sizes doubling $N$ multiplies the sweeps for Jacobi and Gauss-Seidel
+@fig-iter shows the counts. On these three sizes doubling $N$ multiplies the sweeps for Jacobi and Gauss-Seidel
 by about 3.6 (not exactly 4), and for SOR by about 2. Gauss-Seidel needs about half
-the sweeps of Jacobi (the cell asserts only that Jacobi needs more than 1.5 times as many, which would catch a Jacobi that quietly updates in place). Each sweep touches $(N+1)^2$ points, so the work grows by
+the sweeps of Jacobi. The cell asserts only that Jacobi needs more than 1.5 times
+as many, which would catch a Jacobi that quietly updates in place. Each sweep touches $(N+1)^2$ points, so the work grows by
 about 16 per doubling for the first two and about 8 for SOR. These are the
 numbers on three sizes, not laws. The counts also depend on the stopping rule and
 on `tol`, and for SOR the change per sweep is not tied to the residual by a fixed
 factor (we did not look into that).
 
-How good is `omega_sor`? At $N = 32$ it is 1.8215. We scan, with `try ... catch`
+How good is `omega_sor`, for the box? At $N = 32$ it is 1.8215. We scan, with `try ... catch`
 around the last case: `try` runs the code, and if it raises an error, control
 jumps to `catch err`, where `err.msg` is the error's message. Here the error is
 our own "no convergence" from `relax`.
@@ -681,10 +700,13 @@ $\max(0.4, 3w)$ so that the box does not squeeze the plates.
 
 ```{julia}
 #| label: explore-width
+ratio_w = Float64[]
 for wv in (0.05, 0.1, 0.2, 0.4)
     Vs, _, _ = solve_capacitor(0.005; Lb = max(0.4, 3wv), w = wv)
-    println("w/d = ", wv / d, ": C / C_ideal = ", round(capacitance(Vs, 0.005) / (eps0 * wv / d); digits = 3))
+    push!(ratio_w, capacitance(Vs, 0.005) / (eps0 * wv / d))
+    println("w/d = ", wv / d, ": C / C_ideal = ", round(ratio_w[end]; digits = 3))
 end
+@assert issorted(ratio_w; rev = true) && ratio_w[end] > 1     # fringing excess shrinks with width, never below ideal
 ```
 
 The textbook formula is good to about 10% at $w/d = 20$ and badly off for plates
@@ -698,7 +720,7 @@ and at the plate edge, and refine the grid.
 for hh in (0.005, 0.0025, 0.00125)
     Ve, _, (ic, jtop, jbot, pc) = solve_capacitor(hh)
     jh = jtop + round(Int, 0.005 / hh)               # the row 5 mm above the top plate
-    Eout(i) = -(Ve[i, jh+1] - Ve[i, jh-1]) / (2hh)
+    Eout(i) = -(Ve[i, jh+1] - Ve[i, jh-1]) / (2hh)    # a short local function of the column i
     println("h = ", hh, " m: |E| 5 mm above the top plate: centre ", round(Eout(ic); digits = 0), " V/m, at the edge ", round(Eout(pc[end]); digits = 0), " V/m")
 end
 ```
@@ -739,7 +761,8 @@ and refine the grid.
 4. **A needle.** Replace the plates by one conductor at 100 V in the grounded 0.4 m
    box ($h = 5$ mm and then $2.5$ mm): (a) a solid 10 cm square, (b) a one-cell-thick
    10 cm needle. Compare $|E|$ 1 cm beyond the tip (or the side of the square) with
-   $|E|$ 1 cm from the middle of the needle's long side.
+   $|E|$ 1 cm from the middle of the needle's long side (for the square, 1 cm beyond
+   the middle of its side).
 5. **The order of the stencil without a corner.** The polynomial
    $V = x^4 - 6x^2y^2 + y^4$ satisfies Laplace's equation. Set the edges of the unit
    square from it, solve for $N = 8, 16, 32$ and print the largest error over the
@@ -747,9 +770,10 @@ and refine the grid.
 
 ### Build from scratch
 
-6. **A better starting guess.** Solve at $N = 16$, copy each coarse value onto the
-   four fine points that cover it, use that as the starting table at $N = 32$, and
-   compare the sweeps with a start from zero.
+6. **A better starting guess.** Solve at $N = 16$, interpolate the coarse table
+   onto the $N = 32$ grid (bilinear interpolation: each fine point takes the weighted
+   mean of the four coarse points around it), use that as the starting table at
+   $N = 32$, and compare the sweeps with a start from zero.
 
 ### Reflection
 
@@ -775,8 +799,7 @@ println(centre_value((:top, :bottom)), " ", centre_value((:top, :left, :right)))
 ```
 
 **Predict 2.** About four times, so 5400, if the ratio were exactly 4. The table
-shows 4783, a ratio of 3.56, which is within the 3.5 to 4 range we call a good
-prediction.
+shows 4783, a ratio of 3.56: the doubling factor is a little below 4.
 
 **Predict 3.** No. The ratio of the capacitances is 0.595, not 0.5, because the
 fringing contribution does not scale as $1/d$.
