@@ -236,20 +236,14 @@ end
 
 Xb, Vb = trajectory(boris_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt, nsteps = nsteps)
 speed_change = maximum(abs.(speeds(Vb) ./ speed .- 1))
-off_circle = maximum(abs.([norm(Xb[1:2, i]) for i in 1:size(Xb, 2)] ./ r_g .- 1))
 println("Boris: largest relative speed change = ", speed_change)
-println("Boris: largest distance of a point from the circle of radius r, divided by r = ", off_circle)
 @assert speed_change < 1e-12
 ```
 
 The speed changes by less than $10^{-15}$, which is rounding. **This is true by
 construction**: the rotation preserves length for any `dt`, so the assertion tells us
 only that we typed the rotation correctly (leaving out the factor in `s` makes it fail,
-as we will see), not that the orbit is right. The honest tests come below. The second
-number is the largest distance of any computed position from the circle of radius $r$.
-It is also rounding, and it too follows from the construction: the positions are the
-corners of a regular polygon inscribed in a circle of radius
-$|\vec v|\,\mathrm{dt}/[2\tan(\theta/2)]$, which is exactly $v/\omega$.
+as we will see), not that the orbit is right. The honest tests come below.
 
 ```{julia}
 #| label: fig-gyro-spiral
@@ -486,6 +480,7 @@ v_drift = E0 / Bd        # m/s, predicted drift speed
 E_y(x) = [0.0, E0, 0.0]
 B_z(x) = [0.0, 0.0, Bd]
 res = Dict()
+drift_errors = Float64[]
 for (name, qm) in (("proton", qm_p), ("electron", qm_e))
     ω_c = abs(qm) * Bd                   # rad/s
     T_c = 2π / ω_c                       # s
@@ -493,8 +488,10 @@ for (name, qm) in (("proton", qm_p), ("electron", qm_e))
     res[name] = (X, ω_c)
     drift_error = X[1, end] / (v_drift * 20 * T_c) - 1
     println(name, ": drift error after 20 gyrations ", round(drift_error; sigdigits = 4), "; r_c = ", round(v_drift / ω_c * 1e3; sigdigits = 4), " mm, T = ", round(T_c * 1e9; sigdigits = 4), " ns")
+    push!(drift_errors, drift_error)
     @assert abs(drift_error) < 1e-3
 end
+println("proton and electron drift errors differ by a relative ", abs(drift_errors[1] - drift_errors[2]) / abs(drift_errors[1]))
 
 T_p = 2π / (qm_p * Bd)                   # s, proton gyration period
 derr = Float64[]
@@ -511,7 +508,8 @@ r_c = v_drift / ω_p
 phase = (0:300) * (T_p / 100) * ω_p      # ω t for the first 3 gyrations
 dev_x = maximum(abs.(X_p[1, 1:301] / r_c .- (phase .- sin.(phase))))
 dev_y = maximum(abs.(X_p[2, 1:301] / r_c .- (1 .- cos.(phase))))
-println("largest deviation from the exact cycloid over 3 gyrations: ", round(dev_x; sigdigits = 2), " r_c in x, ", round(dev_y; sigdigits = 2), " r_c in y")
+println("largest deviation from the exact cycloid over 3 gyrations: ", round(dev_x; sigdigits = 2), " r_c in x, ", round(dev_y; sigdigits = 2), " r_c in y; phase lag predicted from the period error: ", round(3 * 2π * (2π / 100)^2 / 12; sigdigits = 2), " rad")
+@assert dev_x < 0.01 && dev_y < 0.01
 ```
 
 ```{julia}
@@ -532,24 +530,11 @@ Legend(fig[1, 2], ax)
 fig
 ```
 
-Both particles drift along $+x$ at $E/B$ and the proton follows the cycloid of
-@fig-exb-drift to within 0.006 $r_c$. This tests the sign handling and the electric kicks, which the speed
-check could not. The electron's error equals the proton's to ten digits. That is
-**true by construction**: scale lengths by $E/(B\omega)$ and times by $1/\omega$ and the two
-problems are the same, so the electron adds no information about accuracy, only about
-signs. The tolerance $10^{-3}$ is three times the observed error at 100 steps; at 50
-steps the error is $1.3\times10^{-3}$ and the assertion would fail.
+Both particles drift along $+x$ at $E/B$ and the proton follows the cycloid of @fig-exb-drift to within 0.006 $r_c$. That is the phase lag of the rotation over three gyrations, $3\times2\pi\,(\omega\,\mathrm{dt})^2/12$ = 0.0062 rad as the cell prints. We assert 0.01 $r_c$; a wrong sign or a missing electric kick gives a deviation of order $r_c$, so this tests the sign handling and the electric kicks, which the speed check could not. The electron's drift error equals the proton's (the printed relative difference, about $10^{-11}$, is rounding). That is **true by construction**: scale lengths by $E/(B\omega)$ and times by $1/\omega$ and the two problems are the same, so the electron adds no information about accuracy, only about signs. The tolerance $10^{-3}$ is three times the observed error at 100 steps; at 50 steps the error is $1.3\times10^{-3}$ and the assertion would fail.
 
 ### Fields from currents
 
-Three checks of the Biot-Savart sum against closed forms. First the loop. The
-sum is a polygon, not the circle of the closed form, so the agreement is a genuine
-convergence test, and its error should fall as $1/N^2$. Then a finite wire, and the
-long-wire limit, where the shortfall from $\mu_0I/2\pi d$ should be $d^2/2L^2$.
-Finally the force between two parallel wires: `force_on` adds
-$I_2\,d\vec l\times\vec B$ over the pieces of wire 2, with $\vec B$ the sum for wire 1.
-This composes the field sum with the force law, so both cross products and the sign
-are tested at once.
+Checks of the Biot-Savart sum against closed forms. First the loop. The sum is a polygon, not the circle of the closed form, so the agreement is a genuine convergence test, and its error should fall as $1/N^2$. We also test the sign of $B_z$ on the axis, and a point just off the axis, where $B_r = -(r/2)\,\partial B_z/\partial z$ follows from $\nabla\!\cdot\!\vec B = 0$. Then a finite wire, at its middle and opposite an off-centre point (the middle is symmetric and cannot see where along a piece $\vec d$ is measured), and the long-wire limit, where the shortfall from $\mu_0I/2\pi d$ should be $d^2/2L^2$. Finally the force between two parallel wires: `force_on` adds $I_2\,d\vec l\times\vec B$ over the pieces of wire 2, with $\vec B$ the sum for wire 1. This composes the field sum with the force law, so both cross products and the sign are tested at once.
 
 ```{julia}
 #| label: check-biot-savart
@@ -563,8 +548,16 @@ sl = log(errs0[1] / errs0[end]) / log(Ns[end] / Ns[1])
 println("slope ", round(sl; digits = 2))
 @assert abs(sl - 2) < 0.1
 @assert errs0[end] < 1e-3
-B_off = biot_savart([0.0, 0.0, 0.05], loop_points(R_loop, 128), I_loop)
-println("on the axis at z = 5 cm: ", round.(B_off * 1e6; sigdigits = 4), " μT (closed form ", round(Bz_exact(0.05) * 1e6; sigdigits = 4), " μT); the transverse parts cancel by symmetry")
+B_ax = biot_savart([0.0, 0.0, 0.05], loop_points(R_loop, 128), I_loop)
+println("on the axis at z = 5 cm: ", round.(B_ax * 1e6; sigdigits = 4), " μT (closed form ", round(Bz_exact(0.05) * 1e6; sigdigits = 4), " μT), relative error ", round(B_ax[3] / Bz_exact(0.05) - 1; sigdigits = 2))
+@assert B_ax[3] > 0                                   # a counter-clockwise current gives B along +z
+@assert abs(B_ax[3] / Bz_exact(0.05) - 1) < 2e-4
+dBz(z) = -3 * mu0 * I_loop * R_loop^2 * z / (2 * (R_loop^2 + z^2)^2.5)    # T/m, derivative of Bz_exact
+r_n = 0.002              # m, just off the axis
+B_n = biot_savart([r_n, 0.0, 0.05], loop_points(R_loop, 128), I_loop)
+Br_pred = -(r_n / 2) * dBz(0.05)                      # T, B_r = -(r/2) dBz/dz near the axis (from div B = 0)
+println("2 mm off the axis at z = 5 cm: B_r = ", round(B_n[1] * 1e6; sigdigits = 4), " μT, -(r/2) dBz/dz = ", round(Br_pred * 1e6; sigdigits = 4), " μT, relative difference ", round(B_n[1] / Br_pred - 1; sigdigits = 2))
+@assert abs(B_n[1] / Br_pred - 1) < 3e-4
 
 d_w = 0.1                # m, distance from the wire
 Lh = 0.5                 # m, half-length of the wire
@@ -572,6 +565,11 @@ Bw_exact = mu0 * I_loop / (4π * d_w) * 2Lh / sqrt(Lh^2 + d_w^2)    # T
 Bw = biot_savart([d_w, 0.0, 0.0], wire_points(Lh, 64), I_loop)
 println("1 m wire at 10 cm: sum ", round.(Bw * 1e6; sigdigits = 5), " μT, closed form ", round(Bw_exact * 1e6; sigdigits = 5), " μT, relative error ", round(Bw[2] / Bw_exact - 1; sigdigits = 2))
 @assert abs(Bw[2] / Bw_exact - 1) < 1e-4
+z_w = 0.3                # m, off-centre point: the ends are 0.2 m and 0.8 m away along the wire
+Bw_off_exact = mu0 * I_loop / (4π * d_w) * ((Lh - z_w) / sqrt((Lh - z_w)^2 + d_w^2) + (Lh + z_w) / sqrt((Lh + z_w)^2 + d_w^2))    # T
+Bw_off = biot_savart([d_w, 0.0, z_w], wire_points(Lh, 64), I_loop)
+println("same wire, point 30 cm from the middle: relative error ", round(Bw_off[2] / Bw_off_exact - 1; sigdigits = 2))
+@assert abs(Bw_off[2] / Bw_off_exact - 1) < 5e-4
 Bw_inf = mu0 * I_loop / (2π * d_w)       # T, infinitely long wire
 for Lh2 in [1.0, 10.0, 100.0]
     B_wire = biot_savart([d_w, 0.0, 0.0], wire_points(Lh2, 20000), I_loop)
@@ -594,9 +592,7 @@ println("force on 1 m of wire 2 (1 A each): ", F, " N; μ0 I1 I2 / (2π d) = ", 
 @assert F[1] < 0 && abs(F[1] / (-mu0 / (2π * d_w)) - 1) < 1e-4
 ```
 
-The loop error falls by 4 each time $N$ doubles, and at $N = 128$ it is $5\times10^{-4}$,
-inside our $10^{-3}$. The wire at 64 pieces is within $10^{-5}$ of the closed form,
-and our $10^{-4}$ tolerance is more than 20 times the observed error. The long-wire
+The loop error falls by 4 each time $N$ doubles, and at $N = 128$ it is $5\times10^{-4}$, inside our $10^{-3}$. On the axis at 5 cm the 128-sided sum is $5\times10^{-5}$ from the closed form (tolerance $2\times10^{-4}$) with $B_z > 0$, as intended; 2 mm off the axis $B_r$ matches $-(r/2)\,\partial B_z/\partial z$ to $10^{-4}$ (tolerance $3\times10^{-4}$). The wire at 64 pieces is within $10^{-5}$ of the closed form at its middle (tolerance $10^{-4}$) and $6\times10^{-5}$ opposite the off-centre point (tolerance $5\times10^{-4}$). The long-wire
 shortfall matches $d^2/2L^2$: the infinite-wire formula is a limit, and we see how fast.
 The force on wire 2 points along $-x$, toward wire 1, so parallel currents attract, at
 $2.0\times10^{-6}$ N per metre; the finite length of wire 1 (100 m) accounts for the
@@ -628,8 +624,8 @@ checks notice. The solutions give the table. In short: a rotation whose sign is
 flipped passes the speed, radius and period checks and is caught only by the sense of rotation and the drift; a rotation
 angle wrong by the factor in `t` (no $1/2$) is caught by the period, the radius and the
 drift but not by the speed; and a missing half kick passes everything except the
-$\vec E\times\vec B$ drift. The speed check alone catches only a rotation that is not a rotation. We
-ran each of these mutations through the chapter's own cells, and each one fails an assertion.
+$\vec E\times\vec B$ drift. The speed check alone catches only a rotation that is not a rotation. We ran each mutation through the chapter's own cells, and each fails an assertion.
+The field sum was mutated too: evaluating $\vec d$ from the start of each piece instead of its middle, reversing the loop, and changing the dependence on $\vec d$ are all caught by the on-axis, off-axis and off-centre-wire asserts. One fault is invisible to every uniform-field check: evaluating `B` at `x - v*dt/2`, before the first half drift. Only the bottle's turning-point assert notices, so the structure of the step in a non-uniform field is tested only there.
 
 ## Exploration
 
@@ -690,6 +686,10 @@ vpar = [dot(Vt[:, i], B_bottle(Xt[:, i])) / Bt[i] for i in 1:size(Xt, 2)]       
 mu_t = m_electron * (speeds(Vt) .^ 2 .- vpar .^ 2) ./ (2 * Bt)                          # J/T, the magnetic moment
 println("μ at the start ", round(mu_t[1]; sigdigits = 4), " J/T; largest relative spread over the run ", round((maximum(mu_t) - minimum(mu_t)) / mu_t[1]; sigdigits = 3))
 println("local maxima of μ in the first 10 gyrations at the middle field: ", count(i -> mu_t[i] > mu_t[i-1] && mu_t[i] > mu_t[i+1], 2:400))
+wid = [(maximum(mu_t[i:i+39]) - minimum(mu_t[i:i+39])) / mu_t[1] for i in 1:length(mu_t)-39]    # spread of μ in each 40-step window
+zmid = [Xt[3, i+20] for i in 1:length(mu_t)-39]                                              # z at the middle of each window
+i0, i1 = argmin(abs.(zmid)), argmax(abs.(zmid))                                              # windows nearest z = 0 and a turning point
+println("40-step spread of μ: ", round(wid[i0]; sigdigits = 2), " near z = ", round(zmid[i0] * 1e3; sigdigits = 2), " mm (|v_par|/v = ", round(abs(vpar[i0+20]) / speed; sigdigits = 2), "), ", round(wid[i1]; sigdigits = 2), " near z = ", round(zmid[i1] * 1e3; sigdigits = 4), " mm (|v_par|/v = ", round(abs(vpar[i1+20]) / speed; sigdigits = 2), ")")
 cz = upward_crossings((0:nb) * dt, Xt[3, :])
 println("bounce period ", round.(diff(cz) * 1e6; digits = 4), " μs; largest relative speed change ", round(maximum(abs.(speeds(Vt) ./ speed .- 1)); sigdigits = 2))
 ```
@@ -729,18 +729,13 @@ that level *at this gyroradius*, not exactly. It is computed from the electron's
 position and velocity, not from its guiding centre, and it oscillates about once per
 gyration (the cell counted 11 local maxima in the first 10 gyrations at the middle field), too fast for the figure to resolve. The plotted
 band is that oscillation, widest each time the electron crosses the middle and
-narrowest at the turning points; we did not investigate why. We see no trend over the run, but we ran only about 2.75 bounces, and the invariant is
+narrowest at the turning points: over 40 steps the spread is $5\times10^{-4}$ near $z=0$ and
+$6.5\times10^{-5}$ near a turning point, as the cell prints, where $|v_\parallel|/v$ is 0.5 and 0.00078. The width seems to follow
+the parallel velocity, but we did not test that, and we did not investigate why. We see no trend over the run, but we ran only about 2.75 bounces, and the invariant is
 asymptotic: a longer time can accumulate more. The problems vary the speed to show how the spread grows with the gyroradius.
 
 ::: {#nte-boris .callout-note title="Computational idea: structure-preserving integration"}
-Some quantities a simulation should keep exactly, whatever the step. A magnetic
-force turns a velocity without changing its length, so kinetic energy must not
-change. Euler's method adds a piece perpendicular to the velocity at every step and
-so multiplies the energy by $1 + (\omega\,\mathrm{dt})^2$; it spirals outward for any
-step. The Boris method builds the turn into the update: half an electric kick, a
-rotation through an angle that preserves length exactly, and half a kick again. The
-speed is then conserved to rounding and the cost is a phase error, second order in
-`dt`. A method that respects the structure of the physics removes a whole kind of
+Some quantities a simulation should keep exactly, whatever the step. A magnetic force turns a velocity without changing its length, so kinetic energy must not change. Euler's method adds a piece perpendicular to the velocity at every step and so multiplies the energy by $1 + (\omega\,\mathrm{dt})^2$; it spirals outward for any step. The Boris method builds the turn into the update: half an electric kick, a rotation that preserves length exactly, and half a kick again. The speed is then conserved to rounding and the cost is a phase error, second order in `dt`. A method that respects the structure of the physics removes a whole kind of
 error and gives up nothing in order, but it is not better at everything: choose it for
 the question asked.
 :::
@@ -820,34 +815,38 @@ end
 ```
 
 **Modify 4.** The variants below were run through the chapter's checks (80 steps per
-gyration; the drift at 100 steps per gyration for the proton). Each entry is
+gyration and ten gyrations, as in the chapter; the drift at 100 steps per gyration for the proton). Each entry is
 the relative speed change, the relative period error, the relative radius error, the
 proton's $xv_y - yv_x$ and the relative drift error:
 
 | variant | speed | period | radius | sense | drift |
 |---|---|---|---|---|---|
-| correct | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | 3.29e-4 |
-| rotation sign flipped | 4.4e-16 | 5.14e-4 | -6.5e-7 | **+96.7** | **-2.00** |
+| correct | 6.7e-16 | 5.14e-4 | -6.5e-7 | -96.7 | 3.29e-4 |
+| rotation sign flipped | 6.7e-16 | 5.14e-4 | -6.5e-7 | **+96.7** | **-2.00** |
 | `t` without the 1/2 | 6.7e-16 | **-0.499** | **-0.500** | -104.0 | **-0.499** |
-| `s = t` | **0.22** | **0.997** | **0.937** | -333.8 | **0.997** |
-| only the first half kick | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-0.500** |
-| no electric kicks | 4.4e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-1.00** |
+| `s = t` | **0.46** | **0.997** | **0.937** | -333.8 | **0.997** |
+| only the first half kick | 6.7e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-0.500** |
+| no electric kicks | 6.7e-16 | 5.14e-4 | -6.5e-7 | -96.7 | **-1.00** |
 
-(A bold entry fails its check; the period and radius are measured over four gyrations.) So the flipped sign is invisible to speed, radius and period and is caught by
+(A bold entry fails its check.) So the flipped sign is invisible to speed, radius and period and is caught by
 the sense of rotation and the drift. A rotation angle that is wrong by a factor 2 is caught by
 the period, the radius and the drift, but not by the speed. The speed check catches only
 `s = t`, which is not a rotation. The two missing-kick variants are caught only by the
-drift. The code is `boris_variant`, with the five changes as keyword flags.
+drift. One more variant, evaluating `B` at the position before the first half drift, passes every one of these checks; only the bottle's turning-point assert fails it, so non-uniform-field structure is exercised only by the bottle. The code is `boris_variant`, with the five changes as keyword flags and `if` statements that skip a kick when it is not wanted.
 
 ```julia
 function boris_variant(; flip = false, half = true, s_is_t = false, first_kick_only = false, no_kicks = false)
     return function (x, v, dt, qm, E, B)
         x = x + v * dt / 2
-        no_kicks || (v = v + qm * E(x) * dt / 2)
+        if !no_kicks
+            v = v + qm * E(x) * dt / 2
+        end
         t = qm * B(x) * dt / (half ? 2 : 1)
         s = s_is_t ? t : 2t / (1 + dot(t, t))
         v = flip ? v + cross(s, v + cross(t, v)) : v + cross(v + cross(v, t), s)
-        (no_kicks || first_kick_only) || (v = v + qm * E(x) * dt / 2)
+        if !(no_kicks || first_kick_only)
+            v = v + qm * E(x) * dt / 2
+        end
         x = x + v * dt / 2
         return x, v
     end
@@ -896,8 +895,6 @@ particle is, or keep the phase (RK4 at a fine step) and lose energy, so the righ
 depends on the question. Speed, radius and period could not see a sign error: a rotation
 in the wrong sense has the same length, the same radius and the same period. Only the
 sense of rotation and the drift could, and the drift needed the electric field. Boris
-conserving the speed is a property of the *method*, true by construction, and the
-real tests were the period (and its order), the drift, the Biot-Savart sums against closed forms
-and the bottle.
+conserving the speed is a property of the *method*, true by construction; the real tests were the period (and its order), the drift, the Biot-Savart sums against closed forms and the bottle.
 
 :::
