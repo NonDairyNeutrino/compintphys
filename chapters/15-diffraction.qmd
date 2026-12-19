@@ -74,6 +74,27 @@ the Bessel function pattern. Nothing above uses a computer yet: we need the sums
 thickness $t$ travels an extra $2nt$ in the film, and one of the two reflections turns the wave upside
 down, so the film looks bright where $2nt = (m+\tfrac12)\lambda$. Chapter 14 mentioned this; Problem 5 builds the colour.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 15.1"}
+The Fresnel number is $a^2/(\lambda L)$. By hand: if we double the slit width $a$
+and leave the wall at 1.5 m, what does it do to the Fresnel number? At what
+distance $L$ would the 0.1 mm slit have a Fresnel number of 1? Does the
+far-field formula still look safe for the wider slit?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.1"}
+The Fresnel number grows as $a^2$, so doubling $a$ multiplies it by 4: from
+0.0105 to 0.0421, still far below 1. It reaches 1 when $L = a^2/\lambda$, which
+is 15.8 mm for the 0.1 mm slit. So the wall would have to come within about
+16 mm of the slit before the far-field picture is clearly gone, and the far
+field is a very safe description at 1.5 m.
+
+```julia
+println(a^2 / (λ * L), "  ", (2a)^2 / (λ * L), "  ", 1e3 * a^2 / λ, " mm")
+```
+:::
+
 ## The computational model
 
 ### The numbers worth predicting
@@ -413,6 +434,51 @@ println("same sources with the screen at 2 cm: largest |ΔI| = ", maximum(abs.(I
 The two agree to $1.4\times10^{-3}$ at 1.5 m (we allow $5\times10^{-3}$: the far-field approximation plus a 21-point quadrature) and differ by 0.995 at 2 cm. So
 the Fraunhofer formula is an approximation with a range, and the check is able to fail.
 
+::: {.callout-note title="Exercise 15.2"}
+The coverage rule is meant to handle widths that are not a whole number of samples. Make the slit
+101 $\mu$m wide with `slit(x, 0.0, 101e-6, dx)`. Predict where the first dark fringe falls, then find it with
+`zero_crossings`. How many samples would the hard-edged test `abs.(x) .<= a101 / 2` use?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.2"}
+The first dark fringe is at $\lambda L/a$ = 9.401 mm, 1% closer than the 9.495 mm of the 100 $\mu$m slit, and the coverage rule finds exactly that. The
+hard-edged test uses 51 samples (102 $\mu$m), the same as for the 100 $\mu$m slit, so it cannot tell the two widths apart at all.
+
+```julia
+a101 = 101e-6
+_, E101 = fraunhofer(slit(x, 0.0, a101, dx), dx; λ, L)
+z101 = filter(>(0), zero_crossings(y1, E101))[1]
+println(round(1e3 * z101; digits = 3), " mm against λL/a = ", round(1e3 * λ * L / a101; digits = 3), " mm")
+println(sum(abs.(x) .<= a101 / 2), " samples in the hard-edged version")
+```
+:::
+
+::: {.callout-note title="Exercise 15.3"}
+Two slits do not have to be equally open. Make the second slit half as transparent:
+`A_uneq = slit(x, -d/2, a, dx) .+ 0.5 .* slit(x, d/2, a, dx)`. The fields then
+add as 1 and 0.5 where the fringes are bright and subtract where they are dark. Predict the
+intensity at the centre relative to the equal-slit case, and the fringe contrast
+$(I_\text{max} - I_\text{min})/(I_\text{max} + I_\text{min})$ between $y = 0$ and the first dark
+position $y = \lambda L/(2d)$. Then run it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.3"}
+At the centre the fields add to $1 + 0.5 = 1.5$ against 2 for equal slits, so the intensity is $(1.5/2)^2 = 0.5625$ of the equal-slit value. At the
+first dark position the fields subtract to $1 - 0.5 = 0.5$, so the contrast is $(2.25 - 0.25)/(2.25 + 0.25) = 0.8$ instead of 1. The run gives
+0.5625 for the first and 0.806 for the second; the small excess over 0.8 is the single-slit envelope, which is a little lower at the first dark position than at the centre. The fringes do not
+disappear, they only wash out: unequal sources can never cancel.
+
+```julia
+A_uneq = slit(x, -d / 2, a, dx) .+ 0.5 .* slit(x, d / 2, a, dx)
+yu, Eu = fraunhofer(A_uneq, dx; λ, L)
+Iu = abs2.(Eu)
+at(I, yv) = I[argmin(abs.(yu .- yv))]
+println(at(Iu, 0.0) / at(abs2.(E2), 0.0))
+Imax, Imin = at(Iu, 0.0), at(Iu, λ * L / (2d))
+println((Imax - Imin) / (Imax + Imin))
+```
+:::
+
 ### Gratings
 
 `grating` makes `Nslit` slits a distance `d` apart. We measure the full width at half maximum (FWHM) of the central peak
@@ -635,6 +701,61 @@ fig
 The FFT and the Airy formula agree to $4\times10^{-5}$ over 12 mm, which includes six dark rings at 2.32, 4.24, 6.15, 8.05, 9.95 and 11.85 mm (@fig-2d, right). About 84% of the light
 falls inside the first dark ring. The rectangle's pattern (middle) is narrower along the aperture's long side (x), as the 1-D slit result says: wide opening, narrow pattern.
 
+::: {.callout-note title="Exercise 15.4"}
+A 3-slit grating should have $N - 2 = 1$ dim maximum between neighbouring principal ones. The intensity of $N$ narrow slits
+goes as $\sin^2(N\phi)/\sin^2\phi$, which is $N^2$ at a principal maximum and 1 midway between two of them
+(at $\phi = \pi/2$). Predict the height of the dim maximum relative to the central peak,
+including the single-slit envelope $\mathrm{sinc}^2(a/(2d))$ at that point, then check it with `grating(3; d, a, x = xg, dx)` and `local_maxima`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.4"}
+Without the envelope the dim maximum is $1/N^2 = 1/9$ of the central peak; the envelope at half an order is 0.9675, which gives 0.1075. The FFT finds one dim maximum, at 0.948 mm (half of $\lambda L/d = 1.899$ mm),
+of height 0.1075.
+
+```julia
+yg, Eg = fraunhofer(grating(3; d, a, x = xg, dx), dx; λ, L)
+Ig = abs2.(Eg) ./ maximum(abs2.(Eg))
+between = (yg .> 0.02 * λ * L / d) .& (yg .< 0.98 * λ * L / d)
+mx = local_maxima(yg[between], Ig[between]; floor = 0.0)
+println(round.(1e3 .* mx; digits = 3), "  ", Ig[argmin(abs.(yg .- mx[1]))])
+println(sinc_pi(a / (2d))^2 / 9)
+```
+:::
+
+::: {.callout-note title="Exercise 15.5"}
+Take the aliasing cell to its limit: call `slit_pattern(a, round(Int, 2^13 * 2e-6 / a))`, which samples with `dx` equal to the slit width, so the slit is one sample wide.
+Predict the intensity pattern the transform returns, and the largest difference from $\mathrm{sinc}^2$ over the
+screen of half-width $\lambda L/(2\,\mathrm{d}x)$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.5"}
+One sample of value 1 is a single spike, whose transform has the same size at every frequency, so the pattern is flat: the intensity is exactly 1 everywhere. The true pattern
+falls to $\mathrm{sinc}^2(0.5) = 0.405$ at the edge of this screen, so the largest difference is $1 - 0.405 = 0.595$, and the run gives 0.5947. With one sample across the slit the
+transform has no way to know the slit has any width.
+
+```julia
+ysx, Isx = slit_pattern(a, round(Int, 2^13 * 2e-6 / a))
+println(extrema(Isx), "  ", maximum(abs.(Isx .- sinc_pi.(a .* ysx ./ (λ * L)) .^ 2)))
+```
+:::
+
+::: {.callout-note title="Exercise 15.6"}
+Remove a smaller disc from the middle of the circular aperture, leaving a ring:
+`A_ring = A_circle .- [clamp((D/4 - sqrt(xx^2 + yy^2)) / dx2 + 0.5, 0, 1) for xx in x2, yy in x2]`. The hole has half the diameter. Predict the ratio of the central intensity of the ring's pattern to the disc's,
+using $E(0) \propto$ area, then compute it with `fraunhofer2`. Compare with the ratio of the areas.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.6"}
+The hole removes a quarter of the area, since area goes as diameter squared, so the ring has 0.75 of the disc's area. The central field is proportional to the area, so the central intensity is $0.75^2 = 0.5625$ of the disc's.
+The run gives 0.5625 (the measured area ratio is 0.7500).
+
+```julia
+A_ring = A_circle .- [clamp((D / 4 - sqrt(xx^2 + yy^2)) / dx2 + 0.5, 0, 1) for xx in x2, yy in x2]
+_, Er2 = fraunhofer2(A_ring, dx2; λ, L)
+println(abs2(Er2[i0, i0]) / abs2(Ec2[i0, i0]), "  ", sum(A_ring) / sum(A_circle))
+```
+:::
+
 ## Checking the result
 
 Every check above is an assertion in its cell. Here they are together, with what each one can and cannot see. A check is only
@@ -677,6 +798,42 @@ The last two were our own additions. The no-`ifftshift` row is the reason to loo
 intensity: every intensity check is blind to a shift of the origin, because moving the origin multiplies the transform by a phase. The no-`dx` row shows why we have a
 theorem in the list: Parseval is true for any array, but it is the only place the `dx` factor is *tested*. The no-$\lambda$ row is a warning about our own tests:
 a check whose window contains one point proves nothing, so the sinc check now asserts that its window holds more than 1000 points, and the dark-fringe check catches the mistake independently.
+
+::: {.callout-note title="Exercise 15.7"}
+The two-slit check passes at $10^{-3}$. How sharp is it? Rebuild the product formula with $d = 0.505$ mm (1% too large) and compare
+it with `I2` over the window `win`. Does the assertion still pass? Then find out whether it would notice an error of 0.02% in $d$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.7"}
+The assertion would fail, by a wide margin: the largest difference is 0.036, against 0.00024 for the right $d$ and a tolerance of 0.001. The check is sharp enough that
+a 1% error in $d$ cannot hide. With $d = 0.5001$ mm (0.02% off) the difference is 0.00084, which still passes: so the check resolves $d$ to a few hundredths of a
+percent, and no better. That is what it means to say a tolerance is "real": it tells us how large a mistake the test can see.
+
+```julia
+for dwrong in (0.505e-3, 0.5001e-3)
+    prod_w = cos.(π * dwrong .* y2 ./ (λ * L)) .^ 2 .* sinc_pi.(a .* y2 ./ (λ * L)) .^ 2
+    println(dwrong, "  ", maximum(abs.(I2[win] .- prod_w[win])))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 15.8"}
+The chapter says that finding dark fringes as sign changes of `real(E1)` is "much sharper" than finding minima of the intensity.
+Test the claim for the first dark fringe: take the sample with the smallest `I1` in a few samples either side of $\lambda L/a$, and compare its error
+with that of the zero crossing `zs[1]`. How big is the screen pixel?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 15.8"}
+The screen pixel is 29 $\mu$m. The smallest sample of `I1` is off by 9.3 $\mu$m, and the error can be as large as half a pixel since it can only land on a sample. The zero crossing is interpolated and is off by 0.019 $\mu$m,
+nearly 500 times better. We infer the reason: the intensity is flat at its minimum, so the samples near it barely differ, while the field crosses zero at a slope and a straight line through two samples locates the crossing.
+
+```julia
+i1 = argmin(abs.(y1 .- λ * L / a))
+near1 = i1-3:i1+3
+imin = near1[argmin(I1[near1])]
+println(1e6 * (y1[2] - y1[1]), "  ", 1e6 * (y1[imin] - λ * L / a), "  ", 1e6 * (zs[1] - λ * L / a))
+```
+:::
 
 ## Exploration
 
