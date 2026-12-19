@@ -86,6 +86,42 @@ $V_d = V_a(T_h/T_c)^{1/(\gamma-1)}$, where $a \to b$ is the hot isotherm, $b \to
 an adiabatic expansion, $c \to d$ the cold isotherm and $d \to a$ an adiabatic
 compression.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 9.1"}
+A walker takes a step of $\ell = 1$ μm every $\tau = 1$ ms. By hand: how long
+until its rms displacement $\sqrt{\langle x^2\rangle}$ reaches 1 mm? How long would
+a particle moving steadily at $\ell/\tau$ take?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.1"}
+We need $2Dt = (10^{-3})^2$ with $D = \ell^2/2\tau = 5\times10^{-10}$ m²/s, so
+$t = 1000$ s, against 1 s for steady motion. The rms displacement grows only as
+$\sqrt t$: 1 mm is 1000 steps' worth of $\ell$, which takes $1000^2$ steps, not 1000.
+
+```julia
+ℓ = 1.0e-6; τ_a = 1.0e-3
+D_a = ℓ^2 / (2τ_a)
+println(round((1e-3)^2 / (2D_a); digits = 3), " s diffusing;  ", round(1e-3 / (ℓ / τ_a); digits = 3), " s steady")
+```
+:::
+
+::: {.callout-note title="Exercise 9.2"}
+Halve the side $L$ of the box, keeping $N$ and $T$. Using this section's argument,
+by what factor do the force from one atom ($m v_x^2/L$), the wall area and the
+pressure change? Check against $PV = NkT$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.2"}
+The force per atom doubles (it hits twice as often) and the area falls to a
+quarter, so $P$ rises by $2\times4 = 8$. This agrees with $PV = NkT$: the volume
+falls by $2^3 = 8$ at fixed $NkT$. Run after the chapter's cells:
+
+```julia
+(N * kB * T_gas / (Lbox / 2)^3) / P_ideal(N)     # 8.0
+```
+:::
+
 ## The computational model
 
 ### Random numbers and seeds
@@ -263,6 +299,53 @@ println("each atom hit the right wall ", round(hits_per_atom; digits = 1), " tim
 One run gives one number with an unknown error, so we do not yet claim that the
 simulation reproduces $PV = NkT$; the checks will.
 
+::: {.callout-note title="Exercise 9.3"}
+Cool the gas to 150 K: set `T_gas = 150.0`, recompute `σv`, and run
+`wall_pressure(10_000; seed = 1)`. Predict the pressure, its ratio to
+`P_ideal(10_000)` and the hits per atom, then run it (and restore 300 K after).
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.3"}
+The pressure halves, to 20.78 Pa from 41.56 Pa, and the ratio to the ideal value
+(1.0034) and the 16.0 hits per atom are exactly the same as at 300 K. Atoms are
+slower by $\sqrt2$ but the default `dt` is longer by $\sqrt2$, so with the same seed
+every atom moves the same distance per step and the run replays the same
+trajectories. Each impulse is smaller by $\sqrt2$ and the time is longer by $\sqrt2$,
+which halves $P$.
+
+```julia
+T_gas = 150.0
+σv = sqrt(kB * T_gas / m_He)
+P, hits = wall_pressure(10_000; seed = 1)
+println(round(P; digits = 2), " Pa, ratio to ideal ", round(P / P_ideal(10_000); digits = 4), ", hits per atom ", round(hits; digits = 1))
+T_gas = 300.0                       # restore
+σv = sqrt(kB * T_gas / m_He)
+```
+:::
+
+::: {.callout-note title="Exercise 9.4"}
+The run lasts 240 steps so that each atom hits the wall about 16 times. Predict
+whether 24 steps (about 1.6 hits per atom) changes the mean or the scatter of
+$P/P_\text{ideal}$ over seeds 1 to 40. Then run it, at $N = 10\,000$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.4"}
+Almost nothing changes: the mean is 1.0014 in both runs and the scatter is
+0.0158 against 0.0155 (the standard deviation of 40 numbers is itself uncertain
+by about 11%). Even at 6 steps (0.4 hits per atom) it is only 0.0174. So here the
+scatter comes mainly from the random velocities drawn, which are the same for a given
+seed, and not from the timing of the hits; we infer that from the runs and did not
+isolate it further.
+
+```julia
+for ns in (240, 24, 6)
+    r = [wall_pressure(10_000; seed = s, nsteps = ns)[1] / P_ideal(10_000) for s in 1:40]
+    println("nsteps = ", ns, ": mean ", round(mean(r); digits = 4), ", std ", round(std(r); digits = 4),
+            ", hits per atom ", round(wall_pressure(10_000; seed = 1, nsteps = ns)[2]; digits = 1))
+end
+```
+:::
+
 ### Where does the Maxwell distribution come from?
 
 Atoms that never interact keep the speeds they started with, so the Gaussian
@@ -410,6 +493,24 @@ The same $P = nRT/V$ is what the box simulation tests (with $Nk = nR$). The last
 line is the balloon's secret: with $3.0\times10^{22}$ atoms a $1/\sqrt{N}$ error
 is about $5.8\times10^{-12}$ of the pressure. We do not interpret the leg works
 yet; the checks do.
+
+::: {.callout-note title="Exercise 9.5"}
+Compute the relative error of `leg_work` for the hot isotherm with `n = 10`, 20
+and 40, against $nRT_h\ln(V_b/V_a)$. Simpson's rule has error $\propto n^{-4}$:
+what ratio do you expect between successive errors, and do you get it?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.5"}
+Doubling $n$ should divide the error by $2^4 = 16$. The errors are $4.4\times10^{-5}$,
+$2.9\times10^{-6}$ and $1.9\times10^{-7}$, with ratios 15.0 and 15.7, close to 16.
+
+```julia
+W_exact = n_mol * R_gas * Th * log(Vb / Va)
+errs = [abs(leg_work(V -> isotherm(V, Th), Va, Vb; n = n) - W_exact) / W_exact for n in (10, 20, 40)]
+println(errs)
+println("ratios of successive errors: ", round.(errs[1:2] ./ errs[2:3]; digits = 1))
+```
+:::
 
 ## Checking the result
 
@@ -732,6 +833,54 @@ cycle's hot isotherm, but it must be paid for the heat of re-warming the gas
 (@fig-cycle). That inequality is one example of the bound, not a confirmation
 of it.
 
+::: {.callout-note title="Exercise 9.6"}
+We said that dividing the pressure by the time of one step too few (a 0.4% error)
+passes the check. Simulate that bug on the 40 values in `ratios` by multiplying
+them by `240 / 239`, and compute its distance from 1 in standard errors. Estimate
+how many seeds would be needed to catch it at three standard errors, then try
+seeds 1 to 160.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.6"}
+With 40 seeds the bugged pressure is 2.28 standard errors from 1, so the
+assertion passes. We need $3\,\text{std}/\sqrt R < 0.0042$, so $R > 123$. With 160
+seeds the distance is 4.19 standard errors and the assertion would fail. A check
+sees a bug only when the error bar is made smaller than the bug.
+
+```julia
+ratios_bug = ratios .* (240 / 239)
+println("R = 40: ", round((mean(ratios_bug) - 1) / (std(ratios_bug) / 40^0.5); digits = 2), " standard errors")
+println("seeds needed: ", round((3 * std(ratios) / (240 / 239 - 1))^2))
+ratios160 = [wall_pressure(N; seed = s)[1] / P_ideal(N) for s in 1:160]
+bug160 = ratios160 .* (240 / 239)
+println("R = 160: ", round((mean(bug160) - 1) / (std(bug160) / sqrt(160)); digits = 2), " standard errors")
+```
+:::
+
+::: {.callout-note title="Exercise 9.7"}
+The squared Gaussian gave a relative error $\sqrt{2/N}$ for the pressure, and
+$x_\text{end}^2/(2t)$ is also a squared, roughly Gaussian, number. Predict
+`D_se / D_exact` for the 2000 walkers, compare it with the value for seeds 1 to 3, and
+say how many walkers would make three standard errors only 1% of $D$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.7"}
+The prediction is $\sqrt{2/2000} = 0.0316$. Seeds 1 to 3 give 0.0328, 0.0322 and
+0.0319, within a few percent. Three standard errors equal 1% when
+$\sqrt{2/M} = 1/300$, i.e. $M = 2\cdot300^2 = 180\,000$ walkers: 90 times more
+than we used, which is why this check stays blunt.
+
+```julia
+println("sqrt(2/M) = ", round(sqrt(2 / M); digits = 4))
+for s in 1:3
+    xs = walk(M, nsteps; step_len = step_len, seed = s)
+    ds = xs[:, end] .^ 2 ./ (2 * t[end])
+    println("seed ", s, ": D_se/D = ", round(std(ds) / sqrt(M) / D_exact; digits = 4))
+end
+println("walkers for 3 se = 1% of D: ", round(Int, 2 * 300^2))
+```
+:::
+
 ## Exploration
 
 We found a $1/\sqrt{N}$ error. Where does that matter in the physics?
@@ -837,6 +986,26 @@ times more samples buys only ten times less error. A seed makes a run reproducib
 not correct. To test a random estimate, report its standard error, compare in
 standard errors, and assert a tolerance of a few of them; a check that cannot
 fail, or one so loose that a wrong factor of two passes, tests nothing.
+:::
+
+::: {.callout-note title="Exercise 9.8"}
+For $N = 10$ the late fraction in the left half reached 0.0. If each atom is in
+the left half with probability 1/2 independently, a fraction of 0.1 or less means
+at most one of ten atoms. Predict how often that happens, then count it over the
+late steps (361 on) of `expand(10; seed = s)` for seeds 1 to 40.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 9.8"}
+The chance of 0 or 1 atoms on the left is $(1 + 10)/2^{10} = 1.07\%$. The runs give
+$1.10\% \pm 0.10\%$ of the late looks (the standard error is from the 40 seeds),
+so the fluctuations of the simulated gas match independent coin flips. Such looks
+are not rare for ten atoms, one in a hundred, and the same arithmetic makes them
+impossible for $10^{22}$ atoms.
+
+```julia
+late10 = [mean(expand(10; seed = s)[361:end] .<= 0.1) for s in 1:40]
+println(round(mean(late10); digits = 4), " ± ", round(std(late10) / sqrt(40); digits = 4), ";  binomial ", round(11 / 1024; digits = 4))
+```
 :::
 
 ## Problems
