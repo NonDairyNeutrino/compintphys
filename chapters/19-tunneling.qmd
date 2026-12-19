@@ -46,36 +46,6 @@ For $E > V_0$ replace $\kappa$ by $q = \sqrt{2m(E - V_0)}/\hbar$, $\sinh$ by $\s
 $$T_\text{packet} = \int |\phi(k)|^2\,T(E_k)\,\mathrm{d}k, \qquad |\phi(k)|^2 \propto e^{-(k-k_0)^2/(2\sigma_k^2)}.$$
 We will compare with both and see which wins, and when.
 
-Try these before moving on.
-
-::: {.callout-note title="Exercise 19.1"}
-By hand and one line of code: after how many femtoseconds does a free packet with $\sigma_0 = 1$ nm have twice its original width? Solve the spreading law for $t$, then check by putting your $t$ back into `sigma_exact` (defined in the spreading cell below).
-:::
-
-::: {.callout-tip collapse="true" title="Answer 19.1"}
-Setting $\sigma = 2\sigma_0$ gives $1 + (\hbar t/2m\sigma_0^2)^2 = 4$, so $t = 2\sqrt3\,m\sigma_0^2/\hbar = 29.92$ fs. Putting it back gives $\sigma = 2.0000$ nm. The packet doubles in about 30 fs, which is the time an electron of 1 eV needs to cross 18 nm.
-
-```julia
-t2 = 2 * sqrt(3) * m * 1.0^2 / hbar
-println(t2, " fs; sigma = ", sigma_exact(t2; sigma0 = 1.0))
-```
-:::
-
-::: {.callout-note title="Exercise 19.2"}
-Use the formula for $T$ to compare an electron with a proton (1836 times heavier, so $\hbar^2/2m$ is 1836 times smaller) of the same 1 eV, meeting the 2 eV, 0.5 nm barrier. Predict first: is the proton's $T$ smaller by a factor of about 40, or by many orders of magnitude? Then compute both.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 19.2"}
-Many orders of magnitude. The heavier mass raises $\kappa$ by $\sqrt{1836} = 43$, but $T$ depends on $e^{-2\kappa a}$, so the exponent grows by that factor: $2\kappa a$ goes from 5.12 to 219.5. The electron has $T = 0.02355$ and the proton $T = 1.8\times10^{-95}$.
-
-```julia
-for (name, mass_ratio) in (("electron", 1.0), ("proton", 1836.15))
-    kap = sqrt((2.0 - 1.0) / (hbar2_2m / mass_ratio))
-    Tp = 1 / (1 + 2.0^2 * sinh(kap * 0.5)^2 / (4 * 1.0 * (2.0 - 1.0)))
-    println(name, ": kappa = ", round(kap; digits = 3), " 1/nm, T = ", Tp)
-end
-```
-:::
 
 ## The computational model
 
@@ -102,6 +72,22 @@ println("E = 1 eV: k = ", round(k_of_E(1.0); digits = 4), " 1/nm, wavelength = "
 The last two lines check the units: an electron of 1 eV has a wavelength of 1.23 nm and moves at 0.593 nm/fs, or 593 km/s. The `@assert` computes the speed again in SI, $\sqrt{2\,(1\ \text{eV})/m_e}$ in m/s, and converts (1 m/s is $10^{-6}$ nm/fs). The tolerance is $10^{-9}$ nm/fs: the same constants written two ways agree to round-off, and a slip in the factors $10^{15}$ or $10^{18}$ would not. This is the only place the conversion is tested. The simulation and the formulas below both use `hbar2_2m`, so no later comparison could see a wrong one.
 
 The wave function is now a *complex* vector, so new Julia is needed. Chapters 12 and 15 gave us `im`, `cis(θ)` ($=e^{i\theta}$), `abs2(z)` ($=|z|^2$, with no square root) and `real`. Two more are needed. `conj(z)` is the complex conjugate $\psi^*$, which we need for the mean energy $\int\psi^*H\psi\,\mathrm{d}x$. And `sum(abs2, psi)` sums `abs2` of every entry, a function given as the first argument of `sum`. Broadcasting (`.*`, `@.`) works on complex arrays just as on real ones.
+
+::: {.callout-note title="Exercise 19.1"}
+Use the formula for $T$ to compare an electron with a proton (1836 times heavier, so $\hbar^2/2m$ is 1836 times smaller) of the same 1 eV, meeting the 2 eV, 0.5 nm barrier. Predict first how its $T$ compares with the electron's, then compute both.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 19.1"}
+The proton's $T$ is smaller by many orders of magnitude. The heavier mass raises $\kappa$ by $\sqrt{1836} = 43$, but $T$ depends on $e^{-2\kappa a}$, so the exponent grows by that factor: $2\kappa a$ goes from 5.12 to 219.5. The electron has $T = 0.02355$ and the proton $T = 1.8\times10^{-95}$.
+
+```julia
+for (name, mass_ratio) in (("electron", 1.0), ("proton", 1836.15))
+    kap = sqrt((2.0 - 1.0) / (hbar2_2m / mass_ratio))
+    Tp = 1 / (1 + 2.0^2 * sinh(kap * 0.5)^2 / (4 * 1.0 * (2.0 - 1.0)))
+    println(name, ": kappa = ", round(kap; digits = 3), " 1/nm, T = ", Tp)
+end
+```
+:::
 
 ### Grid, Hamiltonian, packet
 
@@ -225,36 +211,6 @@ The norm differs from 1 by round-off only, accumulated over 1000 steps; the tole
 
 Be honest about these two checks. The norm is conserved *by construction*, as is the mean energy: $\psi_\text{new}$ is a function of $H$ applied to $\psi$, so $\langle H\rangle$ cannot change either. They show that we typed the two signs, the factorisation and a Hermitian $H$ correctly. They say nothing about whether the packet moves at the right speed, spreads at the right rate or is transmitted by the right amount. For those we need checks that are not built in.
 
-::: {.callout-note title="Exercise 19.3"}
-Crank-Nicolson keeps the norm at 1 for every $\mathrm{d}t$. Does that mean we can take a big step? Rebuild the stepper with `dt = 5.0` (50 times larger), run 20 steps (the same 100 fs as before) on the packet of the grid cell, and print the norm error and the distance moved against `v_g * 100`.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 19.3"}
-No. The norm error is $5\times10^{-15}$, so the method is still stable and unitary, but the packet has moved only 3.85 nm instead of 59.3 nm. Each step rotates the phase of an eigenstate by $-2\arctan(aE)$, not by $-E\,\mathrm{d}t/\hbar$, and at this step the two are very different. The group velocity is cut by $1/(1 + (\omega\,\mathrm{d}t/2)^2) = 0.065$ (with $\omega = 1.52$ fs$^{-1}$), which matches $3.85/59.3$. The unitarity check cannot see that.
-
-```julia
-F5, B5 = make_cn(H; dt = 5.0)
-p5 = evolve(F5, B5, psi, 20)
-println("norm - 1 = ", norm2(p5; dx) - 1)
-println("moved ", mean_x(p5, x; dx) - mean_x(psi, x; dx), " nm, expected ", v_g * 100)
-```
-:::
-
-::: {.callout-note title="Exercise 19.4"}
-Make a packet that starts at $x_0 = +30$ nm with wave number $-k_0$, and evolve it 1000 steps with the same `F` and `B`. Predict the distance moved (sign and the percentage error against $-v_g\cdot100$) before you run it.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 19.4"}
-It moves 58.33 nm to the left, 98.34 % of $-v_g\cdot100 = -59.31$ nm: the same 1.66 % shortfall, because `H` is real and symmetric under $x \to -x$, so the left-going packet is a mirror image of the right-going one. The norm error is $-2\times10^{-14}$.
-
-```julia
-psi_L = gaussian_packet(x; x0 = 30.0, k0 = -k0, sigma, dx)
-psi_L1000 = evolve(F, B, psi_L, 1000)
-movedL = mean_x(psi_L1000, x; dx) - mean_x(psi_L, x; dx)
-println("moved ", movedL, " nm; ratio ", movedL / (-v_g * 100), "; norm - 1 = ", norm2(psi_L1000; dx) - 1)
-```
-:::
-
 ## Checking the result
 
 ### Group velocity
@@ -271,6 +227,36 @@ println("relative difference ", moved / (v_g * 100) - 1)
 ```
 
 The simulated packet is 1.7 % short. That is not noise, and it has two parts that we can compute. Grid dispersion cuts the group velocity by $\sin(k\,\mathrm{d}x)/(k\,\mathrm{d}x) = 0.98907$ (minus 1.09 %), and Crank-Nicolson's phase error by $1/(1 + (\omega\,\mathrm{d}t/2)^2) = 0.99426$ with $\omega = E/\hbar = 1.52$ fs$^{-1}$ (minus 0.57 %). The product is 0.98339, or $-1.66\,\%$, which is what we see. We used the coarse $\mathrm{d}x = 0.05$ nm and $\mathrm{d}t = 0.1$ fs on purpose, to make the dispersion visible. The tolerance of 2 % is those two effects. The later runs use $\mathrm{d}x = 0.0125$ nm, which makes the grid dispersion 16 times smaller, and the spreading cell also uses $\mathrm{d}t = 0.02$ fs, which makes the Crank-Nicolson error 25 times smaller.
+
+::: {.callout-note title="Exercise 19.2"}
+Rebuild the stepper with `dt = 5.0` (50 times larger), run 20 steps (the same 100 fs as before) on the packet of the grid cell, and print the norm error and the distance moved against `v_g * 100`. Is a big step safe?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 19.2"}
+No. The norm error is $5\times10^{-15}$, so the method is still stable and unitary, but the packet has moved only 3.85 nm instead of 59.3 nm. Each step rotates the phase of an eigenstate by $-2\arctan(aE)$, not by $-E\,\mathrm{d}t/\hbar$, and at this step the two are very different. The group velocity is cut by $1/(1 + (\omega\,\mathrm{d}t/2)^2) = 0.065$ (with $\omega = 1.52$ fs$^{-1}$), which agrees with $3.85/59.3$ to about 1 %.
+
+```julia
+F5, B5 = make_cn(H; dt = 5.0)
+p5 = evolve(F5, B5, psi, 20)
+println("norm - 1 = ", norm2(p5; dx) - 1)
+println("moved ", mean_x(p5, x; dx) - mean_x(psi, x; dx), " nm, expected ", v_g * 100)
+```
+:::
+
+::: {.callout-note title="Exercise 19.3"}
+Make a packet that starts at $x_0 = +30$ nm with wave number $-k_0$, and evolve it 1000 steps with the same `F` and `B`. Predict the distance moved (sign and the percentage error against $-v_g\cdot100$) before you run it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 19.3"}
+It moves 58.33 nm to the left, 98.34 % of $-v_g\cdot100 = -59.31$ nm: the same 1.66 % shortfall, because `H` is real and symmetric under $x \to -x$, so the left-going packet is a mirror image of the right-going one. The norm error is $-2\times10^{-14}$.
+
+```julia
+psi_L = gaussian_packet(x; x0 = 30.0, k0 = -k0, sigma, dx)
+psi_L1000 = evolve(F, B, psi_L, 1000)
+movedL = mean_x(psi_L1000, x; dx) - mean_x(psi_L, x; dx)
+println("moved ", movedL, " nm; ratio ", movedL / (-v_g * 100), "; norm - 1 = ", norm2(psi_L1000; dx) - 1)
+```
+:::
 
 ### Spreading
 
@@ -336,6 +322,19 @@ scatter!(ax2, ts, w_sim; color = :darkorange, label = "simulation")
 axislegend(ax2; position = :lt)
 fig
 ```
+
+::: {.callout-note title="Exercise 19.4"}
+By hand and one line of code: after how many femtoseconds does a free packet with $\sigma_0 = 1$ nm have twice its original width? Solve the spreading law for $t$, then check by putting your $t$ back into `sigma_exact` (defined in the spreading cell above).
+:::
+
+::: {.callout-tip collapse="true" title="Answer 19.4"}
+Setting $\sigma = 2\sigma_0$ gives $1 + (\hbar t/2m\sigma_0^2)^2 = 4$, so $t = 2\sqrt3\,m\sigma_0^2/\hbar = 29.92$ fs. Putting it back gives $\sigma = 2.0000$ nm. The packet doubles in about 30 fs, which is the time an electron of 1 eV needs to cross 18 nm.
+
+```julia
+t2 = 2 * sqrt(3) * m * 1.0^2 / hbar
+println(t2, " fs; sigma = ", sigma_exact(t2; sigma0 = 1.0))
+```
+:::
 
 ### Order of accuracy
 
@@ -633,22 +632,6 @@ println(r3.T, " ", T_packet(1.0; sigma = 3.0, V0, a = 1.0), " ", T_exact(1.0; V0
 
 ::: {#nte-unitary-stepping .callout-note title="Computational idea: unitary time stepping"}
 Quantum evolution preserves the total probability, so a numerical method must too. Explicit Euler does not: each step multiplies the norm squared by $1 + (\mathrm{d}t/\hbar)^2\langle H^2\rangle$, and the grid's shortest waves blow up at any step size. Crank-Nicolson, $(1 + iH\,\mathrm{d}t/2\hbar)\psi_\text{new} = (1 - iH\,\mathrm{d}t/2\hbar)\psi_\text{old}$, is a unitary map, so the norm is exact to round-off and the method is second order in $\mathrm{d}t$; each step costs one tridiagonal solve with a matrix factored once. Because conservation is built in, it is a weak test of the answer: check the group velocity, the spreading and the transmission against formulas as well.
-:::
-
-::: {.callout-note title="Exercise 19.8"}
-The exploration above asks how often $T$ returns to 1 above the barrier. Answer it with the formula alone, no simulation: $T = 1$ when $\sin qa = 0$, that is $qa = n\pi$. Predict the energies, then scan `T_exact` from 2.001 to 6 eV on 4000 points and list the local maxima.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 19.8"}
-$qa = n\pi$ gives $E = V_0 + (\hbar^2/2m)(n\pi/a)^2$, which is 3.504 eV for $n = 1$ and 8.016 eV for $n = 2$. Only the first is below 6 eV, and the scan finds a single local maximum, at 3.504 eV, where $T$ rounds to 1.0 at five digits. So in the range of the energy scan $T$ returns to 1 once.
-
-```julia
-Ef = range(2.001, 6.0, length = 4000)
-Tf = [T_exact(E; V0, a = barrier_a) for E in Ef]
-pk = [Ef[i] for i in 2:length(Ef)-1 if Tf[i] > Tf[i-1] && Tf[i] > Tf[i+1]]
-println("maxima at ", round.(pk; digits = 3))
-println(V0 + hbar2_2m * (pi / barrier_a)^2, " ", V0 + hbar2_2m * (2pi / barrier_a)^2)
-```
 :::
 
 ## Problems
