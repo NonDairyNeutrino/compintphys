@@ -175,7 +175,7 @@ Try these before moving on.
 
 ::: {.callout-note title="Exercise 14.1"}
 The flux samples use a 400-interval trapezoid rule. Call `emf_numeric(0.01; n = 4)` instead of
-`n = 400` and compare the central-difference EMF with the exact one, as `emf_error` does. Does the
+`n = 400` and compare the central-difference EMF with `emf_exact`. Does the
 cruder quadrature matter, and does that surprise you, given that the fluxes themselves look fine?
 :::
 
@@ -197,20 +197,18 @@ maximum(abs.(emf4[ok] .- emf_exact.(t4[ok])))   # V: 0.000605
 
 ::: {.callout-note title="Exercise 14.2"}
 Predict, before running, the sum $\sum_i \mathcal E_i\,\mathrm{dts}$ of the *forward*-difference EMF over the
-passage, and the sum of $|\mathcal E_i|\,\mathrm{dts}$. Which is small and which is not? Then check with
+passage: what exactly does it equal, whatever the fluxes in between? Then check with
 `emf_numeric(0.01; kind = :forward)` (leave out the last sample, which is `NaN`).
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 14.2"}
-The sum telescopes: $-\sum(\Phi_{i+1}-\Phi_i) = \Phi_1 - \Phi_\text{end}$, which is zero up to the
-tiny flux at the ends, so the signed sum is $5.0\times10^{-7}$ V s, equal to $\Phi_1-\Phi_\text{end}$ to
-rounding. The absolute sum is $1.83\times10^{-3}$ V s: the flux rises by its peak $0.917$ mWb and falls
-by the same, so $\int|\mathcal E|\,dt \approx 2\Phi_\text{max} = 1.83$ mV s.
+The sum telescopes: $-\sum(\Phi_{i+1}-\Phi_i) = \Phi_1 - \Phi_\text{end}$, so only the first and last
+fluxes matter, whatever the quadrature does in between. Both are tiny, and the sum is $5.0\times10^{-7}$ V s, equal to
+$\Phi_1-\Phi_\text{end}$ to rounding.
 
 ```julia
 t_f, Phi_f, emf_f = emf_numeric(0.01; kind = :forward)
 sum(emf_f[1:end-1]) * 0.01, Phi_f[1] - Phi_f[end]   # 5.01e-7 and 5.01e-7
-sum(abs.(emf_f[1:end-1])) * 0.01, 2 * maximum(Phi_f)  # 0.00183 and 0.00183
 ```
 :::
 
@@ -420,15 +418,33 @@ and 6 ns (use `col` and `peakpos` with a window inside the glass) and compare it
 
 ::: {.callout-tip collapse="true" title="Answer 14.4"}
 The peak moves from 1.8309 m to 2.0304 m, a speed of $0.6651\,c$ against $1/n = 0.6667$: the measured speed is
-0.25% low. We did not test the cause, but the vacuum speed was 0.09% low from numerical dispersion, and the
-narrower pulse in glass should suffer more of it. In glass the wave moves at $c/n$ and the pulse is compressed
+0.23% low. The cause is numerical dispersion: repeating the measurement on finer grids, the glass speed error is
+$-2.28\times10^{-3}$, $-6.2\times10^{-4}$ and $-1.56\times10^{-4}$ at $\mathrm{dz} = 2$, 1 and 0.5 mm, falling by about a factor of 4 per halving. In glass the wave moves at $c/n$ and the pulse is compressed
 by the same factor, which is why it looks narrower in @fig-snapshots.
 
 ```julia
 j1, j2 = col(5.0e-9), col(6.0e-9)
-p1 = peakpos(z, Ei[:, j1]; lo = ki + 5, hi = length(z) - 5)
-p2 = peakpos(z, Ei[:, j2]; lo = ki + 5, hi = length(z) - 5)
+lo = round(Int, z_glass / dz) + 6
+p1 = peakpos(z, Ei[:, j1]; lo, hi = length(z) - 5)
+p2 = peakpos(z, Ei[:, j2]; lo, hi = length(z) - 5)
 (p2 - p1) / ((j2 - j1) * dt) / c_light     # 0.6651
+
+function glass_speed_error(dz_run)         # same run on a grid of spacing dz_run, relative to c/n
+    nz_run = round(Int, 3.0 / dz_run) + 1
+    dt_run = 0.5 * dz_run / c_light
+    zr = (0:nz_run-1) .* dz_run
+    zbr = ((0:nz_run-2) .+ 0.5) .* dz_run
+    eps_run = [zk < z_glass - dz_run / 2 ? 1.0 : n2^2 for zk in zr]
+    lo_run = round(Int, z_glass / dz_run) + 6
+    peaks = map((5.0e-9, 6.0e-9)) do t
+        nstep = round(Int, t / dt_run)
+        Er, _ = run_fdtd(E_amp .* gauss.(zr, z0, σ), E_amp / c_light .* gauss.(zbr .- c_light * dt_run / 2, z0, σ), eps_run;
+                         dz = dz_run, dt = dt_run, nsteps = nstep, every = nstep)
+        return peakpos(zr, Er[:, end]; lo = lo_run, hi = nz_run - 5), nstep
+    end
+    return (peaks[2][1] - peaks[1][1]) / ((peaks[2][2] - peaks[1][2]) * dt_run) / (c_light / n2) - 1
+end
+[glass_speed_error(d) for d in (2e-3, 1e-3, 0.5e-3)]
 ```
 :::
 
@@ -732,13 +748,16 @@ then measure it with `backward_amp`. Does the speed check notice?
 
 ::: {.callout-tip collapse="true" title="Answer 14.6"}
 The correct start is $c\,\mathrm{dt}/2$ behind; no shift is off by one half step and the wrong sign is off by a full
-step, twice as far. If the leak is proportional to the offset, it should double, and it does: $0.016$ V/m, a ratio of 2.0 to the
-unshifted $7.9\times10^{-3}$ (one run, so we have not shown proportionality for other offsets). The speed error is $-1.3\times10^{-3}$,
+step, twice as far. The leak is proportional to the offset, so it should double, and it does: $0.016$ V/m, a ratio of 2.0 to the
+unshifted $7.9\times10^{-3}$. Other offsets agree: shifts of $0, 0.5, 1$ (correct), $1.5, 2$ half-steps give
+leaks of $7.85\times10^{-3}$, $3.92\times10^{-3}$, $5.7\times10^{-6}$, $3.93\times10^{-3}$, $7.85\times10^{-3}$ V/m.
+The speed error of the wrong-sign shift is $-1.3\times10^{-3}$,
 still under the $3\times10^{-3}$ tolerance of the speed cell, so the speed check misses this mistake too.
 
 ```julia
 leak_plus, speed_plus = backward_amp(E_amp / c_light .* gauss.(zb .+ c_light * dt / 2, z0, σ))
 leak_plus, leak_plus / leak_wrong, speed_plus   # 0.016, 2.0, -0.0013
+[backward_amp(E_amp / c_light .* gauss.(zb .- h * c_light * dt / 2, z0, σ))[1] for h in (0, 0.5, 1, 1.5, 2)]
 ```
 :::
 
