@@ -115,11 +115,7 @@ pressure change? Check against $PV = NkT$.
 ::: {.callout-tip collapse="true" title="Answer 9.2"}
 The force per atom doubles (it hits twice as often) and the area falls to a
 quarter, so $P$ rises by $2\times4 = 8$. This agrees with $PV = NkT$: the volume
-falls by $2^3 = 8$ at fixed $NkT$. Run after the chapter's cells:
-
-```julia
-(N * kB * T_gas / (Lbox / 2)^3) / P_ideal(N)     # 8.0
-```
+falls by $2^3 = 8$ at fixed $NkT$.
 :::
 
 ## The computational model
@@ -309,8 +305,8 @@ Cool the gas to 150 K: set `T_gas = 150.0`, recompute `σv`, and run
 The pressure halves, to 20.78 Pa from 41.56 Pa, and the ratio to the ideal value
 (1.0034) and the 16.0 hits per atom are exactly the same as at 300 K. Atoms are
 slower by $\sqrt2$ but the default `dt` is longer by $\sqrt2$, so with the same seed
-every atom moves the same distance per step and the run replays the same
-trajectories. Each impulse is smaller by $\sqrt2$ and the time is longer by $\sqrt2$,
+every atom moves the same distance per step; we expect the same trajectories, but did
+not compare them. Each impulse is smaller by $\sqrt2$ and the time is longer by $\sqrt2$,
 which halves $P$.
 
 ```julia
@@ -842,9 +838,10 @@ seeds 1 to 160.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 9.6"}
-With 40 seeds the bugged pressure is 2.28 standard errors from 1, so the
-assertion passes. We need $3\,\text{std}/\sqrt R < 0.0042$, so $R > 123$. With 160
-seeds the distance is 4.19 standard errors and the assertion would fail. A check
+With seeds 1 to 40 the bugged pressure is 2.28 standard errors from 1, so the
+assertion passes (other seed sets give 1.31, and 4.34 for 160 seeds: the direction
+is robust, the size varies). We need $3\,\text{std}/\sqrt R < 0.0042$, so $R > 123$. With seeds 1 to
+160 the distance is 4.19 standard errors and the assertion would fail. A check
 sees a bug only when the error bar is made smaller than the bug.
 
 ```julia
@@ -854,30 +851,6 @@ println("seeds needed: ", round((3 * std(ratios) / (240 / 239 - 1))^2))
 ratios160 = [wall_pressure(N; seed = s)[1] / P_ideal(N) for s in 1:160]
 bug160 = ratios160 .* (240 / 239)
 println("R = 160: ", round((mean(bug160) - 1) / (std(bug160) / sqrt(160)); digits = 2), " standard errors")
-```
-:::
-
-::: {.callout-note title="Exercise 9.7"}
-The squared Gaussian gave a relative error $\sqrt{2/N}$ for the pressure, and
-$x_\text{end}^2/(2t)$ is also a squared, roughly Gaussian, number. Predict
-`D_se / D_exact` for the 2000 walkers, compare it with the value for seeds 1 to 3, and
-say how many walkers would make three standard errors only 1% of $D$.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 9.7"}
-The prediction is $\sqrt{2/2000} = 0.0316$. Seeds 1 to 3 give 0.0328, 0.0322 and
-0.0319, within a few percent. Three standard errors equal 1% when
-$\sqrt{2/M} = 1/300$, i.e. $M = 2\cdot300^2 = 180\,000$ walkers: 90 times more
-than we used, which is why this check stays blunt.
-
-```julia
-println("sqrt(2/M) = ", round(sqrt(2 / M); digits = 4))
-for s in 1:3
-    xs = walk(M, nsteps; step_len = step_len, seed = s)
-    ds = xs[:, end] .^ 2 ./ (2 * t[end])
-    println("seed ", s, ": D_se/D = ", round(std(ds) / sqrt(M) / D_exact; digits = 4))
-end
-println("walkers for 3 se = 1% of D: ", round(Int, 2 * 300^2))
 ```
 :::
 
@@ -988,17 +961,17 @@ standard errors, and assert a tolerance of a few of them; a check that cannot
 fail, or one so loose that a wrong factor of two passes, tests nothing.
 :::
 
-::: {.callout-note title="Exercise 9.8"}
+::: {.callout-note title="Exercise 9.7"}
 For $N = 10$ the late fraction in the left half reached 0.0. If each atom is in
 the left half with probability 1/2 independently, a fraction of 0.1 or less means
 at most one of ten atoms. Predict how often that happens, then count it over the
 late steps (361 on) of `expand(10; seed = s)` for seeds 1 to 40.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 9.8"}
+::: {.callout-tip collapse="true" title="Answer 9.7"}
 The chance of 0 or 1 atoms on the left is $(1 + 10)/2^{10} = 1.07\%$. The runs give
 $1.10\% \pm 0.10\%$ of the late looks (the standard error is from the 40 seeds),
-so the fluctuations of the simulated gas match independent coin flips. Such looks
+so the simulated gas agrees with the independent-coin-flip estimate (looks within one run are correlated, so this is only a rough check). Such looks
 are not rare for ten atoms, one in a hundred, and the same arithmetic makes them
 impossible for $10^{22}$ atoms.
 
