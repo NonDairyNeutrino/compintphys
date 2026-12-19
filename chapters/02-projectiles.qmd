@@ -308,7 +308,7 @@ predict and measure at a finer step.
 
 ### The three flights
 
-Now all three laws with a small step, `dt = 0.001` s, in Figure @fig-trajectories.
+Now all three laws with a small step, `dt = 0.001` s, in @fig-trajectories.
 For each flight we print where it lands, when, how high the apex was and how
 fast the ball is going on landing.
 
@@ -334,7 +334,7 @@ fig
 Drag does what we expect. The apex drops from 40.8 m to 27.5 m (linear) or
 28.7 m (quadratic), the range falls from 163.1 m to 76.8 m or 90.6 m, and the
 ball lands at 20.3 m/s or 24.5 m/s instead of 40.0 m/s. Look at the shape in
-Figure @fig-trajectories as well. The no-drag arc is symmetric, but each drag
+@fig-trajectories as well. The no-drag arc is symmetric, but each drag
 arc comes down more steeply than it went up.
 
 This is the part where a skeptical reader should stop us. We have three
@@ -444,7 +444,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-Figure @fig-terminal shows the tanh formula lying on top of the blue
+@fig-terminal shows the tanh formula lying on top of the blue
 quadratic curve, so the two agree: the largest difference is 0.0018 m/s. (The
 `@.` in the line for `v_exact` applies every operation after it to each
 element of `t`, as it did in Chapter 1. The sign is negative because down is
@@ -546,7 +546,7 @@ fig
 
 The slope is what Chapter 1 taught us to read: the exponent $p$ in error
 $\propto \mathrm{dt}^p$. Here it is 0.999 for no drag and 0.997 for quadratic
-drag, so both are first order, and Figure @fig-convergence shows the lines
+drag, so both are first order, and @fig-convergence shows the lines
 parallel to the dashed slope-1 line. (We drew that line at twice the first
 no-drag error. Anchored at the data it would sit exactly on the blue curve and
 hide it.) The assertions allow the slope to be off by 0.05. A second-order
@@ -641,7 +641,7 @@ moves down: to 35 degrees for linear drag and to 41 degrees for quadratic
 drag, and the best range is 80.8 m and 91.5 m. One way to see why is that the
 ball is slowed all along its path, and a lower launch angle spends less time
 in the air. (The printout shows the flight time rising with the angle for
-quadratic drag: 3.53 s at 30 degrees, 4.42 s at 40, 5.18 s at 50.) In Figure @fig-angle both drag arches peak to the left of the
+quadratic drag: 3.53 s at 30 degrees, 4.42 s at 40, 5.18 s at 50.) In @fig-angle both drag arches peak to the left of the
 blue one.
 
 The grid is coarse, so we look more closely around the quadratic optimum.
@@ -699,7 +699,7 @@ axislegend(ax; position = :lb)
 fig
 ```
 
-The ragged blue curve in Figure @fig-jagged is the first-point-below-the-ground
+The ragged blue curve in @fig-jagged is the first-point-below-the-ground
 range. Each time the true landing crosses into a new time step, its value
 jumps, with jumps of 0.5 to 0.7 m in the plot. That is bigger than the change of
 less than 0.1 m per half degree that the smooth curve shows near the top. The ragged curve

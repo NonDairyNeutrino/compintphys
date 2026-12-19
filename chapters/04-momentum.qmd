@@ -163,7 +163,7 @@ println("after the collision: v1 = ", round(v1[end]; digits = 4), " m/s, v2 = ",
 ```
 
 We compare these numbers with the paper values in the next section. First we
-look at the collision itself, in Figure @fig-collision. `band!(ax, x, lower,
+look at the collision itself, in @fig-collision. `band!(ax, x, lower,
 upper)` fills the region between two curves, here between zero and the force,
 with the colour `(:gray, 0.3)` (gray at 30 percent opacity). `xlims!` is as
 before, and `position = :rc` in `axislegend` puts the legend at the right edge,
@@ -408,7 +408,7 @@ end
 ```
 
 The errors fall, from about $10^{-2}$ to about $10^{-5}$ N s, but not in the
-tidy straight lines of the smooth case (right panel of Figure @fig-quadrature;
+tidy straight lines of the smooth case (right panel of @fig-quadrature;
 the `title` keyword of `Axis` puts a heading over each panel).
 The left sum and the trapezoid rule give the same number, as they must,
 because the record starts and ends at zero force (that is the assertion).
@@ -760,7 +760,7 @@ println("100 times stiffer: energy change ", round(100 * (0.5 * m_ball * (norm(c
         " percent, angle ", round(acosd(dot(c1, c2) / (norm(c1) * norm(c2))); digits = 1), " degrees")
 ```
 
-In Figure @fig-billiards ball 2 leaves along the line of centres at contact, and
+In @fig-billiards ball 2 leaves along the line of centres at contact, and
 ball 1 leaves perpendicular to it. Two plotting details: `aspect = DataAspect()` makes a metre the same length on
 both axes, so 90 degrees looks like 90 degrees, and `scatter!` marks the
 starting points.

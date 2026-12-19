@@ -262,7 +262,7 @@ println("  Euler-Cromer: ", round(ratioC[end]; digits = 4),
 println("  midpoint:     ", round(ratioM[end]; digits = 4))
 ```
 
-The three methods give three different stories, and Figure @fig-spring-energy
+The three methods give three different stories, and @fig-spring-energy
 shows them. Euler's energy ends at 3.3122 times its starting value. The energy
 we compute should be constant, so this is not physics, it is the method adding
 energy.
@@ -389,7 +389,7 @@ catch.
 Euler's energy grows by a factor of 1.004 per step, and it compounds: after 300
 steps $1.004^{300} = 3.31218$, the 3.3122 we saw. The midpoint factor is much
 smaller, 1.000004 per step, which is why it seemed to hold energy so well in
-Figure @fig-spring-energy. It is also a warning, because 4 millionths per step
+@fig-spring-energy. It is also a warning, because 4 millionths per step
 is not zero.
 
 Chapters 1 and 2 said that a smaller `dt` means a smaller error. That is true at
@@ -512,7 +512,7 @@ println("slope of energy deviation: Euler ", round(loglog_slope(errE_E, dts); di
 @assert abs(loglog_slope(errE_M, dts) - 3) < 0.1
 ```
 
-Figure @fig-spring-convergence has all five points for each method. The call
+@fig-spring-convergence has all five points for each method. The call
 `Legend(fig[1, 2], ax1)` puts the legend in its own cell beside the plot, and
 `linestyle = :dot` and `:dashdot` are two more line styles, so that the three
 reference slopes can be told apart.
@@ -762,7 +762,7 @@ uses no simulation, and the simulation never uses the formula. The largest
 difference printed is 0.55 m/s. The tolerance is 2 m/s, which allows for
 the half-width of the final bracket, 0.5 m/s, and for the integration error.
 
-Figure @fig-escape shows the speeds against $r_\text{far}$. The line
+@fig-escape shows the speeds against $r_\text{far}$. The line
 `10 .^ (0.2:0.05:3)` in its code raises 10 to each value in a range of
 exponents, which gives numbers spaced evenly on a logarithmic axis.
 
@@ -862,7 +862,7 @@ values, and the energy criterion uses no simulation, so it can fail. It is a
 test at four points only, and near the threshold the bead lingers at the top of
 the hump, which is why `tmax = 6` s is stated.
 
-Figure @fig-double-well shows two neighbouring releases, one on each side of
+@fig-double-well shows two neighbouring releases, one on each side of
 the threshold.
 
 ```{julia}

@@ -183,7 +183,7 @@ Why does the hoop lose? Let us see where the mass and the moment of inertia sit
 inside each object. `cumsum` is the running total of a list, as in Chapter 4.
 The area of each strip is `(f[1:end-1] .+ f[2:end]) ./ 2` times `h`, so the
 running total of those is a cumulative trapezoid rule, and `vcat(0.0, ...)` glues
-a zero in front so that there is one entry per radius. Figure @fig-inertia shows
+a zero in front so that there is one entry per radius. @fig-inertia shows
 the fraction of the mass and of $I$ inside each radius.
 
 ```{julia}
@@ -309,7 +309,7 @@ for (j, (name, k)) in enumerate(objects)
 end
 ```
 
-The hoop is last, as on paper. Figure @fig-race shows the race. In the lower
+The hoop is last, as on paper. @fig-race shows the race. In the lower
 panel the objects are drawn at $t = 1.5$ s, each with one spoke to show how far
 it has turned. A circle is the points $(x + R\cos s,\ y + R\sin s)$ for $s$
 from 0 to $2\pi$. The new plotting functions are `vlines!`, the vertical twin
@@ -663,7 +663,7 @@ construction: the drift of $L_O$, around $10^{-12}$ and below. The friction
 terms cancel exactly in the update of $L_O$ whatever $f$ is, so the drift checks
 our arithmetic but not the physics. We assert it is below $10^{-9}$, far above
 rounding, and a wrong sign or factor in the update gives a drift of order 1.
-Figure @fig-spin shows the prediction at work: $v$ rises and $\omega R$ falls in
+@fig-spin shows the prediction at work: $v$ rises and $\omega R$ falls in
 straight lines until they meet, at a time that depends on $\mu$, and then both
 stay at the same speed.
 
@@ -744,7 +744,7 @@ sphere, disk, hoop, at 1.819, 1.883 and 1.942 s. The hoop's time at
 $\mu = 0.1$ (1.942 s) is below its rolling time (2.163 s): sliding is *faster*
 than rolling, because with less friction less of the released energy goes into
 spin (about 0.86 J of spin energy at the bottom, against 1.88 J when rolling, with
-about 0.56 J lost to heat in the sliding, as the printout below the loop shows). Figure @fig-scan shows the whole scan.
+about 0.56 J lost to heat in the sliding, as the printout below the loop shows). @fig-scan shows the whole scan.
 
 ```{julia}
 #| label: fig-scan
