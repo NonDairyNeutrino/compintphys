@@ -37,6 +37,11 @@ Every chapter follows the same pattern:
 7. **Problems** in four tiers: predict-then-run, modify the code,
    build from scratch, and reflection.
 
+Along the way, short **exercises** at the end of each section let you test
+your understanding before moving on, usually by changing a line of code and
+predicting what happens. Each has a collapsed answer beneath it; try the
+exercise first. They are separate from the end-of-chapter problems.
+
 All numerical algorithms are written out in the text. The only shared code
 is a small module that styles figures, so you never need to read it to
 understand the physics.

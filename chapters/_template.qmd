@@ -44,6 +44,25 @@ set_physics_theme!()
      so a wrong physics check fails the build. Do not hide the comparison
      in a helper function. Treat numerical error as a physical quantity. -->
 
+<!-- SECTION EXERCISES: at the end of each teaching section (not the opening
+     question, not Problems) add at most two blocks of 1 to 3 exercises,
+     usually small code changes or predictions. Number them Exercise C.n
+     in order of appearance. The answer is a SIBLING collapsed callout with a
+     plain julia fence (not an executed cell), and every number it quotes
+     must come from code actually run. Use only names defined earlier in the
+     chapter; do not redefine chapter globals in an answer.
+
+::: {.callout-note title="Exercise C.1"}
+What do you expect if you halve `dt`? Try it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer C.1"}
+```julia
+# Code that was actually run; quote its output here.
+```
+:::
+-->
+
 ## Exploration
 
 <!-- Questions that are hard on paper and easy with the code. -->

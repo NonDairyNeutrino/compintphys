@@ -100,6 +100,10 @@ Recorded after drafting; where this differs from A1 to A3, this section wins.
   `eps0`, `c_light`); quantum chapters use eV, nm and
   `hbar2_2m = 0.0381 eV nm^2`.
 
+## A5. Section exercises (added after the chapters were drafted)
+
+Besides the end-of-chapter problems, each chapter has short exercises at the end of its teaching sections (at most two blocks per `##` section, one to three exercises per block, about 6 to 9 per chapter). Format: a note callout "Exercise C.n" followed by a sibling collapsed tip callout "Answer C.n" with a plain julia fence. Rules: mostly small code changes or predictions; use only names and ideas defined earlier in the chapter (reviewers found forward references to be the commonest defect); do not redefine chapter globals in an answer (use `let` or fresh names); every quoted number comes from code that was run; causal explanations are tested or hedged; do not duplicate end-of-chapter problems or text already printed; no timing-dependent claims; fixed seeds with measured seed robustness for random chapters.
+
 ---
 
 # Part B: Chapter 1 design: Kinematics, Drag Races, and Euler Evolution
