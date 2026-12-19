@@ -471,44 +471,32 @@ sphere the limit is 286 $\mu$s: a stiff law forces a small step. We use
 $\mathrm{dt} = 10^{-4}$ s here, and a problem tests the limit.
 
 ::: {.callout-note title="Exercise 5.4"}
-Run `roll` for the disk with $\mu = 0$, `c = c_stiff` and `dt = 1e-4`. Predict the
-finish time and the final $\omega$ before you look. Which of the two models, the
-constrained or the friction one, could you not use for this?
+When an object rolls, what fraction of its kinetic energy is in the spin? Find a
+formula in terms of $k$ using $v = \omega R$. Then check it for all three objects
+at the bottom of the $\mu = 0.5$ ramp in the friction model, with $c = 1000$ N s/m
+and `dt = 1e-4`.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 5.4"}
-With $\mu = 0$ the friction force is clamped to zero, so there is no torque. The
-disk slides like the frictionless block and never spins up: $\omega$ stays
-exactly 0, and the finish time is 1.5373 s, against 1.5372 s from
-$\sqrt{2L/(g\sin\varphi)}$. The constrained model cannot do this, because it
-assumes rolling and so has no way to express a frictionless ramp.
-
-```julia
-t0, u0 = roll(k_disk; μ = 0.0, c = c_stiff, dt = 1e-4, tmax = 3.0)
-finish_time(t0, u0[1, :], L), u0[4, end], sqrt(2L / (g * sind(φ)))
-```
-:::
-
-::: {.callout-note title="Exercise 5.5"}
-When an object rolls, what fraction of its kinetic energy is in the spin? Find a
-formula in terms of $k$ using $v = \omega R$. Then check it for all three objects
-at the bottom of the $\mu = 0.5$ ramp in the friction model.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 5.5"}
 The spin energy is $\tfrac12 I\omega^2 = \tfrac12 k m v^2$ and the centre's is
 $\tfrac12 m v^2$, so the fraction in spin is $k/(1+k)$: the same combination that
 sets the acceleration. The simulation gives 0.495, 0.333 and 0.286 for the hoop,
 disk and sphere, against 0.4950, 0.3333 and 0.2857 from the formula. The small
-differences presumably come from the slip, which the formula ignores.
+differences come from the slip: the formula assumes $v = \omega R$, but at the
+bottom $v/(\omega R)$ is 1.0002 for the hoop (1.0001 for the others). Using the
+measured $v/(\omega R)$ in $k/(k + (v/\omega R)^2)$ reproduces the printed
+fractions to all digits shown, and a step ten times smaller gives the same values,
+so it is not step error.
 
 ```julia
 for (name, k) in objects
-    tr, ur = roll(k; μ = 0.5, c = c_stiff, dt = 1e-4, tmax = 3.0)
+    tr, ur = roll(k; μ = 0.5, c = 1000.0, dt = 1e-4, tmax = 3.0)
     i = findfirst(ur[1, :] .>= L)
     E_spin = 0.5 * k * m * R^2 * ur[4, i]^2
     E_move = 0.5 * m * ur[2, i]^2
-    println(name, ": ", E_spin / (E_spin + E_move), "  formula ", k / (1 + k))
+    ratio = ur[2, i] / (R * ur[4, i])          # v / (ωR), 1 if there were no slip
+    println(name, ": ", E_spin / (E_spin + E_move), "  formula ", k / (1 + k),
+            "  with the measured slip ", k / (k + ratio^2))
 end
 ```
 :::
@@ -788,41 +776,43 @@ axislegend(ax; position = :rt)
 fig
 ```
 
-::: {.callout-note title="Exercise 5.6"}
-Rerun the hoop's spin-up on the flat floor with $\mu = 0.2$, once with
-$\omega_0 = 30$ rad/s and once with 60 rad/s. Predict the factor by which the final
-speed and the roll-on time change, then check both against the formulas.
+::: {.callout-note title="Exercise 5.5"}
+Instead of spinning an object, slide it. On the flat floor with $\mu = 0.2$, launch
+the disk forward at $v_0 = 2$ m/s with no spin (use `v0 = 2.0, ω0 = 0.0`). Predict
+its final speed and how long it slides before it rolls, using the fact that the
+floor's friction has no torque about the contact line.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 5.6"}
-Both are proportional to $\omega_0$, so both double. The final speed
-$R\omega_0 k/(1+k)$ goes from 1.485 to 2.970 m/s, and the roll-on time
-$\omega_0 R/(\mu g(1+1/k))$ from 0.757 s to 1.514 s (predicted 0.757 and 1.514).
-Friction is the same constant force while it slips, so twice the slip to remove
-takes twice as long.
+::: {.callout-tip collapse="true" title="Answer 5.5"}
+About the contact line only $mvR + I\omega$ is conserved, so $v + k\omega R = v_0$,
+and rolling means $\omega R = v$, giving $v = v_0/(1+k) = 1.333$ m/s for the disk.
+While it slips, friction $\mu m g$ slows the centre, so the slide lasts
+$(v_0 - v)/(\mu g) = 0.340$ s. The run gives 1.3333 m/s and 0.3397 s. Here the slip
+$v - \omega R$ starts positive and falls to zero, so the roll-on search has to be
+`slip .<= 1e-3`, the opposite of the one in the spin-up cell.
 
 ```julia
-for ω in (30.0, 60.0)
-    tr, ur = roll(k_hoop; μ = 0.2, c = c_stiff, dt = 1e-4, tmax = 8.0, incline = 0.0, ω0 = ω)
-    slip = ur[2, :] .- R .* ur[4, :]
-    i = findfirst(slip .>= -1e-3)
-    println(ω, ": v = ", ur[2, end], ", rolls from t = ", tr[i], " (predicted ", ω * R / (0.2 * g * (1 + 1 / k_hoop)), ")")
-end
+tr, ur = roll(k_disk; μ = 0.2, c = 1000.0, dt = 1e-4, tmax = 4.0, incline = 0.0, v0 = 2.0)
+slip = ur[2, :] .- R .* ur[4, :]
+i = findfirst(slip .<= 1e-3)
+v_pred = 2.0 / (1 + k_disk)
+println("v = ", ur[2, end], " (predicted ", v_pred, "), rolls from t = ", tr[i],
+        " (predicted ", (2.0 - v_pred) / (0.2 * g), ")")
 ```
 :::
 
-::: {.callout-note title="Exercise 5.7"}
+::: {.callout-note title="Exercise 5.6"}
 Set `ω0 = -30.0`, so the hoop is spun backwards, and reuse the cell's search
 `findfirst(slip .>= -1e-3)`. What does it return, and why? Fix it, and say what the
 final speed is.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 5.7"}
+::: {.callout-tip collapse="true" title="Answer 5.6"}
 It returns 1, a roll-on time of 0, which is wrong. The slip starts at $+3$ m/s
 here, not $-3$, so it is already above $-1$ mm/s on the first step, and the test
 only works when the slip rises towards zero from below. Testing the size of the
 slip, `abs.(slip) .< 1e-3`, finds step 7568 (0.757 s), the same time as for
-$+30$. The hoop ends at $-1.485$ m/s: it rolls up the floor backwards at the same speed.
+$+30$. The hoop ends at $-1.485$ m/s: it rolls backwards along the floor at the same speed.
 
 ```julia
 tr, ur = roll(k_hoop; μ = 0.2, c = c_stiff, dt = 1e-4, tmax = 4.0, incline = 0.0, ω0 = -30.0)
@@ -947,13 +937,13 @@ it leaves a small error and limits `dt`. Either way, a check must ask whether
 the constraint held, not whether we wrote it in.
 :::
 
-::: {.callout-note title="Exercise 5.8"}
+::: {.callout-note title="Exercise 5.7"}
 At the critical $\mu_\text{min}(k)$ the sliding prediction `t_slide` and the rolling
 prediction `t_roll(k)` should meet, so the curves in @fig-scan have no jump. Check it
 for each object, then show why it must hold.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 5.8"}
+::: {.callout-tip collapse="true" title="Answer 5.7"}
 The times agree: 2.1632 s for the hoop, 1.8827 s for the disk and 1.8189 s for the
 sphere. Setting
 $g(\sin\varphi - \mu\cos\varphi) = g\sin\varphi/(1+k)$ gives
