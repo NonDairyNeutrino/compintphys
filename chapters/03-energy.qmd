@@ -136,6 +136,45 @@ So every Euler step multiplies the energy by exactly $1 + (\omega\,\mathrm{dt})^
 That is more than 1 for any $\mathrm{dt}$, so Euler on a spring gains energy at
 every single step. We will check that prediction against the code.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 3.1"}
+The cell above shows that $g h$ is too big by a fraction $h/R$. Without running
+anything, at what height is the flat formula off by 1 percent? Then check with
+`g`, `GM` and `R` from the cell.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.1"}
+The excess is $h/R$, so 1 percent means $h = 0.01R = 63.71$ km. The check gives
+1.0 percent.
+
+```julia
+h_one = 0.01 * R
+dU_ex = GM / R - GM / (R + h_one)
+round(100 * (g * h_one - dU_ex) / dU_ex; digits = 3)
+```
+:::
+
+::: {.callout-note title="Exercise 3.2"}
+A ball is to rise 1000 km. The flat law gives the launch speed from
+$\tfrac12 v^2 = g h$, and the exact law from $\tfrac12 v^2 = GM\left(\frac1R - \frac1{R+h}\right)$.
+Predict the ratio of the two speeds from the 15.7 percent found above, then
+compute both.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.2"}
+The speed goes as the square root of the energy, so the ratio is
+$\sqrt{1 + h/R} = 1.0756$: the flat law overestimates the speed by 7.6 percent,
+about half of 15.7. The numbers are 4431.6 m/s (flat) and 4120.0 m/s (exact).
+
+```julia
+h_up = 1e6
+v_flat = sqrt(2 * g * h_up)
+v_exact = sqrt(2 * GM * (1 / R - 1 / (R + h_up)))
+v_flat, v_exact, v_flat / v_exact
+```
+:::
+
 ## The computational model
 
 ### Energy as a quantity we compute
@@ -336,6 +375,34 @@ energy at the top, and the total, -30.56 GJ, is the same in both rows. A
 negative total is what "bound" means: the rocket cannot reach zero, so it must
 stop and come back. The highest point is 6671 km up, reached at $t = 2160$ s.
 
+::: {.callout-note title="Exercise 3.3"}
+Write `cromer_x_first(accel, u, dt)`, the mirror image of Euler-Cromer: move the
+position first with the *old* velocity, then update the velocity with the
+acceleration at the *new* position. Run it and Euler-Cromer on the spring at
+`dt = 0.01` s for 30 s and compare the range of $E/E_0$. Is the new scheme
+bounded?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.3"}
+Yes. Both schemes keep $E/E_0$ between 0.9693 and 1.0327 over 30 s, the same to
+four digits. What matters is that each quantity is updated with the latest value
+of the other, not which comes first. We have not derived why the bands are
+identical, only measured it.
+
+```julia
+function cromer_x_first(accel, u, dt)
+    x, v = u
+    x_new = x + v * dt
+    return [x_new, v + accel(x_new) * dt]
+end
+for step in [cromer_x_first, cromer_step]
+    t, x, v = simulate(step, accel_spring, [x0, v0]; dt = 0.01, tmax = 30.0)
+    r = energy_spring(x, v) ./ E0
+    println(step, ": ", round(minimum(r); digits = 4), " to ", round(maximum(r); digits = 4))
+end
+```
+:::
+
 ## Checking the result
 
 Each check below prints a number and asserts a tolerance. For each we also ask
@@ -467,6 +534,49 @@ observed range of $E/E_0$ over all 1000 periods, 0.9693 to 1.0327, is the
 derived band. This is a real test, and a scheme that drifts, as Euler does,
 would break it within a few steps. The midpoint result is printed but not
 asserted: we are reporting what it does, not asking it to meet a target.
+
+::: {.callout-note title="Exercise 3.4"}
+Halve the step for Euler on the spring: `dt = 0.005` s, still 3 s. The energy
+grows by $1 + (\omega\,\mathrm{dt})^2$ per step, so the growth *rate* per second is
+about half as big. Predict $E/E_0$ at 3 s before running (hint: take a square
+root of 3.3122), then run it and compare with $(1 + (\omega\,\mathrm{dt})^2)^{600}$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.4"}
+The logarithm of the final ratio is about $n(\omega\,\mathrm{dt})^2 = \omega^2 t\,\mathrm{dt}$,
+which is proportional to `dt`, so halving `dt` takes the square root:
+$\sqrt{3.3122} = 1.8199$. The run gives 1.8216, and the formula gives the same
+1.8216. The small gap to the square root is the next term in the expansion of the
+logarithm.
+
+```julia
+dt_half = 0.005
+t, x, v = simulate(euler_step, accel_spring, [x0, v0]; dt = dt_half, tmax = 3.0)
+energy_spring(x[end], v[end]) / E0, (1 + (ω * dt_half)^2)^600
+```
+:::
+
+::: {.callout-note title="Exercise 3.5"}
+Euler-Cromer stays inside the band $1/(1 + h/2) \le E/E_0 \le 1/(1 - h/2)$.
+Take `dt = 0.05` s, so $h = \omega\,\mathrm{dt}$ is five times larger than before.
+Compute the band, predict whether the energy will fill it over a 100 s run, and
+check.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.5"}
+With $h = 0.316$ the band is 0.8635 to 1.1878, five times wider than at
+`dt = 0.01` s, and the run fills it exactly: the observed range is the same
+0.8635 to 1.1878. The bound is not just a safe limit but is reached, because the
+product $y\,v$ takes its extreme values during the run.
+
+```julia
+dt_big = 0.05
+h_big = ω * dt_big
+t, x, v = simulate(cromer_step, accel_spring, [x0, v0]; dt = dt_big, tmax = 100.0)
+r = energy_spring(x, v) ./ E0
+(1 / (1 + h_big / 2), 1 / (1 - h_big / 2)), (minimum(r), maximum(r))
+```
+:::
 
 ### How the error depends on the step
 
@@ -692,6 +802,28 @@ every system. The last column shows that the work-energy theorem holds for
 midpoint to 1.2e-7, as asserted, and for Euler only to about 0.001, which would
 fail the assertion.
 
+::: {.callout-note title="Exercise 3.6"}
+In `kinetic_change_and_work` the force is evaluated at the middle of each step.
+Change it to evaluate the force at the *start* of each step (`r[1:end-1]`) and
+compare the work with the change in kinetic energy for the midpoint run at
+`dt = 10` s. Does the check still hold to 1e-6?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.6"}
+No. The relative gap is 0.0067, against 1.2e-7 with the midpoint force, so the
+assertion would fail. Evaluating the force at the start of each step is a
+first-order rule for the sum, while the scheme itself is second order. That is
+our reading, and the size of the gap fits it. The agreement we saw in the text
+depends on summing the force with care, not only on the simulation.
+
+```julia
+dr = rr[2:end] .- rr[1:end-1]
+work_start = sum(@. -GM * m_rocket / rr[1:end-1]^2 * dr)
+dK_run = 0.5 * m_rocket * (vr[end]^2 - vr[1]^2)
+abs(dK_run - work_start) / abs(work_start)
+```
+:::
+
 ## Exploration
 
 ### How fast must a rocket leave?
@@ -906,6 +1038,26 @@ Euler-Cromer keeps it in a band of relative width about $\omega\,\mathrm{dt}/2$
 while it still drifts. On the rocket midpoint falls only as $\mathrm{dt}^2$ and
 Euler-Cromer ends worse than Euler, so choose the scheme and the step for the
 system, and check the drift over the whole run.
+:::
+
+::: {.callout-note title="Exercise 3.7"}
+At $100\,R$ the launch speed was 0.5 percent under the escape speed. Solve
+$v = v_\text{esc}\sqrt{1 - R/r_\text{far}}$ for the distance at which it is
+within 0.1 percent, then run `find_escape_speed` at that distance and check.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 3.7"}
+Within 0.1 percent means $1 - R/r_\text{far} = 0.999^2$, so $r_\text{far} \approx 500\,R$.
+The bisection gives 11174.8 m/s against the energy prediction 11174.5 m/s,
+which is 0.098 percent under the escape speed 11185.7 m/s. (The prediction is
+0.1 percent under, as designed.)
+
+```julia
+far9 = 500
+v9 = find_escape_speed(far9 * R)
+v9_pred = sqrt(2 * GM * (1 / R - 1 / (far9 * R)))
+v9, v9_pred, 100 * (1 - v9 / v_esc)
+```
 :::
 
 ## Problems
