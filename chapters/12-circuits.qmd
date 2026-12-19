@@ -108,6 +108,26 @@ which in steady state equals $\tfrac12I^2R$. Between the two frequencies where t
 power is half its peak value the width is $\Delta\omega = R/L$, so $Q = \omega_0/\Delta\omega$.
 We assume ideal wires, constant $R$, $L$ and $C$, and a pure sine source.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 12.1"}
+Suppose we quadruple the capacitor in the series RLC circuit and leave $L$ and $R$
+alone. Using the dictionary, predict by hand what happens to $\omega_0$, to $Q$ and
+to the peak current $V_\text{amp}/R$. Then check with the numbers of the
+`rlc-params` cell.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.1"}
+$\omega_0 = 1/\sqrt{LC}$ halves, so $Q = \omega_0L/R$ halves too, and the peak
+current does not change because at resonance only $R$ is left in $Z$. In numbers, $f_0$ falls from 503.29 Hz to 251.65 Hz and $Q$ from 6.325 to 3.162.
+
+```julia
+C_q = 4 * C_res
+ω0_q = 1 / sqrt(L_rlc * C_q)
+println(ω0_q / ω0, "  ", ω0_q * L_rlc / R_rlc, "  ", ω0_q / 2π, "  ", V_amp / R_rlc)
+```
+:::
+
 ## The computational model
 
 ### Kirchhoff as a matrix
@@ -242,6 +262,49 @@ raises the exception, which is physics speaking: we must choose a reference.
 A dense solve with $N$ unknowns costs about $N^3/3$ operations. The grid matrix of
 Chapter 11 is mostly zeros, and iterating exploits that. For the handful of
 unknowns here the direct solve is the right tool.
+
+::: {.callout-note title="Exercise 12.2"}
+The ladder's equivalent resistance approaches the golden-ratio value as $N$ grows.
+Using `ladder_req` and `R_inf`, find how many rungs are needed before the relative
+difference from `R_inf` drops below $10^{-6}$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.2"}
+Eight rungs: the relative difference is $1.9\times10^{-6}$ at $N = 7$ and
+$2.8\times10^{-7}$ at $N = 8$. Each extra rung cuts it by a factor of about 0.146
+(the last ratio is $0.1459$), so a short ladder is already a good stand-in for an
+infinite one.
+
+```julia
+for N in 1:30
+    err = abs(ladder_req(N; R = R_lad) - R_inf) / R_inf
+    println(N, "  ", err)
+    err < 1e-6 && break
+end
+```
+:::
+
+::: {.callout-note title="Exercise 12.3"}
+In `backslash-limits` raise the leak `g_leak` from $10^{-12}$ S to $10^{-9}$ S.
+Before running it, predict what happens to `cond(G_weak)`. Does the relative error
+of the potential difference shrink by the same factor?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.3"}
+The condition number falls by a factor 1000, from $2.0\times10^{9}$ to $2.0\times10^{6}$,
+because the leak is the small eigenvalue of `G_weak`. The error does *not* fall by
+1000: it goes from $5.0\times10^{-10}$ to $1.2\times10^{-10}$. The condition
+number is the *worst-case* magnification of a rounding error, and the actual error
+is usually smaller and depends on the particular rounding.
+
+```julia
+g_leak = 1e-9
+G_weak = [g_leak + g_link  -g_link; -g_link  g_leak + g_link]
+v_weak = G_weak \ [1e-3, 0.0]
+Δv_exact = 1e-3 / (g_leak + 2g_link)
+println(cond(G_weak), "  ", abs((v_weak[1] - v_weak[2]) - Δv_exact) / Δv_exact)
+```
+:::
 
 ### Charging a capacitor
 
@@ -411,6 +474,52 @@ end
 
 The printed formula values agree with the simulation, at all five frequencies.
 That is a first look, not a check. The checks come next.
+
+::: {.callout-note title="Exercise 12.4"}
+Make the two-capacitor circuit less stiff by lowering $R_b$ from 100 kΩ to 10 kΩ.
+Predict whether the stiffness ratio and the explicit stability limit change by
+about the same factor, then compute both from the eigenvalues. (Build a new matrix
+and leave `M` alone.)
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.4"}
+The rates become $-1100.9$ and $-9.08$ s$^{-1}$: the slow one grows tenfold but the fast
+one hardly moves. The stiffness ratio drops from 1020 to 121, yet the limit only
+shrinks from 1.98 ms to 1.82 ms. The fast rate is set mainly by
+$R_aC_a = 1$ ms, which we did not touch, and the limit follows the *fast*
+eigenvalue. Making the slow part faster helps the ratio but does not let explicit
+Euler take bigger steps.
+
+```julia
+R_b2 = 10.0e3
+M2 = [-(1/R_a + 1/R_b2) / C_a   (1/R_b2) / C_a;
+      (1/R_b2) / C_b           -(1/R_b2) / C_b]
+λ2 = eigvals(M2)
+println(λ2, "  ", λ2[1] / λ2[2], "  ", 1e3 * 2 / abs(λ2[1]), " ms")
+```
+:::
+
+::: {.callout-note title="Exercise 12.5"}
+Run `steady_state(2π * 400.0; per = 40)` instead of the default 400 steps per
+period, and compare the current with $V_\text{amp}/|Z|$. Is 40 steps per period
+enough for an RK4 simulation? How does the error compare with `per = 400`?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.5"}
+Yes, for most purposes. The relative error in the amplitude is $4.1\times10^{-5}$ at
+`per = 40`, against $1.7\times10^{-9}$ at 400. That is a factor of about 24000 for ten
+times the steps, more than the factor $10^4$ that fourth order alone would give.
+We did not investigate why. Part of the 400-step value may be the leftover
+transient, so we would not read the factor as a pure order measurement.
+
+```julia
+for per in [400, 40]
+    I_amp = steady_state(2π * 400.0; per = per)[1]
+    I_f = V_amp / abs(Z(2π * 400.0))
+    println(per, "  ", I_amp, "  ", abs(I_amp - I_f) / I_f)
+end
+```
+:::
 
 ## Checking the result
 
@@ -583,6 +692,30 @@ rectangles overestimates the integral by about $h$, and Euler's faster decay
 removes about $h/2$. A step of 10 ms would give $1/(1-0.05) = 1.053$ and fail the
 1% tolerance.
 
+::: {.callout-note title="Exercise 12.6"}
+The text says the heat in the resistor is $\tfrac12CV_s^2$ "whatever $R$ is".
+Set `R_rc = 5.0e3` (and recompute `τ`), keep `dt = 0.001`, and rerun the energy
+check. Predict the ratio of heat to $\tfrac12CV_s^2$ using the formula
+$1/(1-h/2)$ from the text, then run it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.6"}
+Now $\tau = 0.05$ s, so $h = \mathrm{dt}/\tau = 0.02$ and the formula gives
+1.0101. The run gives 1.0101 (heat 0.1263 mJ against 0.125 mJ). The heat is
+independent of $R$ only for the exact solution: the Euler error is proportional to
+$\mathrm{dt}/\tau$, so halving $R$ doubles the excess from 0.5% to 1.0%.
+
+```julia
+R_rc = 5.0e3
+τ = R_rc * C_rc
+dt = 0.001
+t_rc, vc = charge_rc(dt; tmax = 10τ)
+i_rc = (V_s .- vc) ./ R_rc
+E_R = sum(i_rc .^ 2 .* R_rc) * dt
+println(E_R / (0.5 * C_rc * V_s^2), "  ", 1 / (1 - dt / τ / 2))
+```
+:::
+
 ### The stability limit, by experiment
 
 The eigenvalue predicts $\mathrm{dt}<1.9802$ ms for the explicit step. We run from
@@ -640,6 +773,26 @@ explicit limit, it ends 5 s within $4\times10^{-5}$ V on $v_a$ and $4.5\times10^
 $v_b$. The explicit method needs about 2500 steps merely to stay bounded. The price
 is that it cannot see the first millisecond: its first point, $v_a(0.05\text{ s}) = 4.857$ V,
 is a little below the exact 4.953 V. That does not matter for the slow dynamics.
+
+::: {.callout-note title="Exercise 12.7"}
+In `stiff-limit` we tried 0.99 and 1.01 times the explicit limit. Run
+explicit Euler at exactly `dt_crit` for 5 s. The fast mode's factor is
+$1 + \mathrm{dt}\,\lambda = -1$, so predict whether the run grows, decays or
+neither, and what $v_a$ looks like step by step.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.7"}
+Neither. The fast mode flips sign every step without changing size, so it never
+dies and never grows. The largest $|v|$ is 9.95 V, and $v_a$ alternates between
+about 0 and 9.9 V (the first values are 0, 9.9009, 0.0002, 9.9011, ...), instead of
+settling at 5 V. At 5 s the run ends on the upper branch: $v_a = 9.950$ V, while the
+exact value is 4.9996 V. The slow mode is fine ($v_b = 4.960$ against 4.965 V).
+
+```julia
+t_s, u_s = integrate(explicit_step, M, s, [0.0, 0.0]; dt = dt_crit, tmax = 5.0)
+println(maximum(abs.(u_s)), "  ", u_s[:, end], "  ", exact_two(5.0))
+```
+:::
 
 ### AC against impedance
 
@@ -797,6 +950,29 @@ even after the fast mode has died, and beyond that limit it explodes. Implicit
 Euler, $(I - \mathrm{dt}\,M)u_\text{new} = u + \mathrm{dt}\,s$, is stable for any
 $\mathrm{dt}$, because each step is itself a linear solve. The step is then set by
 the accuracy needed for the slow part.
+:::
+
+::: {.callout-note title="Exercise 12.8"}
+The two half-power frequencies sit where $|\omega L - 1/(\omega C)| = R$, which
+is where the phase is $\mp\pi/4$. Scan $\varphi = \arg Z$ on a grid of 0.1 Hz from
+250 to 1000 Hz, find where it is closest to $\pm\pi/4$, and form $f_0/(f_+-f_-)$.
+Compare with $Q$ and check the current there against $1/\sqrt2$ of its peak.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.8"}
+The phase is $-\pi/4$ at 465.1 Hz and $+\pi/4$ at 544.7 Hz, a width of 79.6 Hz, so
+$f_0/\Delta f = 6.323$ against $Q = 6.325$. The current there is 0.7074 and 0.7067 of
+its peak, against $1/\sqrt2 = 0.7071$ (the grid is 0.1 Hz). So the half-power points
+and the $\pm\pi/4$ phase points coincide, as the width $\Delta\omega = R/L$ implies.
+
+```julia
+fq = 250.0:0.1:1000.0
+φq = angle.(Z.(2π .* fq))
+f_a = fq[argmin(abs.(φq .+ π / 4))]
+f_b = fq[argmin(abs.(φq .- π / 4))]
+println(f_a, "  ", f_b, "  ", f_res / (f_b - f_a))
+println(V_amp / abs(Z(2π * f_a)) / (V_amp / R_rlc), "  ", V_amp / abs(Z(2π * f_b)) / (V_amp / R_rlc))
+```
 :::
 
 ## Problems
