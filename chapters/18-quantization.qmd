@@ -177,10 +177,10 @@ The scan must have a step smaller than the gap between levels. Rerun `shooting_l
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 18.1"}
-It finds only the two upper levels, 3.3843 and 6.0165 eV, which are $n = 3$ and $n = 4$. With five scan points the step is 1.74 eV. The first bracket, 0.05 to 1.74 eV, contains *two* levels (0.376 and 1.50 eV), so the mismatch has the same sign at both ends (+0.8 and +0.078 in `psi(L)`) and no sign change is seen. A sign change counts brackets modulo 2, which is why the node count is the real guard.
+It finds only the two upper levels, 3.3843 and 6.0165 eV, which are $n = 3$ and $n = 4$. With five scan points the step is 1.7375 eV. The first bracket, 0.05 to 1.7875 eV, contains *two* levels (0.376 and 1.50 eV), so the mismatch has the same sign at both ends (+0.8 and +0.078 in `psi(L)`) and no sign change is seen. A sign change counts brackets modulo 2, which is why the node count is the real guard.
 
 ```julia
-shooting_levels(V_free; x0 = 0.0, x1 = L, n = 1000, Emin = 0.05, Emax = 7.0, nscan = 5)
+println(shooting_levels(V_free; x0 = 0.0, x1 = L, n = 1000, Emin = 0.05, Emax = 7.0, nscan = 5))
 ```
 :::
 
@@ -195,8 +195,8 @@ The first bracket of the 400-point scan has width 0.01742 eV, and $\log_2(0.0174
 mismatch(E) = shoot(E, V_free; x0 = 0.0, x1 = L, n = 1000)[end]
 Es = range(0.05, 7.0; length = 400)
 i = findfirst(i -> mismatch(Es[i]) * mismatch(Es[i+1]) < 0, 1:399)
-find_root(mismatch, Es[i], Es[i+1]; tol = 1e-10)   # (0.37603..., 28)
-find_root(mismatch, Es[i], Es[i+1]; tol = 1e-13)[2]   # 38
+println(find_root(mismatch, Es[i], Es[i+1]; tol = 1e-10))   # (0.37603..., 28)
+println(find_root(mismatch, Es[i], Es[i+1]; tol = 1e-13)[2])   # 38
 ```
 :::
 
@@ -247,26 +247,11 @@ The tolerance is 2 percent of the prediction, since the prediction drops higher-
 Which method when? Shooting needs a scan and one bisection per level, but integrates accurately and gives $\psi$ at any $x$. The matrix gives every level at once, at second-order accuracy, and is the only one of the two that is not tied to one dimension.
 
 ::: {.callout-note title="Exercise 18.3"}
-The matrix error should go as $h^2$. Predict how the error in $E_1$ and in $E_4$ changes when `h = 0.005` becomes `h = 0.01`, then check with `box_levels`.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 18.3"}
-Both errors grow by a factor of 4. For $E_1$ the error goes from $7.7\times10^{-6}$ to $3.1\times10^{-5}$ eV, and for $E_4$ from $1.98\times10^{-3}$ to $7.91\times10^{-3}$ eV: doubling $h$ quadruples the error, as the $(n\pi h/L)^2/12$ estimate says.
-
-```julia
-for hh in (0.005, 0.01)
-    E = box_levels(V_free, 0.0, L; h = hh)[3]
-    println(hh, "  ", E_exact(1) - E[1], "  ", E_exact(4) - E[4])
-end
-```
-:::
-
-::: {.callout-note title="Exercise 18.4"}
 Add a shelf, $V = 1$ eV for $x > 0.5$ nm and 0 elsewhere, to the free box, and compute the lowest three levels with `box_levels` (same `h = 0.005`). Predict the sign of each shift from the infinite-well values, and whether any shift can exceed 1 eV. Then run it, and also run a constant $V = 0.5$ eV.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 18.4"}
-Each level rises, but by less than 1 eV: the levels become 0.7226, 2.1086 and 3.8634 eV, shifts of 0.347, 0.605 and 0.480 eV. A particle with a lower potential energy than the shelf in part of the box cannot be pushed up by more than the shelf's height, and the wave function can shift toward the empty half. The constant $V = 0.5$ eV shifts every level by exactly 0.5 eV, because $V\psi = 0.5\psi$ just adds to $E$.
+::: {.callout-tip collapse="true" title="Answer 18.3"}
+Each level rises, but by less than 1 eV: the levels become 0.7226, 2.1086 and 3.8634 eV, shifts of 0.347, 0.605 and 0.480 eV. A particle with a lower potential energy than the shelf in part of the box cannot be pushed up by more than the shelf's height, and the wave function may be able to shift toward the empty half (we did not test this). The constant $V = 0.5$ eV shifts every level by exactly 0.5 eV, because $V\psi = 0.5\psi$ just adds to $E$.
 
 ```julia
 Vshelf(x) = x > 0.5 ? 1.0 : 0.0
@@ -534,11 +519,11 @@ println("wrong starting slope, first level found: ", round(find_root(shoot_cosin
 
 The doubled kinetic term gives exactly $2E_1 = 0.752$ eV: not subtle. The spacing mistake gives 0.3723 eV, a 1 percent error that only a tight tolerance catches: with a tolerance of $10^{-2}$ eV it would pass. Free ends allow the constant function, so $E_1 = 0$ (it prints as $-0.0$, a rounded tiny negative number). The wrong shooting start finds 0.094 eV, which is $(\pi/2)^2\hbar^2/2m$: a quarter wave, the lowest level of a box with one wall and one free (zero-slope) end. The boundary condition *is* the physics of quantization.
 
-::: {.callout-note title="Exercise 18.5"}
+::: {.callout-note title="Exercise 18.4"}
 A finite well becomes an infinite one as $V_0 \to \infty$. Compute the lowest two matrix levels for $V_0 = 4$, 40 and 400 eV (width 1 nm, box $\pm X$ as in the chapter, `h = 0.005`). Which side of the infinite-well values do they approach from, and why?
 :::
 
-::: {.callout-tip collapse="true" title="Answer 18.5"}
+::: {.callout-tip collapse="true" title="Answer 18.4"}
 They approach from below. The gaps $E_n^{\infty} - E_n$ are 0.1137, 0.0424 and 0.0138 eV for $n = 1$, and 0.4678, 0.1703 and 0.0555 eV for $n = 2$. The wave function leaks into the wall, which lengthens its wavelength and lowers its energy; a deeper well means a shorter tail, so less leaking. The gap shrinks by about 3 for each factor of 10 in $V_0$ (we did not test the exponent).
 
 ```julia
@@ -546,21 +531,6 @@ for v in (4.0, 40.0, 400.0)
     Vw(x) = v * (1 - inside(x, -a, a))
     Ev = box_levels(Vw, -X, X; h = 0.005)[3]
     println(v, "  ", round(E_exact(1) - Ev[1]; digits = 4), "  ", round(E_exact(2) - Ev[2]; digits = 4))
-end
-```
-:::
-
-::: {.callout-note title="Exercise 18.6"}
-The mutant check in `ok` uses a tolerance of $10^{-3}$ eV. Loosen it to $10^{-2}$ eV and look at the four `lowest_two` results. Which mistakes still fail, and what does that say about choosing a tolerance?
-:::
-
-::: {.callout-tip collapse="true" title="Answer 18.6"}
-Only the spacing mutant (`hh = L / Nint`) now passes: its error is 0.0038 eV, below $10^{-2}$. The doubled kinetic term and the free ends are off by 0.38 eV and still fail. A tolerance must be tighter than the smallest mistake we want to catch, and the matrix method's own error here is only $7.7\times10^{-6}$ eV, so $10^{-3}$ costs us nothing.
-
-```julia
-ok2(E1) = abs(E1 - E_exact(1)) < 1e-2
-for E in (lowest_two(), lowest_two(kin = 2hbar2_2m), lowest_two(hh = L / Nint), lowest_two(free_ends = true))
-    println(round(E[1]; digits = 4), "  ", round(abs(E[1] - E_exact(1)); sigdigits = 2), "  ", ok2(E[1]))
 end
 ```
 :::
@@ -659,11 +629,11 @@ fig
 Many physical questions ask not for a solution of an equation but for the special values of a parameter at which a solution with the right boundary behaviour exists. Such an equation is an *eigenvalue problem*. We attacked it two ways. Shooting treats the energy as a knob: integrate across the well and find, by bisection, the energies at which the far boundary condition is met. Diagonalization puts the equation on a grid, turns the second derivative into a matrix, and asks a library routine for all its eigenvalues at once. Agreement between the two, plus node counts and known limits, is the check.
 :::
 
-::: {.callout-note title="Exercise 18.7"}
+::: {.callout-note title="Exercise 18.5"}
 Set the barrier width of `double_levels` to $b = 0$. Predict what the two lowest levels should be, then check. (The helper `inside` gives 0.5 at an edge, so two touching edges add up to the right potential.)
 :::
 
-::: {.callout-tip collapse="true" title="Answer 18.7"}
+::: {.callout-tip collapse="true" title="Answer 18.5"}
 With no barrier the two wells merge into one well, 1 nm wide and 4 eV deep: the finite well of the chapter. `double_levels(0.0)` gives 0.26237 and 1.03643 eV, against 0.2623 and 1.03629 eV from the finite-well cell. They agree to about $10^{-4}$ eV; the difference is not just rounding (the cells use steps of 0.01 and 0.005 nm), and we did not test it further.
 
 ```julia
@@ -672,11 +642,11 @@ println(round.(E0[1:2]; digits = 5), "  ", round.(E_well[1:2]; digits = 5))
 ```
 :::
 
-::: {.callout-note title="Exercise 18.8"}
-Deepen the wells to $V_0 = 8$ eV at $b = 0.4$ nm. Predict whether the splitting grows or shrinks, and use $e^{-\kappa b}$ to estimate the factor. Then compute it with `double_levels(b; V0)`.
+::: {.callout-note title="Exercise 18.6"}
+Deepen the wells to $V_0 = 8$ eV at $b = 0.4$ nm. Predict whether the splitting grows or shrinks, and use $e^{-\kappa b}$ to estimate the factor, with $\kappa$ taken from the computed levels. Then compute it with `double_levels(b; V0)`.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 18.8"}
+::: {.callout-tip collapse="true" title="Answer 18.6"}
 It shrinks. With $\kappa$ evaluated at the mean of the pair, $\kappa = 9.22$ nm$^{-1}$ at 4 eV and 13.64 nm$^{-1}$ at 8 eV, so the splitting should change by $e^{-(13.64 - 9.22)\cdot0.4} = 0.171$. The computed splitting goes from 0.01875 to 0.003158 eV, a factor 0.168, within 2 percent of the estimate. A deeper barrier is harder to tunnel through, so the two wells talk less.
 
 ```julia
