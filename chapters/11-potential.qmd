@@ -272,6 +272,52 @@ Both methods give the same nine numbers, and Gauss-Seidel needs about half the
 sweeps. The values fall from the hot edge down, and the pattern is the same on the
 left and the right. Whether the numbers are *right* we check later.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 11.1"}
+Use `Vg` from the cell above to check by hand that the centre value, `Vg[3, 3]`,
+is the average of its four neighbours. What number do you get, and why is it
+exactly one quarter of the hot edge's 100 V?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.1"}
+The neighbours are 52.679, 9.821, 18.75 and 18.75, which average to 25.0 (to
+rounding error, about $10^{-12}$). The 25 V is no accident. The four sides are
+alike up to a rotation, and the answer is linear in the edge values: with all four
+sides at 100 V the box sits at 100 V everywhere, so each side contributes a quarter
+of it at the centre. The checks use this.
+
+```julia
+(Vg[4, 3] + Vg[2, 3] + Vg[3, 4] + Vg[3, 2]) / 4
+```
+:::
+
+::: {.callout-note title="Exercise 11.2"}
+Run the small problem with `omega = 1.5` for both methods, with
+`tol = 1e-12` and `maxsweeps = 2000`, catching the error as in the exploration
+cell. Which method converges?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.2"}
+Gauss-Seidel converges, in 49 sweeps, to the same centre value 25. Jacobi does not
+settle in 2000 sweeps. We did not look inside to see why; the likely reason is that
+Jacobi's overshoot is not damped at this `omega`, while Gauss-Seidel tolerates the
+same value. The same `omega` is not safe for both methods.
+
+```julia
+for method in (:jacobi, :gauss_seidel)
+    try
+        V, n = relax(Vsmall, fsmall; method = method, omega = 1.5, tol = 1e-12, maxsweeps = 2000)
+        println(method, ": ", n, " sweeps, centre ", V[3, 3])
+    catch err
+        println(method, ": ", err.msg)
+    end
+end
+```
+(prints `jacobi: no convergence within 2000 sweeps` and
+`gauss_seidel: 49 sweeps, centre 24.999999999999922`)
+:::
+
 ### The box
 
 Now the same problem on a finer grid: a 1 m square, the top side at 100 V and the
@@ -362,6 +408,41 @@ end
 C_ideal = eps0 * w / d
 println("ideal C = eps0 w/d = ", round(C_ideal; sigdigits = 4), " F per metre of depth")
 ```
+
+::: {.callout-note title="Exercise 11.3"}
+Predict how many points `capacitor(0.01)` marks as fixed, then check. (The box has
+$N = 40$ and plates 11 points wide.)
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.3"}
+The outer ring has $4\times41 - 4 = 160$ points and the two plates have $2\times11 = 22$,
+so 182. The code prints 182, of which 22 lie in the interior, 11 at $+50$ V and 11
+at $-50$ V. The plates are 10 steps wide, so 0.1 m, as intended.
+
+```julia
+V0, fixed, (xc, jt, jb, cols) = capacitor(0.01)
+count(fixed), count(fixed[2:end-1, 2:end-1]), count(V0 .> 0), count(V0 .< 0)
+```
+:::
+
+::: {.callout-note title="Exercise 11.4"}
+Set `V_plate = 200.0` (plates at $\pm100$ V) and compute $C/C_\text{ideal}$ at
+$h = 1$ cm. Predict first: does the capacitance change? Then restore
+`V_plate = 100.0`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.4"}
+It does not: 1.34193 in both cases, agreeing to about $10^{-11}$. Laplace's equation is linear, so doubling every
+voltage doubles $V$ everywhere, the energy goes up by 4, and $C = 2U/V_\text{plate}^2$
+is unchanged. The geometry sets $C$, not the voltage.
+
+```julia
+V_plate = 200.0
+V, ns, _ = solve_capacitor(0.01)
+println(capacitance(V, 0.01) / (eps0 * w / d))      # 1.3419282112882793
+V_plate = 100.0
+```
+:::
 
 ## Checking the result
 
@@ -613,6 +694,50 @@ In @fig-cap the field is flat at the textbook value across most of the gap and
 falls off steeply at the plate ends. Beyond them it is smaller but not zero, which
 is where the extra capacitance comes from.
 
+::: {.callout-note title="Exercise 11.5"}
+In the gradient check, `grad_error(h; scheme = :centred)` falls by 4 on each halving
+of $h$. Try $h = 10^{-5}, 10^{-7}, 10^{-9}$ and $10^{-11}$ m. Does the error keep
+falling? Why or why not?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.5"}
+It falls to $3\times10^{-8}$ at $10^{-5}$ m and $4\times10^{-12}$ at $10^{-7}$ m, then
+rises again: $3.7\times10^{-9}$ at $10^{-9}$ m and $5.3\times10^{-8}$ at $10^{-11}$ m.
+The Taylor series only describes the error of the formula. For tiny $h$ the two
+potentials are nearly equal numbers and their difference loses digits to rounding,
+which then gets divided by a tiny $2h$. We infer the rounding from this shape; we did
+not isolate it. The halving test is meant for moderate $h$.
+
+```julia
+for h in (1e-3, 1e-5, 1e-7, 1e-9, 1e-11)
+    println(h, "  ", grad_error(h; scheme = :centred))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 11.6"}
+Rerun the Fourier check with `tol = 1e-4` instead of `1e-10`. Do the errors still
+fall by 4 on each halving? What went wrong?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.6"}
+No. The errors at $N = 8, 16, 32, 64$ are $-0.0978, -0.0262, -0.0114, -0.0222$ and the
+ratios are 3.74, 2.29 and 0.51. The stencil error is $-0.0975$, $-0.0249$, $-0.00626$, $-0.00157$
+(from the cell above), and the loose tolerance adds an iteration error that the
+stopping rule does not control (see the stopping check), and it swamps the stencil
+error on the finer grids. We infer this from the pattern; we did not separate the two. Passing the earlier assertions needed `tol = 1e-10`.
+
+```julia
+errs = Float64[]
+for Ng in (8, 16, 32, 64)
+    Vstart, fstart = box_problem(Ng)
+    Vs, _ = relax(Vstart, fstart; tol = 1e-4)
+    push!(errs, Vs[Ng÷4+1, 3Ng÷4+1] - V_exact)
+end
+println(round.(errs; sigdigits = 3), " ", round.(errs[1:end-1] ./ errs[2:end]; digits = 2))
+```
+:::
+
 ## Exploration
 
 ### How many sweeps?
@@ -742,6 +867,44 @@ the change per sweep is small. The work grows fast with grid size: doubling $N$ 
 about four times the sweeps, and over-relaxation cuts that to about two. A small
 change per sweep is not a small error, so check the solution against a case you know
 and refine the grid.
+:::
+
+::: {.callout-note title="Exercise 11.7"}
+At $N = 64$, solve the box with the $\omega$ meant for $N = 32$, with
+`omega_sor(32)`, and with `omega_sor(64)`, `tol = 1e-6`. How do the sweep counts
+compare? What does this say about reusing `omega_sor` untuned?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.7"}
+`omega_sor(32)` $= 1.8215$ takes 549 sweeps, and `omega_sor(64)` $= 1.9065$ takes 229:
+the wrong grid's $\omega$ costs 2.4 times as much. The best $\omega$ depends on $N$, so it must be recomputed for
+each grid, as `solve_capacitor` does. (Taking `omega_sor(128)` $= 1.9521$ costs 389
+sweeps: overshooting hurts as well.)
+
+```julia
+V64, f64 = box_problem(64)
+for Ng in (32, 64)
+    println(Ng, ": ", relax(V64, f64; omega = omega_sor(Ng), tol = 1e-6)[2], " sweeps")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 11.8"}
+Solve the capacitor at $h = 1$ cm with plain averaging (`omega = 1.0`) instead of
+`omega_sor`, same `tol = 1e-7`. Compare the sweeps and the value of $C$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.8"}
+Plain averaging needs 915 sweeps against 137, and gives $C/C_\text{ideal} = 1.34193$
+in both cases (the two tables differ by at most $6\times10^{-6}$ V). Over-relaxation
+changes the cost, not the answer.
+
+```julia
+V0, fixed, _ = capacitor(0.01)
+Va, na = relax(V0, fixed; omega = 1.0, tol = 1e-7)
+Vb, nb, _ = solve_capacitor(0.01)
+println(na, " ", nb, " ", capacitance(Va, 0.01) / C_ideal, " ", capacitance(Vb, 0.01) / C_ideal)
+```
 :::
 
 ## Problems
