@@ -344,8 +344,8 @@ order.
 ::: {.callout-note title="Exercise 7.2"}
 Euler multiplies the amplitude by $\sqrt{1 + \omega_0^2\mathrm{dt}^2}$ each
 step. Predict the final-to-initial radius after five periods if `dt` is halved to
-0.025 s, then run `euler_step` on `a_shm` to check. Is it half the 4.77 we
-printed?
+0.025 s, then run `euler_step` on `a_shm` to check. By what factor does it
+differ from the 4.77 we printed?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 7.2"}
@@ -372,7 +372,7 @@ in percent.
 Now RK4 stays below: 0.087 percent against 0.25 for Verlet. Verlet's error falls
 by 4, as for a second-order method. RK4's falls by 31, more than the 16 that
 $\mathrm{dt}^4$ alone suggests; we did not investigate why. A method that drifts
-can win over a long run if the step is small enough.
+can still win over 1000 periods if the step is small enough.
 
 ```julia
 dt = 0.05
