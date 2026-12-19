@@ -111,6 +111,33 @@ def _localize_using(cell):
     cell["source"] = [_USING_LINE.sub(r"\1.Plumbing", l) for l in cell["source"]]
 
 
+_COLLAPSED = re.compile(r'^:::\s*\{[^}]*\.callout-[a-z]+[^}]*collapse="true"[^}]*\}\s*$')
+_TITLE = re.compile(r'title="([^"]*)"')
+
+
+def _collapse_callouts(cell):
+    """Turn collapsed Quarto callouts (answers, solutions) into HTML <details>.
+
+    Jupyter shows Quarto's `::: {.callout-tip collapse="true"}` fence as literal text,
+    which reveals every answer. <details> keeps them hidden until clicked. Callouts in the
+    book are not nested, so the first bare `:::` line closes the callout.
+    """
+    out, inside = [], False
+    for line in cell["source"]:
+        text = line.rstrip("\n")
+        if not inside and _COLLAPSED.match(text):
+            m = _TITLE.search(text)
+            title = m.group(1) if m else "Show"
+            out.append(f"<details>\n<summary>{title}</summary>\n\n")
+            inside = True
+        elif inside and text.strip() == ":::":
+            out.append("\n</details>\n")
+            inside = False
+        else:
+            out.append(line)
+    cell["source"] = out
+
+
 def make_self_contained(nb, plumbing_src, versions=None):
     setup = next((c for c in nb["cells"] if _is_setup(c)), None)
     if setup is None:
@@ -123,4 +150,6 @@ def make_self_contained(nb, plumbing_src, versions=None):
             cell["execution_count"] = None
         elif cell.get("cell_type") == "code":
             _localize_using(cell)
+        elif cell.get("cell_type") == "markdown":
+            _collapse_callouts(cell)
     return nb

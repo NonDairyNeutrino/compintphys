@@ -201,3 +201,37 @@ class TestPinning(unittest.TestCase):
         v = manifest_versions(open(os.path.join(root, "Manifest.toml")).read())
         for name in ("CairoMakie", "FFTW"):
             self.assertRegex(v[name], r"^\d+\.\d+\.\d+")
+
+
+class TestCollapsedCallouts(unittest.TestCase):
+    def md(self, *lines):
+        return {"cell_type": "markdown", "metadata": {},
+                "source": [l + "\n" for l in lines[:-1]] + [lines[-1]]}
+
+    def run_nb(self, cell):
+        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        nb = make_self_contained(nb_with(setup, cell), PLUMBING)
+        return "".join(nb["cells"][1]["source"])
+
+    def test_collapsed_answer_becomes_details(self):
+        src = self.run_nb(self.md(
+            '::: {.callout-note title="Exercise 1.1"}', "Question?", ":::", "",
+            '::: {.callout-tip collapse="true" title="Answer 1.1"}', "It is 4.", "```julia", "x = 4", "```", ":::"))
+        self.assertIn("<details>\n<summary>Answer 1.1</summary>", src)
+        self.assertIn("It is 4.", src)
+        self.assertIn("</details>", src)
+        self.assertNotIn("collapse=", src)
+        # the open note callout is left as it was
+        self.assertIn('::: {.callout-note title="Exercise 1.1"}', src)
+
+    def test_two_answers_in_one_cell(self):
+        src = self.run_nb(self.md(
+            '::: {.callout-tip collapse="true" title="A"}', "one", ":::", "",
+            '::: {.callout-tip collapse="true" title="B"}', "two", ":::"))
+        self.assertEqual(src.count("<details>"), 2)
+        self.assertEqual(src.count("</details>"), 2)
+
+    def test_uncollapsed_callout_untouched(self):
+        src = self.run_nb(self.md('::: {.callout-tip title="Hint"}', "text", ":::"))
+        self.assertNotIn("<details>", src)
+        self.assertIn(".callout-tip", src)
