@@ -610,10 +610,11 @@ the `abs` and compute the signed error in both `x` and `v` for `dt = 0.1` s and
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 1.5"}
-The position is *below* the exact value, although the speed is above it: at
-`dt = 0.1` s the errors are $-1.372$ m in `x` and $+0.137$ m/s in `v`, and at
-`dt = 0.01` s they are $-0.1365$ m and $+0.0137$ m/s. Both shrink in proportion
-to `dt`. The position update uses the speed at the *start* of each step, which
+The position is *below* the exact value, although the speed is above it. The
+$-1.372$ m error at `dt = 0.1` s is the one in the Solutions to Predict 1; the
+new part is the sign, and the $+0.137$ m/s in `v` beside it: at `dt = 0.01` s
+the errors are $-0.1365$ m and $+0.0137$ m/s, so both shrink in proportion to
+`dt`. The position update uses the speed at the *start* of each step, which
 is lower than the step's average while the car speeds up, and in this run that
 lag outweighs the speed overshoot. (Exercise 1.3 flips the sign by using the
 end-of-step speed, which supports this explanation.)
@@ -631,20 +632,21 @@ end
 In "How the error depends on the step" we measured the error in position at a
 fixed time, which falls cleanly in proportion to `dt`. Measure instead the error
 in Car B's *finish time* (relative to `tB_exact`) for
-`dt` in `[0.1, 0.05, 0.025, 0.0125, 0.01, 0.005, 0.001]`. Does it halve each
+`dt` in `[0.08, 0.04, 0.02, 0.01, 0.005, 0.0025, 0.00125]`. Does it halve each
 time `dt` halves? Why or why not?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 1.6"}
-Not cleanly. The errors are 0.0887, 0.0387, 0.0137, 0.0137, 0.0087, 0.0037 and
-0.0007 s: from `dt = 0.05` to `0.025` the error drops by almost a factor of
-three, and from `0.025` to `0.0125` it does not change. The trend is downward,
-but `finish_time` can only report instants on the grid, and that quantization
-jitter (up to one step) hides the smooth first-order behavior. This is why the
-convergence study measured position at a fixed time.
+Not cleanly. The errors are 0.0687, 0.0287, 0.0087, 0.0087, 0.0037, 0.0012 and
+0.0012 s: from `dt = 0.04` to `0.02` the error drops by more than a factor of
+three, and from `0.02` to `0.01` it does not change. The trend is downward, and
+every error is positive and smaller than one step. That fits `finish_time`
+reporting only instants on the grid, so that the error jumps around within one
+step (we did not test this separately), and it hides the smooth first-order
+behavior. This is why the convergence study measured position at a fixed time.
 
 ```julia
-for dt in [0.1, 0.05, 0.025, 0.0125, 0.01, 0.005, 0.001]
+for dt in [0.08, 0.04, 0.02, 0.01, 0.005, 0.0025, 0.00125]
     t, x, v = race(accel_B; dt = dt)
     println("dt = ", dt, ":  error = ", round(finish_time(t, x, L) - tB_exact; digits = 4), " s")
 end
@@ -785,14 +787,13 @@ whether it holds.
 ::: {.callout-note title="Exercise 1.7"}
 In the launch-delay cell, B still wins at a delay of 0.04 s, but only by two
 steps. Rerun it with `t_launch` taking the values `0.040:0.001:0.046`. At which
-delay does B stop winning, and how does that compare with the 0.042 s margin we
-found at `dt = 0.001` s?
+delay does B stop winning?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 1.7"}
 B wins at 0.040 s and 0.041 s. At 0.042 s the finish times are equal (both
-11.254 s), and from 0.043 s on C wins. The flip sits at the margin itself, as we
-would expect: a delayed car waits at rest, so its whole run shifts later by the
+11.254 s), and from 0.043 s on C wins. The flip sits at 0.042 s, the same
+margin we found at `dt = 0.001` s, as we would expect: a delayed car waits at rest, so its whole run shifts later by the
 delay.
 
 ```julia
