@@ -323,11 +323,11 @@ With an infinite proton the grid wavelengths are 0.046 and 0.047 percent shorter
 Try these before moving on.
 
 ::: {.callout-note title="Exercise 20.1"}
-The Coulomb levels depend on $n$ only. Predict the energy of the lowest $l = 2$ level, then compute it with `hydrogen_levels` and compare it with the $3s$ level (the third $l = 0$ level) and with $-E_R/9$.
+Predict the energy of the lowest $l = 2$ level, then compute it with `hydrogen_levels` and compare it with the levels for $l = 0$.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 20.1"}
-The lowest $l=2$ state is $3d$ ($n=3$ is the first level that allows $l=2$), so we expect $-E_R/9$. The grid gives $-1.51175$ eV for $3d$, $-1.51161$ eV for $3s$ and $-1.51174$ eV exactly: all three agree to about 0.1 meV. The centrifugal term lifts the $l=2$ states away from the nucleus, but for a pure $1/r$ potential it moves the levels onto the same energy ladder.
+The lowest $l=2$ state is $3d$ ($n=3$ is the first level that allows $l=2$), and for a pure $1/r$ potential the energy depends on $n$ alone, so we expect $-E_R/9$, the same as $3s$. The grid gives $-1.51175$ eV for $3d$, $-1.51161$ eV for $3s$ and $-1.51174$ eV exactly: all three agree to about 0.1 meV. The same $n$-only ladder appears for $2s$ and $2p$ in the earlier output.
 
 ```julia
 E_d = hydrogen_levels(; l = 2, nlev = 1)[1]
@@ -407,6 +407,20 @@ end
 ```
 
 The expected counts follow from the exact law; the observed ones scatter around them. A chi-square of 23.2 for 30 bins is typical (mean 30, standard deviation $\sqrt{60} = 7.7$ for 30 bins). But *what does this test?* That the counts scatter with Poisson size around the law, and that the bin arithmetic is right. It is **not** a sensitive test of the half-life: the lines below it show that a law with the rate 10 percent too small, and one with the rate 10 percent too large (38.2, about one standard deviation above the mean), fit this run about as well as the true one. Only a 20 percent error (69.5) is excluded. One run of this size cannot see a 10 percent error. The real test comes below.
+
+::: {.callout-note title="Exercise 20.4"}
+The one-run chi-square test of the decay counts was called blunt. Measure how blunt: for seeds 1 to 100, with `decay_counts(s)`, count in how many runs the chi-square (as in the chi-square cell above, with the $\chi^2 > 55$ bound of its assertion) exceeds 55 against the true law, and against the law with the rate 1.2 times too large. Predict first: does a 20 percent error get caught every time?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 20.4"}
+No. In seeds 1 to 100 the true law exceeded 55 in 0 runs and the law with the rate 20 percent too large in 65. Two more blocks of 100 seeds (101 to 200, 201 to 300) gave 1 and 73, and 1 and 75. So the test seldom rejects the truth, but it misses a 20 percent error in 35, 27 and 25 of the 100 runs of the three blocks. A check like this gives evidence only when repeated, which is why the bias study is the real test.
+
+```julia
+chi(c, ex) = sum((c .- ex) .^ 2 ./ ex)
+cs = [decay_counts(s) for s in 1:100]
+count(chi(c, expected(N0)) > 55 for c in cs), count(chi(c, expected(N0; lam = 1.2 * λ_dec)) > 55 for c in cs)
+```
+:::
 
 ### Three ways to fit the half-life
 
@@ -573,20 +587,6 @@ fig
 
 @fig-binding plots the formula against the nine tabulated nuclei, and shows how flat the curve is near its peak.
 
-::: {.callout-note title="Exercise 20.4"}
-The one-run chi-square test of the decay counts was called blunt. Measure how blunt: for seeds 1 to 100, with `decay_counts(s)`, count in how many runs the chi-square (as in the cell above, with the $\chi^2 > 55$ bound of its assertion) exceeds 55 against the true law, and against the law with the rate 1.2 times too large. Predict first: does a 20 percent error get caught every time?
-:::
-
-::: {.callout-tip collapse="true" title="Answer 20.4"}
-No. In seeds 1 to 100 the true law exceeded 55 in 0 runs and the law with the rate 20 percent too large in 65. Two more blocks of 100 seeds (101 to 200, 201 to 300) gave 1 and 73, and 1 and 75. So the test seldom rejects the truth, but it misses a 20 percent error in about a quarter to a third of the runs. A check like this gives evidence only when repeated, which is why the bias study is the real test.
-
-```julia
-chi(c, ex) = sum((c .- ex) .^ 2 ./ ex)
-cs = [decay_counts(s) for s in 1:100]
-count(chi(c, expected(N0)) > 55 for c in cs), count(chi(c, expected(N0; lam = 1.2 * λ_dec)) > 55 for c in cs)
-```
-:::
-
 ::: {.callout-note title="Exercise 20.5"}
 We said that the position of the peak of the formula, $A = 58$, "probably depends on the pairing sawtooth", and that we had not tested it. Test it: set `aP = 0.0`, recompute `kpk` and `As[kpk]` and the peak value (the `bpn` line and the lines after it), then restore `aP = 12.0`. How far does the peak move?
 :::
@@ -686,7 +686,7 @@ The text expects that four times as many nuclei would halve the spread of a Gaus
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 20.8"}
-The spread is 3.83 percent for 1000 nuclei and 1.82 percent for 4000, a ratio of 0.48, consistent with one half. Splitting the seeds into three blocks of 100 gave 3.99, 3.86, 3.63 percent for 1000 and 1.89, 1.79, 1.79 percent for 4000, so the ratio is steady to the precision of the measurement (the spread of 100 fits is itself uncertain by about 7 percent).
+The spread is 3.83 percent for 1000 nuclei and 1.82 percent for 4000, a ratio of 0.48. Three other blocks of 300 seeds gave ratios of 0.54, 0.54 and 0.52, so the ratio is about 0.5 (0.48 to 0.54 over several seed ranges), consistent with one half. The spread of a spread of 100 fits is itself uncertain by 7 to 9 percent (measured 0.085 for 1000 nuclei and 0.071 for 4000, against 0.071 for a Gaussian).
 
 ```julia
 spread(N) = std([fit_gn(decay_counts(s; N0 = N))[2] for s in 1:300]) / λ_dec
