@@ -114,6 +114,49 @@ println("1 microcoulomb at 5 cm would give ", round(k_e * 1e-6 / a^2; sigdigits 
 println("dipole moment p = ", round(p; sigdigits = 3), " C m; q/eps0 = ", round(q / eps0; digits = 2), " N m^2/C")
 ```
 
+::: {.callout-note title="Exercise 10.1"}
+Try these before moving on. The dipole formula says the field on the axis falls as
+$1/r^3$, a single charge as $1/r^2$. Predict the factor by which each field drops
+from $r = 0.5$ m to $r = 1$ m. Then compare the formula, the exact two-charge sum and
+the field of one 1 nC charge at those distances.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.1"}
+The dipole field drops by $2^3 = 8$, the single charge's by $2^2 = 4$. The exact sum
+drops by 8.12, since $r \gg a$ is only roughly true at 0.5 m: it is 2 % above
+the formula there (14.67 against 14.38 N/C) and 0.5 % above at 1 m. The two charges
+partly cancel, so the dipole's field is far below the single charge's (35.95 and
+8.988 N/C).
+
+```julia
+for r in (0.5, 1.0)
+    println("r = ", r, " m: dipole formula ", round(2k_e * p / r^3; sigdigits = 4), " N/C, exact sum ",
+            round(efield(r, 0.0, 0.0, dip)[1]; sigdigits = 4), " N/C, single charge ", round(k_e * q / r^2; sigdigits = 4), " N/C")
+end
+println("drop in the exact sum from 0.5 m to 1 m: factor ", round(efield(0.5, 0.0, 0.0, dip)[1] / efield(1.0, 0.0, 0.0, dip)[1]; digits = 2))
+```
+:::
+
+::: {.callout-note title="Exercise 10.2"}
+The rod formula tends to the infinite-line value $2k_e\lambda/d$ for $d \ll L$. At
+what distance $d$ is the rod's field 1 % below the infinite line's? Solve it from
+the formula (the ratio is $1/\sqrt{1 + 4d^2/L^2}$), then check by evaluating `E_rod`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.2"}
+Setting the ratio to 0.99 gives $d = (L/2)\sqrt{1/0.99^2 - 1} = 0.0712$ m, about
+$L/14$. The infinite line is a good model only quite close to the rod: the
+ratio is 0.995 at 5 cm, 0.981 at 10 cm and 0.928 at 20 cm.
+
+```julia
+d99 = (L_rod / 2) * sqrt(1 / 0.99^2 - 1)        # solves E_rod(d) = 0.99 * 2 k_e λ / d
+println("d = ", round(d99; digits = 4), " m, ratio ", round(E_rod(d99) / (2k_e * λ_rod / d99); digits = 4))
+for d in (0.05, 0.1, 0.2)
+    println("d = ", d, " m: rod / infinite line = ", round(E_rod(d) / (2k_e * λ_rod / d); digits = 3))
+end
+```
+:::
+
 ## The computational model
 
 ### A field from a list of charges
@@ -212,6 +255,23 @@ fig
 @fig-arrows shows the pattern: arrows leave the red charge, enter the blue one,
 and point from red to blue between them. The brightest arrows, the strongest field,
 are beside the charges.
+
+::: {.callout-note title="Exercise 10.3"}
+What does `efield(a, 0.0, 0.0, dip)` return, a point exactly on the $+$ charge? What
+does it return at $a + 10^{-9}$ m?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.3"}
+It returns `(NaN, NaN, NaN)`: that charge's term is $0/0$, and a `NaN` spoils the
+whole sum although the other charge's term is a finite number. One nanometre away
+the answer is finite but absurd, $8.99\times10^{18}$ N/C. This is why the grid cell
+skips points near a charge and the tracer stops within $2\,ds$ of one.
+
+```julia
+println(efield(a, 0.0, 0.0, dip))
+println(efield(a + 1e-9, 0.0, 0.0, dip))
+```
+:::
 
 ### Field lines by walking
 
@@ -486,6 +546,28 @@ println("cube of side 0.2 m around +1 nC and +2 nC, with -3 nC outside: ", round
 println("cube with 1 nC outside: ", round(Φ_cube_out * eps0 / q; sigdigits = 2), " q/eps0")
 ```
 
+::: {.callout-note title="Exercise 10.4"}
+Move the $+1$ nC charge to $x = 0.099$ m, just inside the sphere of radius 0.1 m, and
+compute the net flux with `n_th = 40` and `160` (with `n_ph = 2n`). Do you still get
+$q/\epsilon_0$? Then do the same for a charge just outside, at $x = 0.11$ m.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.4"}
+Not at all with the coarse grid: the net flux is 0.658 $q/\epsilon_0$ at `n_th = 40`
+and 0.941 at `n_th = 160`. The charge is 1 mm from the surface, the field on the
+nearest patches is huge and varies sharply, and patches of several millimetres
+cannot resolve it. Outside the sphere the answer is 0.000963 and 4.89e-6, small and
+shrinking. The checks' tolerance of $10^{-3}$ assumes charges well clear of the
+surface.
+
+```julia
+for x0 in (0.099, 0.11), n in (40, 160)
+    Φ, out, inn = flux_sphere([(q, x0, 0.0, 0.0)]; R = R_s, n_th = n, n_ph = 2n)
+    println("charge at ", x0, " m, n_th = ", n, ": net flux ", round(Φ * eps0 / q; sigdigits = 3), " q/eps0")
+end
+```
+:::
+
 ## Checking the result
 
 Each check below says whether it is a real test or true by construction, and what
@@ -718,6 +800,39 @@ err_grid = [flux_sphere(cases[1][2]; R = R_s, n_th = n, n_ph = 2n)[1] * eps0 / q
 println("centre-case error for n_th = 20, 40, 80: ", round.(err_grid; sigdigits = 2))
 ```
 
+::: {.callout-note title="Exercise 10.5"}
+Redefine `efield` with the exponent 1.5 in `r3` changed to 1.4, so that the field
+falls as $1/r^{1.8}$. Predict the net flux of the centred 1 nC charge through the
+sphere of radius $R_s$ in units of $q/\epsilon_0$. Would the origin check in "The
+constants and the origin" notice the change?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.5"}
+The field on the sphere is $k_eq\,R^{-1.8}$, so the flux is
+$4\pi R^2 k_eq R^{-1.8} = (q/\epsilon_0)\,R^{0.2}$, which is 0.631 for $R = 0.1$ m,
+and the run agrees. The origin check notices as well: the field there is
+$-3949$ N/C against the $-7190$ N/C on paper. The dipole far-field check would fail
+too, at 9.6 % off at $20a$. The flux is the same for every radius only for the
+$1/r^2$ law, which is what Gauss's law tests.
+
+```julia
+function efield(x, y, z, charges)      # the same function with 1.5 changed to 1.4
+    Ex = 0.0; Ey = 0.0; Ez = 0.0
+    for (qi, xi, yi, zi) in charges
+        dx = x - xi; dy = y - yi; dz = z - zi
+        r3 = (dx^2 + dy^2 + dz^2)^1.4
+        Ex += k_e * qi * dx / r3; Ey += k_e * qi * dy / r3; Ez += k_e * qi * dz / r3
+    end
+    return Ex, Ey, Ez
+end
+Φ = flux_sphere([(q, 0.0, 0.0, 0.0)]; R = R_s, n_th = 40, n_ph = 80)[1]
+println("centre-case flux: ", round(Φ * eps0 / q; digits = 3), " q/eps0; R_s^0.2 = ", round(R_s^0.2; digits = 3))
+println("field at the origin: ", round(efield(0.0, 0.0, 0.0, dip)[1]; digits = 1), " N/C; paper ", round(-2k_e * q / a^2; digits = 1))
+Ea = efield(20a, 0.0, 0.0, dip)[1]
+println("dipole far field at 20a: ", round(100 * (Ea / (2k_e * p / (20a)^3) - 1); digits = 1), " % off")
+```
+:::
+
 ## Exploration
 
 ### Does a charge follow a field line?
@@ -832,6 +947,69 @@ line in place of the time (first order; the midpoint step makes it second). Draw
 field with equal-length arrows and a colour for the strength. Test the answers
 against an invariant, a closed form or Gauss's law, and remember that agreement by
 symmetry says nothing about the sum.
+:::
+
+::: {.callout-note title="Exercise 10.6"}
+The energy check used the Euler-Cromer order. Copy `simulate_charge` into
+`simulate_charge_pf`, which updates the position first with the *old* velocity and
+then the velocity. Predict whether the relative gap keeps its sign and whether it
+still halves when `dt` halves. Rerun the three step sizes.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.6"}
+The gap still halves, so the method is still first order, but its sign flips. It is
+$+0.00094$, $+0.00046$ and $+0.00023$ at the three step sizes, where the chapter's
+version gave $-0.00087$, $-0.00043$ and $-0.00022$. The two orders make errors of
+opposite sign and about the same size here. We did not test why.
+
+```julia
+function simulate_charge_pf(x0, y0, charges; q_test, m, dt, stop_r, box = 0.3, nmax = 1_000_000)
+    u = [x0, y0, 0.0, 0.0]
+    xs = [x0]
+    ys = [y0]
+    for n in 1:nmax
+        Ex, Ey, _ = efield(u[1], u[2], 0.0, charges)
+        u[1] += u[3] * dt                         # position first, with the old velocity
+        u[2] += u[4] * dt
+        u[3] += q_test * Ex / m * dt              # then velocity
+        u[4] += q_test * Ey / m * dt
+        push!(xs, u[1])
+        push!(ys, u[2])
+        (at_sink(u[1], u[2], stop_r, charges) || abs(u[1]) > box || abs(u[2]) > box) && break
+    end
+    return xs, ys, u
+end
+for dt in (1e-10, 5e-11, 2.5e-11)
+    xs, ys, u = simulate_charge_pf(x_r, y_r, dip; q_test = e_charge, m = m_proton, dt = dt, stop_r = 0.01)
+    K = 0.5 * m_proton * (u[3]^2 + u[4]^2)
+    dU = e_charge * (potential(x_r, y_r, dip) - potential(xs[end], ys[end], dip))
+    println("dt = ", dt, " s: relative gap ", round((K - dU) / dU; sigdigits = 2))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 10.7"}
+Double both charges of the dipole to $\pm2$ nC and release the proton from the same
+point. Predict the factors by which the final speed and the flight time change, and
+whether the gap from the field line changes. Use `dt = 5e-11 / sqrt(2)` for the
+doubled dipole, so that the number of steps is the same.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 10.7"}
+The force doubles at every point, so the path from rest is the same and only the
+timing changes: the gap stays 11.1 mm. Twice the acceleration shortens the time by
+$1/\sqrt2$ (0.494 to 0.349 microseconds), and the speed, from
+$\tfrac12 mv^2 = e\,\Delta V$ with $\Delta V$ doubled, grows by $\sqrt2$
+(3.95 to $5.59\times10^5$ m/s).
+
+```julia
+dip2 = [(2q, a, 0.0, 0.0), (-2q, -a, 0.0, 0.0)]
+for (label, ch, dt) in (("q", dip, 5e-11), ("2q", dip2, 5e-11 / sqrt(2)))
+    xs, ys, u = simulate_charge(x_r, y_r, ch; q_test = e_charge, m = m_proton, dt = dt, stop_r = 0.01)
+    println(label, ": ", length(xs) - 1, " steps, speed ", round(hypot(u[3], u[4]); sigdigits = 4), " m/s, time ", round((length(xs) - 1) * dt * 1e6; sigdigits = 3),
+            " microseconds, gap ", round(1000 * gap_of(xs, ys); digits = 1), " mm")
+end
+```
 :::
 
 ## Problems
