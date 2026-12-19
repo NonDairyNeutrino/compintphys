@@ -262,15 +262,15 @@ toward zero.
 
 ::: {.callout-note title="Exercise 6.1"}
 Try these before moving on. Euler's energy gain per step is proportional to
-$\mathrm{dt}^2$. Predict whether halving the step to 0.5 day makes the five-orbit
-Euler run of @fig-spiral end near the right radius, or only somewhat closer.
-Then rerun it and compare the energy change after one orbit and after five.
+$\mathrm{dt}^2$. Predict how far the five-orbit Euler run of @fig-spiral ends from the right
+radius if the step is halved to 0.5 day. Then rerun it and compare the energy
+change after one orbit and after five.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 6.1"}
-Only somewhat closer. At `dt` = 1 day the energy has changed by 15 percent
+At `dt` = 1 day the energy has changed by 15 percent
 after one orbit and 38 percent after five, and the planet ends at 1.563 AU. At
-0.5 day the figures are 8.9 and 27 percent, and the radius is 1.4 AU. Twice as
+0.5 day the figures are 8.9 and 27 percent, and the radius is 1.4 AU, so the planet still ends well outside the right radius. Twice as
 many steps with a quarter of the gain each would halve the change per orbit, and
 the first orbit nearly does (a factor of 1.7). Over five orbits the benefit
 shrinks, which we expect because the orbit has grown, but we did not test that.
@@ -297,7 +297,8 @@ orbits at `dt` = 1 day. Is the energy still conserved? Is the angular momentum?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 6.2"}
-Neither. With the stale force the energy changes by 27 percent (against
+Neither. With the stale force the energy changes by 27 percent (the same figure as Euler at
+half a day in Exercise 6.1, a coincidence of two different runs; against
 $1.8\times10^{-11}$ percent for the real Verlet), the planet ends at 1.407 AU, and
 the largest relative change in $L$ is 0.17 (against $2\times10^{-15}$). The second
 kick no longer uses the force where the planet is, so the step is no longer the
@@ -609,15 +610,13 @@ AU reads 1 to within $4\times10^{-4}$, the textbook "one", but only because the
 Julian year and the AU are defined that way.
 
 ::: {.callout-note title="Exercise 6.3"}
-The Verlet band of $5\times10^{-6}$ was for `dt` = 1 day. Predict the worst
-energy error for `dt` = 2 days over the same 1000 orbits, and whether the
-$10^{-5}$ assertion on `worst_V` would still pass. Then run it.
+The assertion on `worst_V` allows $10^{-5}$. Run the same 1000 orbits at
+`dt` = 2 days. Does the assertion still pass?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 6.3"}
-The band scales as $\mathrm{dt}^2$, so we expect four times as much, about
-$2\times10^{-5}$, and the assertion would fail. We measure $2.01\times10^{-5}$,
-4.05 times the one-day value. A bounded error can still be too big for the job.
+No. The worst error is $2.01\times10^{-5}$, 4.05 times the one-day value, so the
+assertion would fail: a bounded error can still be too big for the job.
 
 ```julia
 dt = 2 * day
@@ -633,26 +632,33 @@ println("would the 1e-5 assertion pass? ", worst < 1e-5)
 ::: {.callout-note title="Exercise 6.4"}
 The text said Mercury's ratio $T^2/a^3$ is the worst but "we did not separate"
 the short period from the large eccentricity. Rerun Mercury alone with the
-step halved to 0.25 day. If the step is the cause, by what factor should the
-deviation of the ratio from 1 fall? What do you find?
+step halved to 0.25 day. If the deviation of the ratio from 1 is a step-size
+error of second order, by what factor should it fall? What do you find, and
+what does it settle? Run Mars at the same two steps for comparison.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 6.4"}
-The deviation falls from $-3.5\times10^{-4}$ to $-8.76\times10^{-5}$, a factor
-of 4.0, which is the $\mathrm{dt}^2$ behavior of Verlet. The eccentricity is the same in both runs,
-so it cannot be what changed the number: at this accuracy Mercury's
-deviation is a step-size effect, and a smaller step removes it.
+For Mercury the deviation falls from $-3.5\times10^{-4}$ to $-8.76\times10^{-5}$,
+a factor of 4.0, which is the $\mathrm{dt}^2$ behavior of Verlet. So the deviation
+is a step-size error that a smaller step removes. It does not say whether period or
+eccentricity matters more, because the $\mathrm{dt}^2$ coefficient could itself
+depend on the eccentricity. Mars at the same steps gives $-3.57\times10^{-6}$ and
+$-8.92\times10^{-7}$ (also a factor of 4.0), about a hundred times smaller than
+Mercury's, but Mars differs from Mercury in both period and eccentricity, so
+this still does not separate them.
 
 ```julia
-for dt in [0.5, 0.25] .* day
-    a0 = 0.387 * AU
-    nsteps = round(Int, 11 * 2π * sqrt(a0^3 / GM) / dt)
-    tt, uu = orbit(verlet_step, perihelion_state(a0, 0.2056); dt = dt, nsteps = nsteps)
-    rr = hypot.(uu[1, :], uu[2, :])
-    a_s = (maximum(rr) + minimum(rr)) / 2
-    tc = upward_crossings(tt, uu[2, :])
-    T_s = (tc[end] - tc[1]) / (length(tc) - 1)
-    println("dt = ", dt / day, " day: ratio - 1 = ", round(T_s^2 / a_s^3 * GM / (4π^2) - 1; sigdigits = 3))
+for (name, a_AU, e) in [("Mercury", 0.387, 0.2056), ("Mars", 1.524, 0.0934)]
+    for dt in [0.5, 0.25] .* day
+        a0 = a_AU * AU
+        nsteps = round(Int, 11 * 2π * sqrt(a0^3 / GM) / dt)
+        tt, uu = orbit(verlet_step, perihelion_state(a0, e); dt = dt, nsteps = nsteps)
+        rr = hypot.(uu[1, :], uu[2, :])
+        a_s = (maximum(rr) + minimum(rr)) / 2
+        tc = upward_crossings(tt, uu[2, :])
+        T_s = (tc[end] - tc[1]) / (length(tc) - 1)
+        println(name, ", dt = ", dt / day, " day: ratio - 1 = ", round(T_s^2 / a_s^3 * GM / (4π^2) - 1; sigdigits = 3))
+    end
 end
 ```
 :::
