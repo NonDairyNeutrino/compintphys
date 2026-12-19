@@ -276,46 +276,16 @@ Try these before moving on.
 
 ::: {.callout-note title="Exercise 11.1"}
 Use `Vg` from the cell above to check by hand that the centre value, `Vg[3, 3]`,
-is the average of its four neighbours. What number do you get, and why is it
-exactly one quarter of the hot edge's 100 V?
+is the average of its four neighbours. What number do you get?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 11.1"}
 The neighbours are 52.679, 9.821, 18.75 and 18.75, which average to 25.0 (to
-rounding error, about $10^{-12}$). The 25 V is no accident. The four sides are
-alike up to a rotation, and the answer is linear in the edge values: with all four
-sides at 100 V the box sits at 100 V everywhere, so each side contributes a quarter
-of it at the centre. The checks use this.
+rounding error, about $10^{-12}$), the centre value.
 
 ```julia
 (Vg[4, 3] + Vg[2, 3] + Vg[3, 4] + Vg[3, 2]) / 4
 ```
-:::
-
-::: {.callout-note title="Exercise 11.2"}
-Run the small problem with `omega = 1.5` for both methods, with
-`tol = 1e-12` and `maxsweeps = 2000`, catching the error as in the exploration
-cell. Which method converges?
-:::
-
-::: {.callout-tip collapse="true" title="Answer 11.2"}
-Gauss-Seidel converges, in 49 sweeps, to the same centre value 25. Jacobi does not
-settle in 2000 sweeps. We did not look inside to see why; the likely reason is that
-Jacobi's overshoot is not damped at this `omega`, while Gauss-Seidel tolerates the
-same value. The same `omega` is not safe for both methods.
-
-```julia
-for method in (:jacobi, :gauss_seidel)
-    try
-        V, n = relax(Vsmall, fsmall; method = method, omega = 1.5, tol = 1e-12, maxsweeps = 2000)
-        println(method, ": ", n, " sweeps, centre ", V[3, 3])
-    catch err
-        println(method, ": ", err.msg)
-    end
-end
-```
-(prints `jacobi: no convergence within 2000 sweeps` and
-`gauss_seidel: 49 sweeps, centre 24.999999999999922`)
 :::
 
 ### The box
@@ -409,12 +379,12 @@ C_ideal = eps0 * w / d
 println("ideal C = eps0 w/d = ", round(C_ideal; sigdigits = 4), " F per metre of depth")
 ```
 
-::: {.callout-note title="Exercise 11.3"}
+::: {.callout-note title="Exercise 11.2"}
 Predict how many points `capacitor(0.01)` marks as fixed, then check. (The box has
 $N = 40$ and plates 11 points wide.)
 :::
 
-::: {.callout-tip collapse="true" title="Answer 11.3"}
+::: {.callout-tip collapse="true" title="Answer 11.2"}
 The outer ring has $4\times41 - 4 = 160$ points and the two plates have $2\times11 = 22$,
 so 182. The code prints 182, of which 22 lie in the interior, 11 at $+50$ V and 11
 at $-50$ V. The plates are 10 steps wide, so 0.1 m, as intended.
@@ -425,13 +395,13 @@ count(fixed), count(fixed[2:end-1, 2:end-1]), count(V0 .> 0), count(V0 .< 0)
 ```
 :::
 
-::: {.callout-note title="Exercise 11.4"}
+::: {.callout-note title="Exercise 11.3"}
 Set `V_plate = 200.0` (plates at $\pm100$ V) and compute $C/C_\text{ideal}$ at
 $h = 1$ cm. Predict first: does the capacitance change? Then restore
 `V_plate = 100.0`.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 11.4"}
+::: {.callout-tip collapse="true" title="Answer 11.3"}
 It does not: 1.34193 in both cases, agreeing to about $10^{-11}$. Laplace's equation is linear, so doubling every
 voltage doubles $V$ everywhere, the energy goes up by 4, and $C = 2U/V_\text{plate}^2$
 is unchanged. The geometry sets $C$, not the voltage.
@@ -694,33 +664,35 @@ In @fig-cap the field is flat at the textbook value across most of the gap and
 falls off steeply at the plate ends. Beyond them it is smaller but not zero, which
 is where the extra capacitance comes from.
 
-::: {.callout-note title="Exercise 11.5"}
+::: {.callout-note title="Exercise 11.4"}
 In the gradient check, `grad_error(h; scheme = :centred)` falls by 4 on each halving
 of $h$. Try $h = 10^{-5}, 10^{-7}, 10^{-9}$ and $10^{-11}$ m. Does the error keep
 falling? Why or why not?
 :::
 
-::: {.callout-tip collapse="true" title="Answer 11.5"}
+::: {.callout-tip collapse="true" title="Answer 11.4"}
 It falls to $3\times10^{-8}$ at $10^{-5}$ m and $4\times10^{-12}$ at $10^{-7}$ m, then
 rises again: $3.7\times10^{-9}$ at $10^{-9}$ m and $5.3\times10^{-8}$ at $10^{-11}$ m.
 The Taylor series only describes the error of the formula. For tiny $h$ the two
 potentials are nearly equal numbers and their difference loses digits to rounding,
-which then gets divided by a tiny $2h$. We infer the rounding from this shape; we did
-not isolate it. The halving test is meant for moderate $h$.
+which then gets divided by a tiny $2h$. Rounding fits the pattern: from $10^{-7}$ m down the error times $h$ stays between
+$4\times10^{-19}$ and $4\times10^{-18}$, while the error itself changes by a factor
+of 13000. We did not isolate rounding any further. The halving test is meant for moderate $h$.
 
 ```julia
 for h in (1e-3, 1e-5, 1e-7, 1e-9, 1e-11)
-    println(h, "  ", grad_error(h; scheme = :centred))
+    e = grad_error(h; scheme = :centred)
+    println(h, "  ", e, "  error*h = ", e * h)
 end
 ```
 :::
 
-::: {.callout-note title="Exercise 11.6"}
+::: {.callout-note title="Exercise 11.5"}
 Rerun the Fourier check with `tol = 1e-4` instead of `1e-10`. Do the errors still
 fall by 4 on each halving? What went wrong?
 :::
 
-::: {.callout-tip collapse="true" title="Answer 11.6"}
+::: {.callout-tip collapse="true" title="Answer 11.5"}
 No. The errors at $N = 8, 16, 32, 64$ are $-0.0978, -0.0262, -0.0114, -0.0222$ and the
 ratios are 3.74, 2.29 and 0.51. The stencil error is $-0.0975$, $-0.0249$, $-0.00626$, $-0.00157$
 (from the cell above), and the loose tolerance adds an iteration error that the
@@ -817,6 +789,36 @@ not scan finely around it, so we call it near the best, not the best. Going past
 it costs: 1.95 takes more than three times as many, and $\omega = 2$ never
 converges.
 
+::: {.callout-note title="Exercise 11.6"}
+Run the small problem of the first section (`Vsmall`, `fsmall`) with `omega = 1.5`
+for both methods, with `tol = 1e-12` and `maxsweeps = 2000`, catching the error
+as above. Which method converges? Try a few other values of `omega`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 11.6"}
+Gauss-Seidel converges, in 49 sweeps, to the centre value 25. Jacobi does not just
+fail to settle, it blows up (in a separate run its centre value reached
+$-5\times10^{9}$ after 50 sweeps and NaN by 2000). On this $3\times3$ interior the worst Jacobi mode is multiplied
+each sweep by $1-\omega-\omega\cos(\pi/4)$ (a standard result that we did not
+derive), which is $-1.56$ at $\omega = 1.5$; a magnitude above 1 means growth. That
+gives convergence only for $\omega < 2/(1+\cos(\pi/4)) = 1.17$. In the scan below
+Jacobi converges at 1.1 (219 sweeps) and fails at 1.17, 1.2 and 1.5, while
+Gauss-Seidel converges at 1.5 and 1.9 (305 sweeps) and fails at 1.99. The same
+`omega` is not safe for both methods.
+
+```julia
+for method in (:jacobi, :gauss_seidel), om in (1.1, 1.17, 1.2, 1.5, 1.9, 1.99)
+    try
+        V, n = relax(Vsmall, fsmall; method = method, omega = om, tol = 1e-12, maxsweeps = 2000)
+        println(method, " ", om, ": ", n, " sweeps, centre ", V[3, 3])
+    catch err
+        println(method, " ", om, ": ", err.msg)
+    end
+end
+println(1 - 1.5 - 1.5 * cos(pi / 4), " ", 2 / (1 + cos(pi / 4)))
+```
+:::
+
 ### Fringing and the edge field
 
 How good is $C = \epsilon_0 w/d$? It should improve as the plates get wide
@@ -886,24 +888,6 @@ V64, f64 = box_problem(64)
 for Ng in (32, 64)
     println(Ng, ": ", relax(V64, f64; omega = omega_sor(Ng), tol = 1e-6)[2], " sweeps")
 end
-```
-:::
-
-::: {.callout-note title="Exercise 11.8"}
-Solve the capacitor at $h = 1$ cm with plain averaging (`omega = 1.0`) instead of
-`omega_sor`, same `tol = 1e-7`. Compare the sweeps and the value of $C$.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 11.8"}
-Plain averaging needs 915 sweeps against 137, and gives $C/C_\text{ideal} = 1.34193$
-in both cases (the two tables differ by at most $6\times10^{-6}$ V). Over-relaxation
-changes the cost, not the answer.
-
-```julia
-V0, fixed, _ = capacitor(0.01)
-Va, na = relax(V0, fixed; omega = 1.0, tol = 1e-7)
-Vb, nb, _ = solve_capacitor(0.01)
-println(na, " ", nb, " ", capacitance(Va, 0.01) / C_ideal, " ", capacitance(Vb, 0.01) / C_ideal)
 ```
 :::
 
