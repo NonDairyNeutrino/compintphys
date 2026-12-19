@@ -110,24 +110,6 @@ We assume ideal wires, constant $R$, $L$ and $C$, and a pure sine source.
 
 Try these before moving on.
 
-::: {.callout-note title="Exercise 12.1"}
-Suppose we quadruple the capacitor in the series RLC circuit and leave $L$ and $R$
-alone. Using the dictionary, predict by hand what happens to $\omega_0$, to $Q$ and
-to the peak current $V_\text{amp}/R$. Then check with the numbers of the
-`rlc-params` cell.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 12.1"}
-$\omega_0 = 1/\sqrt{LC}$ halves, so $Q = \omega_0L/R$ halves too, and the peak
-current does not change because at resonance only $R$ is left in $Z$. In numbers, $f_0$ falls from 503.29 Hz to 251.65 Hz and $Q$ from 6.325 to 3.162.
-
-```julia
-C_q = 4 * C_res
-ω0_q = 1 / sqrt(L_rlc * C_q)
-println(ω0_q / ω0, "  ", ω0_q * L_rlc / R_rlc, "  ", ω0_q / 2π, "  ", V_amp / R_rlc)
-```
-:::
-
 ## The computational model
 
 ### Kirchhoff as a matrix
@@ -263,13 +245,13 @@ A dense solve with $N$ unknowns costs about $N^3/3$ operations. The grid matrix 
 Chapter 11 is mostly zeros, and iterating exploits that. For the handful of
 unknowns here the direct solve is the right tool.
 
-::: {.callout-note title="Exercise 12.2"}
+::: {.callout-note title="Exercise 12.1"}
 The ladder's equivalent resistance approaches the golden-ratio value as $N$ grows.
 Using `ladder_req` and `R_inf`, find how many rungs are needed before the relative
 difference from `R_inf` drops below $10^{-6}$.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 12.2"}
+::: {.callout-tip collapse="true" title="Answer 12.1"}
 Eight rungs: the relative difference is $1.9\times10^{-6}$ at $N = 7$ and
 $2.8\times10^{-7}$ at $N = 8$. Each extra rung cuts it by a factor of about 0.146
 (the last ratio is $0.1459$), so a short ladder is already a good stand-in for an
@@ -284,18 +266,18 @@ end
 ```
 :::
 
-::: {.callout-note title="Exercise 12.3"}
+::: {.callout-note title="Exercise 12.2"}
 In `backslash-limits` raise the leak `g_leak` from $10^{-12}$ S to $10^{-9}$ S.
 Before running it, predict what happens to `cond(G_weak)`. Does the relative error
 of the potential difference shrink by the same factor?
 :::
 
-::: {.callout-tip collapse="true" title="Answer 12.3"}
+::: {.callout-tip collapse="true" title="Answer 12.2"}
 The condition number falls by a factor 1000, from $2.0\times10^{9}$ to $2.0\times10^{6}$,
 because the leak is the small eigenvalue of `G_weak`. The error does *not* fall by
 1000: it goes from $5.0\times10^{-10}$ to $1.2\times10^{-10}$. The condition
-number is the *worst-case* magnification of a rounding error, and the actual error
-is usually smaller and depends on the particular rounding.
+number is the *worst-case* magnification of a rounding error, so the actual error
+can be smaller; we saw one run of each and did not test other roundings.
 
 ```julia
 g_leak = 1e-9
@@ -416,6 +398,24 @@ println("Chapter 7's peak formula for the charge: ", round(sqrt(ω0^2 - γ^2 / 2
 println("Z at 400 Hz: ", Z(2π * 400), "  |Z| = ", round(abs(Z(2π * 400)); digits = 3), " Ω, phase = ", round(angle(Z(2π * 400)); digits = 4), " rad")
 ```
 
+::: {.callout-note title="Exercise 12.3"}
+Suppose we quadruple the capacitor in the series RLC circuit and leave $L$ and $R$
+alone. Using the dictionary, predict by hand what happens to $\omega_0$, to $Q$ and
+to the peak current $V_\text{amp}/R$. Then check with the numbers of the
+cell above.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 12.3"}
+$\omega_0 = 1/\sqrt{LC}$ halves, so $Q = \omega_0L/R$ halves too, and the peak
+current does not change because at resonance only $R$ is left in $Z$. In numbers, $f_0$ falls from 503.29 Hz to 251.65 Hz and $Q$ from 6.325 to 3.162.
+
+```julia
+C_q = 4 * C_res
+ω0_q = 1 / sqrt(L_rlc * C_q)
+println(ω0_q / ω0, "  ", ω0_q * L_rlc / R_rlc, "  ", ω0_q / 2π, "  ", V_amp / R_rlc)
+```
+:::
+
 The simulation uses the state $[q, i]$ and RK4 from Chapter 7. This chapter's
 `rk4_step(f, u, t, dt)` takes one function `f(u, t)` that returns *both* rates, so
 it is a little different from Chapter 7's, which took an acceleration.
@@ -483,7 +483,7 @@ and leave `M` alone.)
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 12.4"}
-The rates become $-1100.9$ and $-9.08$ s$^{-1}$: the slow one grows tenfold but the fast
+The rates become $-1100.9$ and $-9.08$ s$^{-1}$: the slow one grows about nine-fold but the fast
 one hardly moves. The stiffness ratio drops from 1020 to 121, yet the limit only
 shrinks from 1.98 ms to 1.82 ms. The fast rate is set mainly by
 $R_aC_a = 1$ ms, which we did not touch, and the limit follows the *fast*
@@ -506,17 +506,19 @@ enough for an RK4 simulation? How does the error compare with `per = 400`?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 12.5"}
-Yes, for most purposes. The relative error in the amplitude is $4.1\times10^{-5}$ at
-`per = 40`, against $1.7\times10^{-9}$ at 400. That is a factor of about 24000 for ten
-times the steps, more than the factor $10^4$ that fourth order alone would give.
-We did not investigate why. Part of the 400-step value may be the leftover
-transient, so we would not read the factor as a pure order measurement.
+Yes, for most purposes. At `tmax = 0.16` s the relative amplitude errors for
+`per` = 40, 80, 160, 400, 800 are $4.1\times10^{-5}$, $2.6\times10^{-6}$,
+$1.6\times10^{-7}$, $4.2\times10^{-9}$ and $2.5\times10^{-10}$. From 40 to 400 steps that is a
+factor of about 9800, the $10^4$ expected of a fourth-order method. The default
+`tmax = 0.08` gives $1.7\times10^{-9}$ at 400 steps instead, a factor of 24000, but
+there 800 steps does worse than 400, so that run is not a pure step-size error. The
+likely culprit is start-up transient left over at 0.08 s, which vanishes by 0.16 s.
 
 ```julia
-for per in [400, 40]
-    I_amp = steady_state(2π * 400.0; per = per)[1]
-    I_f = V_amp / abs(Z(2π * 400.0))
-    println(per, "  ", I_amp, "  ", abs(I_amp - I_f) / I_f)
+I_f = V_amp / abs(Z(2π * 400.0))
+for tm in (0.08, 0.16), per in (40, 80, 160, 400, 800)
+    I_amp = steady_state(2π * 400.0; per = per, tmax = tm)[1]
+    println(tm, "  ", per, "  ", abs(I_amp - I_f) / I_f)
 end
 ```
 :::
@@ -776,14 +778,14 @@ is a little below the exact 4.953 V. That does not matter for the slow dynamics.
 
 ::: {.callout-note title="Exercise 12.7"}
 In `stiff-limit` we tried 0.99 and 1.01 times the explicit limit. Run
-explicit Euler at exactly `dt_crit` for 5 s. The fast mode's factor is
-$1 + \mathrm{dt}\,\lambda = -1$, so predict whether the run grows, decays or
-neither, and what $v_a$ looks like step by step.
+explicit Euler at exactly `dt_crit` for 5 s. Predict whether the run grows,
+decays or neither, and what $v_a$ looks like step by step. What is the fast mode's
+factor $1 + \mathrm{dt}\,\lambda$ per step?
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 12.7"}
-Neither. The fast mode flips sign every step without changing size, so it never
-dies and never grows. The largest $|v|$ is 9.95 V, and $v_a$ alternates between
+Neither. The fast mode's factor is $1+\mathrm{dt}\,\lambda = -1$, so it flips sign every
+step without changing size: it never dies and never grows. The largest $|v|$ is 9.95 V, and $v_a$ alternates between
 about 0 and 9.9 V (the first values are 0, 9.9009, 0.0002, 9.9011, ...), instead of
 settling at 5 V. At 5 s the run ends on the upper branch: $v_a = 9.950$ V, while the
 exact value is 4.9996 V. The slow mode is fine ($v_b = 4.960$ against 4.965 V).
@@ -791,6 +793,7 @@ exact value is 4.9996 V. The slow mode is fine ($v_b = 4.960$ against 4.965 V).
 ```julia
 t_s, u_s = integrate(explicit_step, M, s, [0.0, 0.0]; dt = dt_crit, tmax = 5.0)
 println(maximum(abs.(u_s)), "  ", u_s[:, end], "  ", exact_two(5.0))
+println(u_s[1, 1:4])
 ```
 :::
 
@@ -950,29 +953,6 @@ even after the fast mode has died, and beyond that limit it explodes. Implicit
 Euler, $(I - \mathrm{dt}\,M)u_\text{new} = u + \mathrm{dt}\,s$, is stable for any
 $\mathrm{dt}$, because each step is itself a linear solve. The step is then set by
 the accuracy needed for the slow part.
-:::
-
-::: {.callout-note title="Exercise 12.8"}
-The two half-power frequencies sit where $|\omega L - 1/(\omega C)| = R$, which
-is where the phase is $\mp\pi/4$. Scan $\varphi = \arg Z$ on a grid of 0.1 Hz from
-250 to 1000 Hz, find where it is closest to $\pm\pi/4$, and form $f_0/(f_+-f_-)$.
-Compare with $Q$ and check the current there against $1/\sqrt2$ of its peak.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 12.8"}
-The phase is $-\pi/4$ at 465.1 Hz and $+\pi/4$ at 544.7 Hz, a width of 79.6 Hz, so
-$f_0/\Delta f = 6.323$ against $Q = 6.325$. The current there is 0.7074 and 0.7067 of
-its peak, against $1/\sqrt2 = 0.7071$ (the grid is 0.1 Hz). So the half-power points
-and the $\pm\pi/4$ phase points coincide, as the width $\Delta\omega = R/L$ implies.
-
-```julia
-fq = 250.0:0.1:1000.0
-φq = angle.(Z.(2π .* fq))
-f_a = fq[argmin(abs.(φq .+ π / 4))]
-f_b = fq[argmin(abs.(φq .- π / 4))]
-println(f_a, "  ", f_b, "  ", f_res / (f_b - f_a))
-println(V_amp / abs(Z(2π * f_a)) / (V_amp / R_rlc), "  ", V_amp / abs(Z(2π * f_b)) / (V_amp / R_rlc))
-```
 :::
 
 ## Problems
