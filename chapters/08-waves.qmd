@@ -95,21 +95,23 @@ println(f1_new, " Hz, ratio ", f1_new / f1)
 :::
 
 ::: {.callout-note title="Exercise 8.2"}
-The pluck at $L/5$ lacks the fifth harmonic. Does a pluck at $2L/5$ lack it too?
-Which other harmonics up to the tenth does it lack? Predict from the rule that
-$n x_p/L$ must be a whole number, then check with the formula for $b_n$.
+A pluck at $x_p$ lacks harmonic $n$ when $n x_p/L$ is a whole number. Can any
+pluck position lack both the 3rd and the 5th harmonic? Decide from the rule, then
+check with the formula for $b_n$ at $x_p = L/3$ and $2L/5$, relative to $b_1$.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 8.2"}
-For $x_p = 2L/5$ the product $n x_p/L = 2n/5$ is a whole number for $n = 5$ and
-$n = 10$, so those two are absent (and none of $n = 1$ to 4 or 6 to 9). The
-formula gives, relative to $b_1$, $[1, 0.155, -0.0687, -0.0625, 0, 0.0278,
-0.0126, -0.00966, -0.0123, 0]$ for $n = 1$ to 10, the zeros being rounding
-errors of about $10^{-17}$.
+No. We would need $3x_p/L$ and $5x_p/L$ both whole, so their difference
+$2x_p/L$ is whole, and so is $3x_p/L - 2\cdot 2x_p/L = -x_p/L$: only the ends
+of the string. The formula agrees: $x_p = L/3$ gives $b_3 = 0$ but $b_5/b_1 =
+-0.04$, and $x_p = 2L/5$ gives $b_5 = 0$ but $b_3/b_1 = -0.0687$ (the zeros
+are rounding errors of about $10^{-17}$).
 
 ```julia
-bn(n, xp) = 2h * L^2 * sin(n * π * xp / L) / (π^2 * n^2 * xp * (L - xp))
-println([round(bn(n, 0.4L) / bn(1, 0.4L); sigdigits = 3) for n in 1:10])
+bn(n, xp) = sin(n * π * xp / L) / (n^2 * xp * (L - xp))
+for xp in (L / 3, 0.4L)
+    println([round(bn(n, xp) / bn(1, xp); sigdigits = 3) for n in (3, 5)])
+end
 ```
 :::
 
@@ -378,8 +380,9 @@ harmonic. What changes?
 
 ::: {.callout-tip collapse="true" title="Answer 8.4"}
 Without the window, the "missing" fifth peak is no longer zero: its height
-relative to the first goes from $4\times10^{-7}$ to 0.0021, the abrupt start and
-stop of the record leaking in. The other heights barely move (0.32, 0.066, 0.068
+relative to the first goes from $4\times10^{-7}$ to 0.0021, presumably the
+abrupt start and stop of the record leaking in, as the window text suggested (we
+did not test this with a record of whole periods). The other heights barely move (0.32, 0.066, 0.068
 for $n = 2, 3, 4$ both ways), so the window is what lets us see that the node
 really gives nothing.
 
@@ -710,7 +713,8 @@ $C_\text{crit} = 1/\cos(\pi/40) = 1.00309$, much further from 1 than at
 $N = 100$. So $C = 1.002$ is stable (largest $|y|$ stays 0.005 m, the pluck
 height), while $C = 1.004$ and $1.01$ are not: they reach $1.4\times10^6$ m and
 $4\times10^{25}$ m. Note that 1.004 is only 0.1 percent over the limit and
-still shows it in 300 steps: the further over the limit, the sooner the blow-up.
+still shows it in 300 steps. (We printed only the size after 300 steps, so
+we have not shown how the blow-up time depends on $C$.)
 
 ```julia
 N20 = 20
@@ -982,36 +986,13 @@ null fills in to 9 percent of the loudest power at bead 38 and 28 percent at bea
 middle.
 
 ::: {.callout-note title="Exercise 8.7"}
-Strike the string at its middle instead: use the same hammer profile as `hit`
-but centred at $0.5L$, and call `heights` on it. Predict which harmonics vanish
-before you run it.
-:::
-
-::: {.callout-tip collapse="true" title="Answer 8.7"}
-The middle is a node of every even mode, so the even harmonics should vanish,
-and they do: heights of $5\times10^{-6}$ or less (noise), against 0.12, 0.09,
-0.13 and 0.09 for $n = 3, 5, 7, 9$. The default probe bead 38 is not at the
-middle, so it is the symmetric profile, with no even modes in it, that keeps the
-even harmonics out.
-
-```julia
-hit_mid = exp.(-((x .- 0.5L) ./ 0.02) .^ 2)
-println(round.(heights(zeros(N + 1), hit_mid); sigdigits = 3))
-```
-
-```
-[1.0, 5.45e-6, 0.121, 8.35e-7, 0.0939, 7.73e-7, 0.134, 7.61e-7, 0.0874]
-```
-:::
-
-::: {.callout-note title="Exercise 8.8"}
 Give the second string only 1 percent more tension (`1.01 * T`) and run both for
 1.5 s. Predict the beat frequency and the time of the first quiet moment, then
 find it with `time_of_minimum` on the power, as in the beats cell. Compare with
 the first null of the 2 percent case.
 :::
 
-::: {.callout-tip collapse="true" title="Answer 8.8"}
+::: {.callout-tip collapse="true" title="Answer 8.7"}
 Half the tension difference gives about half the beat frequency: 1.53 Hz
 against 3.06 Hz, so a beat period of 0.652 s and the first null at half of that,
 0.326 s. The run puts it at 0.3258 s (the 2 percent case had 0.1633 s). The
