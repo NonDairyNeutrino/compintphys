@@ -103,6 +103,29 @@ The squeeze is small next to $d_0$, so the carts are fair to treat as rigid
 bodies joined by a thin spring, and the contact is long enough for a small time
 step to resolve.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 4.1"}
+Make the two carts equal by setting `m2 = 0.50` in the cell above, and predict
+the final velocities from the elastic formulas before you run it. What happens
+to the contact duration and the peak force, and why?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.1"}
+The cart that was moving stops and the other leaves with its speed: $v_1' = 0$
+and $v_2' = 0.9$ m/s, because $m_1 - m_2 = 0$ and $2m_1/M = 1$. The reduced mass
+falls from $\tfrac13$ to 0.25 kg, so $\omega$ rises and the contact gets
+shorter and the peak lower: 35.1 ms (against 40.6) and a peak of 20.1 N
+(against 23.3).
+
+```julia
+m1, m2, v1_0, v2_0, k = 0.50, 0.50, 0.90, 0.0, 2000.0
+M = m1 + m2; μ = m1 * m2 / M
+println(((m1 - m2) * v1_0 + 2 * m2 * v2_0) / M, " ", ((m2 - m1) * v2_0 + 2 * m1 * v1_0) / M)
+println(1000 * π * sqrt(μ / k), " ms, ", μ * v1_0 * sqrt(k / μ), " N")
+```
+:::
+
 ## The computational model
 
 ### The contact force and the loop
@@ -244,6 +267,50 @@ println("number of intervals: ", length(F) - 1)
 
 All four numbers agree. We will see in the next section how much that does and
 does not tell us.
+
+::: {.callout-note title="Exercise 4.2"}
+Run `collide` with `tmax = 0.3` instead of 0.6 and then the lines that find
+`t_on` and `t_off`. What goes wrong, and why does the cause lie in the physics
+and not in the code?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.2"}
+Cart 1 has to close a gap of $0.5 - 0.2 = 0.3$ m at 0.9 m/s, so the bumpers
+first touch at 0.333 s. At `tmax = 0.3` the carts never meet, `F` is zero
+everywhere, `findall(F .> 0)` is an empty list, and `touching[1]` fails with a
+`BoundsError`. The simulation ended before the event we meant to study.
+
+```julia
+t3, x13, x23, v13, v23, F3 = collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax = 0.3)
+println(maximum(F3), " ", findall(F3 .> 0))
+touching = findall(F3 .> 0)
+touching[1]
+```
+:::
+
+::: {.callout-note title="Exercise 4.3"}
+Four samples of $f = t^2$ at $t = 0, 1, 2, 3$ are `f = [0.0, 1.0, 4.0, 9.0]`
+with `h = 1.0`, and the exact integral from 0 to 3 is 9. Work out the left sum
+and the trapezoid rule by hand, then call all three of our rules. What happens
+to Simpson's rule, and what does it give for the first three samples
+(an integral from 0 to 2, exactly $8/3$)?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.3"}
+The left sum is $0 + 1 + 4 = 5$, well short of 9. The trapezoid rule gives
+$0.5 + 1 + 4 + 4.5 = 9.5$, over by 0.5, because the parabola curves upward.
+Simpson's rule stops with an error: four samples are three intervals, which is
+odd. On the first three samples it gives $2.6667 = 8/3$, exact, since a
+parabola through the points is the function itself.
+
+```julia
+f = [0.0, 1.0, 4.0, 9.0]
+println(left_sum(f, 1.0), " ", trapezoid(f, 1.0))
+println(simpson(f[1:3], 1.0))
+simpson(f, 1.0)
+```
+:::
+
 
 ## Checking the result
 
@@ -489,6 +556,61 @@ every `dt`, even where the energy is far off. At `dt = 10^-4` the momentum
 assertion would have passed, while the Simpson assertion in the impulse cell
 and the energy assertion (0.5 percent tolerance, against 1.64 percent in the
 table) would have failed. A check that cannot fail is not evidence.
+
+::: {.callout-note title="Exercise 4.4"}
+Break `collide` on purpose: give cart 1 the same sign as cart 2, so the line
+reads `v1[i+1] = v1[i] + F[i] / m1 * dt`. Run it as in the cell above, and
+compute the momentum change. Does the momentum check from this section catch
+the slip?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.4"}
+Yes, and loudly. Cart 1 is now pushed *into* cart 2, which squeezes harder, so
+the force feeds on itself and the velocities blow up to the order of $10^5$ m/s.
+The momentum change is about $1.4\times10^5$ kg m/s instead of $10^{-16}$, so
+the `@assert` fails. The two impulses no longer cancel, so momentum is not
+conserved.
+
+```julia
+function collide_bad(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax)
+    N = round(Int, tmax / dt)
+    x1 = zeros(N + 1); x2 = zeros(N + 1); v1 = zeros(N + 1); v2 = zeros(N + 1)
+    x2[1] = x2_0; v1[1] = v1_0; v2[1] = v2_0
+    for i in 1:N
+        F = k * max(0.0, d0 - (x2[i] - x1[i]))
+        x1[i+1] = x1[i] + v1[i] * dt
+        x2[i+1] = x2[i] + v2[i] * dt
+        v1[i+1] = v1[i] + F / m1 * dt        # the slip
+        v2[i+1] = v2[i] + F / m2 * dt
+    end
+    return v1[end], v2[end]
+end
+vb1, vb2 = collide_bad(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax = 0.6)
+println(vb1, " ", vb2, " ", m1 * vb1 + m2 * vb2 - p_before)
+```
+:::
+
+::: {.callout-note title="Exercise 4.5"}
+Rerun `collide` with `dt = 1e-4`. Compute the trapezoid impulse of the force and
+compare it with (a) the momentum change of cart 2 and (b) the exact
+$2\mu v_\text{rel}$. Which comparison can detect that this `dt` is too coarse?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.5"}
+Only (b). The trapezoid impulse equals the momentum change to rounding
+($-6\times10^{-16}$ N s), as it did at `dt = 1e-5`, because the force and the
+velocities come from the same loop. Against the exact $2\mu v_\text{rel}$ it is
+off by 0.00367 N s. That is the simulation's own error, which a comparison of
+two things the loop produced cannot see.
+
+```julia
+dt6 = 1e-4
+tt, xx1, xx2, vv1, vv2, FF = collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt = dt6, tmax = 0.6)
+J = trapezoid(FF, dt6)
+println(J - m2 * (vv2[end] - v2_0), " ", J - 2 * J_exact)
+```
+:::
+
 
 ## Exploration
 
@@ -777,6 +899,70 @@ scatter!(ax, [r1[1, 1], r2[1, 1]], [r1[2, 1], r2[2, 1]]; color = :black, markers
 axislegend(ax; position = :lt)
 fig
 ```
+
+::: {.callout-note title="Exercise 4.6"}
+Send cart 2 toward cart 1 by setting `v2_0 = -0.5` (and keep everything else).
+Predict $v_\text{cm}$ and the elastic final velocities from the formulas, then
+run `collide`. Does the contact last as long as before?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.6"}
+The total momentum is $0.45 - 0.5 = -0.05$ kg m/s, so $v_\text{cm} = -0.0333$
+m/s. The formulas give $v_1' = -0.9667$ and $v_2' = 0.4333$ m/s, and the
+simulation gives $-0.9678$ and $0.4339$, within the 1 mm/s tolerance used
+earlier. The centre of mass moves at $-0.0333$ m/s throughout, and the contact
+lasts 40.56 ms, as before: the duration $\pi/\omega$ does not depend on the
+closing speed.
+
+```julia
+t7, x17, x27, v17, v27, F7 = collide(; m1, m2, v1_0, v2_0 = -0.5, k, d0, x2_0, dt, tmax = 0.6)
+p0 = m1 * v1_0 + m2 * (-0.5)
+println(p0 / M, " ", ((m1 - m2) * v1_0 + 2 * m2 * (-0.5)) / M, " ", (-(m2 - m1) * 0.5 + 2 * m1 * v1_0) / M)
+println(v17[end], " ", v27[end], " ", count(F7 .> 0) * dt * 1000, " ms")
+```
+:::
+
+::: {.callout-note title="Exercise 4.7"}
+Predict the fraction of the initial kinetic energy lost for $e = 0.3$ from the
+formula for the loss. Then run `collide` with `e = 0.3`, and compare the
+measured fraction and the measured restitution with $e$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.7"}
+The loss is $\tfrac12\mu v_\text{rel}^2(1 - e^2)$ and $K_\text{before} =
+0.2025$ J, so the fraction is $(\mu/m_1)(1 - e^2) = \tfrac23 \times 0.91 =
+0.6067$. The simulation loses 0.6063 and measures a restitution of 0.3008. So
+most of the energy goes, while momentum is still conserved.
+
+```julia
+e3 = 0.3
+t8, x18, x28, v18, v28, F8 = collide(; m1, m2, v1_0, v2_0, k, d0, x2_0, dt, tmax = 0.6, e = e3)
+K8 = 0.5 * m1 * v18[end]^2 + 0.5 * m2 * v28[end]^2
+println(0.5 * μ * v_rel^2 * (1 - e3^2) / K_before, " ", (K_before - K8) / K_before, " ", (v28[end] - v18[end]) / v_rel)
+```
+:::
+
+::: {.callout-note title="Exercise 4.8"}
+In the billiards cell set `b = 0.0`, so the shot is head on. Predict the final
+velocities, then run `collide2d` and the angle formula. Is the printed angle
+meaningful?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 4.8"}
+Equal masses, elastic, head on: ball 1 stops and ball 2 leaves at 2 m/s along
+$x$. The run gives $(-0.0027, 0)$ and $(2.0027, 0)$ m/s. Ball 1 does not stop
+exactly (the Euler error), and its tiny leftover velocity points backward, so
+`acosd` reports 180 degrees. The angle is not meaningful: it is the direction of
+a nearly zero vector, so the 90-degree rule only describes glancing shots.
+
+```julia
+_, _, w1, w2, _ = collide2d([0.0, 0.0], [2.0, 0.0], [0.15, 0.0], [0.0, 0.0];
+                            m = m_ball, k = k_ball, d0 = d_ball, dt = dt_ball, tmax = 0.1)
+println(w1[:, end], " ", w2[:, end])
+println(acosd(dot(w1[:, end], w2[:, end]) / (norm(w1[:, end]) * norm(w2[:, end]))))
+```
+:::
+
 
 ::: {#nte-quadrature .callout-note title="Computational idea: quadrature and its order"}
 Quadrature approximates an integral by adding up weighted samples of the
