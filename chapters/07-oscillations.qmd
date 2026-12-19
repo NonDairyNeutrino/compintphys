@@ -98,6 +98,25 @@ one substitution in the energy integral. For small $\theta_0$ it expands to
 $T \approx T_0\left(1 + \theta_0^2/16 + 11\theta_0^4/3072\right)$, which is good
 only for small angles.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 7.1"}
+Damping slows the oscillation: $\omega_d < \omega_0$. For $\gamma = 0.4$ 1/s, by
+what percent is the damped period longer than $T_0$? Estimate it from
+$\omega_d \approx \omega_0(1 - \gamma^2/8\omega_0^2)$, then check with `ωd`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.1"}
+The estimate is $\gamma^2/8\omega_0^2 = 0.5$ percent, and the exact value is
+0.504 percent: the damped period is 3.157 s against $T_0 = 3.142$ s. A clock
+with $Q = 5$ is hardly detuned by its damping.
+
+```julia
+T_d = 2π / ωd
+println(round(100 * (T_d / T0 - 1); digits = 3), " percent")
+```
+:::
+
 ## The computational model
 
 ### State, slopes and RK4
@@ -321,6 +340,49 @@ it does not keep the energy bounded. In the first 100 periods its worst error is
 0.28 percent, against Verlet's 1.0. For a few hundred periods RK4 wins. For very long
 conservative runs, such as orbits, Verlet's structure is worth more than RK4's
 order.
+
+::: {.callout-note title="Exercise 7.2"}
+Euler multiplies the amplitude by $\sqrt{1 + \omega_0^2\mathrm{dt}^2}$ each
+step. Predict the final-to-initial radius after five periods if `dt` is halved to
+0.025 s, then run `euler_step` on `a_shm` to check. Is it half the 4.77 we
+printed?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.2"}
+Not half: the factor per step is 1.00125 and there are 628 steps, so
+$1.00125^{628} = 2.19$, and the run gives the same. The logarithm halves
+($\ln 4.77 = 1.56$, $\ln 2.19 = 0.78$): four times less growth per step, twice
+as many steps.
+
+```julia
+dt = 0.025
+t, u = solve(euler_step, a_shm, [θ0, 0.0]; dt = dt, tmax = 5 * T0)
+println(round(sqrt(u[1, end]^2 + (u[2, end] / ω0)^2) / θ0; digits = 3))
+```
+:::
+
+::: {.callout-note title="Exercise 7.3"}
+RK4's energy error crossed Verlet's after 362 periods at `dt = 0.1`. Rerun the
+thousand-period cell for `verlet_step` and `rk4_step` with `dt = 0.05`. Predict
+whether RK4 still ends above Verlet, then print the largest energy error of each
+in percent.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.3"}
+Now RK4 stays below: 0.087 percent against 0.25 for Verlet. Verlet's error falls
+by 4, as for a second-order method. RK4's falls by 31, more than the 16 that
+$\mathrm{dt}^4$ alone suggests; we did not investigate why. A method that drifts
+can win over a long run if the step is small enough.
+
+```julia
+dt = 0.05
+for (name, step) in (("Verlet", verlet_step), ("RK4", rk4_step))
+    t, u = solve(step, a_shm, [θ0, 0.0]; dt = dt, tmax = 1000 * T0)
+    E = energy_shm(u)
+    println(name, ": ", round(100 * maximum(abs.(E ./ E[1] .- 1)); sigdigits = 2), " percent")
+end
+```
+:::
 
 ## Checking the result
 
@@ -577,6 +639,46 @@ the $\theta_0^2/16$ that the series predicts. The tolerance $10^{-6}$ is 30 time
 gap of $3.5\times10^{-8}$ and well below the first term, so using `linear = true`
 here would fail it.
 
+::: {.callout-note title="Exercise 7.4"}
+The resonance check discards a transient by running 100 s. Use
+`steady_amplitude(ω0; f0 = f0, tmax = tm)` with `tm` equal to 20, 40 and 100 and
+compare with `A_steady(ω0)`. The transient decays as $e^{-\gamma t/2}$. Predict
+the relative error at 20 s and 40 s from that, then run.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.4"}
+The prediction is $e^{-4} = 0.018$ at 20 s and $e^{-8} = 3.4\times10^{-4}$ at
+40 s. The relative errors are 0.022, $3.4\times10^{-4}$ and $5.5\times10^{-8}$ for
+20, 40 and 100 s. A 20 s run would fail the $10^{-3}$ tolerance of the check.
+
+```julia
+for tm in (20.0, 40.0, 100.0)
+    A_sim = steady_amplitude(ω0; f0 = f0, tmax = tm)
+    println("tmax = ", tm, " s: relative error ", round(abs(A_sim - A_steady(ω0)) / A_steady(ω0); sigdigits = 2))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 7.5"}
+The text says Euler's fitted decay rate is $\gamma - \omega_0^2\,\mathrm{dt}$.
+Rerun the Euler half of the damping cell with `dt = 0.005` and compare the fitted
+rate with that prediction. Would the cell's third assertion, that Euler is more
+than 5 percent off, still pass?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.5"}
+The fitted rate is 0.3806 against the predicted $0.4 - 4\times0.005 = 0.38$. It
+is off from $\gamma$ by 4.86 percent, so the assertion would fail, narrowly: the
+test only separates the methods while Euler's error is large enough.
+
+```julia
+dt = 0.005
+t, u = solve(euler_step, a_damped, [θ0, 0.0]; dt = dt, tmax = 20.0)
+rate = -linfit(t, log.(energy_shm(u)))
+println(round(rate; digits = 4), " against ", γ - ω0^2 * dt)
+```
+:::
+
 ## Exploration
 
 ### Phase portrait of the pendulum
@@ -673,6 +775,46 @@ ylims!(ax, 0.9, 3.2)
 axislegend(ax; position = :lt)
 fig
 ```
+
+::: {.callout-note title="Exercise 7.6"}
+The separatrix reaches $\omega/\omega_0 = 2$ at $\theta = 0$. Start the real
+pendulum there with $\omega = 1.99\,\omega_0$ and with $2.01\,\omega_0$ (RK4,
+`dt = 0.01`, 20 s). Predict which one goes over the top, then find the largest
+$\theta$ each reaches.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.6"}
+The 2.01 start goes over the top: $\theta$ reaches 34.5 rad and it keeps
+rotating. The 1.99 start turns back at 2.9415 rad, short of $\pi = 3.1416$ rad.
+A 0.5 percent change in the starting speed decides between swinging and rotating.
+
+```julia
+for ω_start in (1.99, 2.01)
+    t, u = solve(rk4_step, a_pend, [0.0, ω_start * ω0]; dt = 0.01, tmax = 20.0)
+    println("ω/ω₀ = ", ω_start, ": largest θ = ", round(maximum(u[1, :]); digits = 4), " rad")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 7.7"}
+A pendulum clock is built so that it keeps time at small angles, $T = T_0$.
+Using `T_ex_all` and `angles` from the cell above, how many seconds a day does it
+lose if it swings from 10 degrees? And from 5 degrees? Predict the ratio of the
+two first.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.7"}
+The first correction is $\theta_0^2/16$, so doubling the angle should quadruple
+the loss. The run gives 164.5 s a day at 10 degrees and 41.1 s a day at
+5 degrees: a ratio of 4.0. The loss per day is $86400\,(1 - T_0/T)$.
+
+```julia
+for a in (5, 10)
+    j = findfirst(angles .== a)
+    println(a, " degrees: loses ", round(86400 * (1 - T0 / T_ex_all[j]); digits = 1), " s per day")
+end
+```
+:::
 
 ### The driven, damped pendulum
 
@@ -880,6 +1022,30 @@ depends on its window and starting point, not the long-time limit that defines a
 Lyapunov exponent. We have *not* proved the system chaotic. We have shown that it
 behaves as a chaotic system would, and that what we can reproduce is the
 statistics, not the trajectories.
+
+::: {.callout-note title="Exercise 7.8"}
+We ran $F_D = 0.5$ and $1.2$. Run `drive_run` for $F_D = 1.35$, $1.44$ and $1.5$,
+600 drive periods each from `[0.2, 0.0]`, keep the strobe values after the first
+300 periods, and count the distinct values of the wrapped $\theta$ among the last
+100 (round to 3 digits). Which runs are periodic, and with what period in drive
+periods? Is a larger $F_D$ always more chaotic?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 7.8"}
+The counts are 1, 2 and 98. At 1.35 the section is one point ($\theta = 1.706$):
+period 1. At 1.44 it alternates between $\theta = 2.021$ and 1.245, so the motion
+repeats every *two* drive periods. At 1.5 nearly all values differ, as at 1.2. So
+chaos does not grow steadily with $F_D$: it is absent at 1.35 and 1.44 and present
+at 1.2 and 1.5. We tried only these values and did not map the range between them.
+
+```julia
+for F_D in (1.35, 1.44, 1.5)
+    t, u = drive_run(F_D, [0.2, 0.0]; periods = 600)
+    θs = wrap.(u[1, 1 + 300 * 200 : 200 : end])
+    println("F_D = ", F_D, ": ", length(unique(round.(θs[end-99:end]; digits = 3))), " distinct values")
+end
+```
+:::
 
 ::: {#nte-rk4 .callout-note title="Computational idea: RK4, phase space and Poincare sections"}
 Euler's method follows the slope at the start of each step. RK4 samples the slope
