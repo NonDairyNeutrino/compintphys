@@ -76,6 +76,43 @@ T1 = 1 / f1              # s, fundamental period
 println("v_wave = ", v_wave, " m/s, f1 = ", round(f1; digits = 2), " Hz, T1 = ", round(1000T1; digits = 3), " ms")
 ```
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 8.1"}
+Double the tension in the `params` cell. Predict by what factor $f_1$ changes,
+and then check it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.1"}
+$v = \sqrt{T/\mu}$ grows by $\sqrt2$, and so does $f_1 = v/2L$: from 307.7 Hz
+to 435.1 Hz, a ratio of 1.4142. Doubling the tension raises the note by less than
+an octave (a factor 2 would need four times the tension).
+
+```julia
+f1_new = sqrt(2T / μ) / (2L)
+println(f1_new, " Hz, ratio ", f1_new / f1)
+```
+:::
+
+::: {.callout-note title="Exercise 8.2"}
+The pluck at $L/5$ lacks the fifth harmonic. Does a pluck at $2L/5$ lack it too?
+Which other harmonics up to the tenth does it lack? Predict from the rule that
+$n x_p/L$ must be a whole number, then check with the formula for $b_n$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.2"}
+For $x_p = 2L/5$ the product $n x_p/L = 2n/5$ is a whole number for $n = 5$ and
+$n = 10$, so those two are absent (and none of $n = 1$ to 4 or 6 to 9). The
+formula gives, relative to $b_1$, $[1, 0.155, -0.0687, -0.0625, 0, 0.0278,
+0.0126, -0.00966, -0.0123, 0]$ for $n = 1$ to 10, the zeros being rounding
+errors of about $10^{-17}$.
+
+```julia
+bn(n, xp) = 2h * L^2 * sin(n * π * xp / L) / (π^2 * n^2 * xp * (L - xp))
+println([round(bn(n, 0.4L) / bn(1, 0.4L); sigdigits = 3) for n in 1:10])
+```
+:::
+
 ## The computational model
 
 ### Space as a list of points
@@ -312,6 +349,51 @@ fig
 @fig-spectrum sit on the multiples of $f_1$, and the fifth is
 missing, as the paper predicted for a pluck at $L/5$: the grid did not do that,
 the *node* did. Whether these numbers are right is the next section's job.
+
+::: {.callout-note title="Exercise 8.3"}
+Superposition says we can add two starting shapes. Start the string from
+`y_flick .- reverse(y_flick)` (`reverse` lists a vector backwards, so this is the
+bump plus an upside-down mirror image of it about $L/2$), at rest. Predict what
+the bead at the middle does, then run for one period `T1` and find out.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.3"}
+The two pulse pairs arrive at the middle together and cancel there at every
+instant, so the middle bead stays put, like a fixed end. The largest $|y|$ at the
+middle bead (number 51) is $4\times10^{-18}$ m, rounding error, while the string
+elsewhere reaches 5 mm.
+
+```julia
+y_anti = y_flick .- reverse(y_flick)
+Y_anti, E_anti = run_string(y_anti, zeros(N + 1); T, μ, L, dt, nsteps = round(Int, T1 / dt))
+println(maximum(abs.(Y_anti[51, :])), " ", maximum(abs.(Y_anti)))
+```
+:::
+
+::: {.callout-note title="Exercise 8.4"}
+Remove the Hann window: write a copy of `spectrum` that uses `s` itself instead
+of `window .* s`. Rerun the spectrum of `s_probe` and look at the missing fifth
+harmonic. What changes?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.4"}
+Without the window, the "missing" fifth peak is no longer zero: its height
+relative to the first goes from $4\times10^{-7}$ to 0.0021, the abrupt start and
+stop of the record leaking in. The other heights barely move (0.32, 0.066, 0.068
+for $n = 2, 3, 4$ both ways), so the window is what lets us see that the node
+really gives nothing.
+
+```julia
+function spectrum_nowin(s, dt, freqs)
+    t = (0:length(s)-1) .* dt
+    return [hypot(sum(s .* cos.(2π * f .* t)), sum(s .* sin.(2π * f .* t))) for f in freqs]
+end
+S_raw = spectrum_nowin(s_probe, dt, freqs)
+pk_raw = [peak_near(freqs, S_raw, n * f1, 0.4 * f1) for n in 1:9]
+println(round.(S_peak ./ S_peak[1]; sigdigits = 2))
+println(round.(last.(pk_raw) ./ last(pk_raw[1]); sigdigits = 2))
+```
+:::
 
 ## Checking the result
 
@@ -587,6 +669,61 @@ the $C = 1.001$ curve: for about 100 steps it looks perfectly fine, and by step
 nothing about stability. Halving `dx` also halves the largest stable `dt`, so a
 finer grid costs four times the work (Problem 3).
 
+::: {.callout-note title="Exercise 8.5"}
+In `second_difference_error` use $\sin(4\pi x/L)$ (and its exact second
+derivative) instead of $\sin(2\pi x/L)$, still dividing by $(2\pi/L)^2$. Predict
+whether the slope on the log-log graph changes, and by what factor the error
+at a given $N$ grows.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.5"}
+The slope stays 2, since the scheme is the same. The error of the second
+difference is proportional to the fourth derivative, which grows as $k^4$, so
+doubling $k$ multiplies it by 16. The measured ratios are 15.99 at $N = 80$ and
+16.00 at $N = 160$. A wave with half the wavelength needs twice the
+points for the same relative accuracy, since that error scales as
+$(k\,\mathrm{dx})^2$.
+
+```julia
+function second_difference_error_k(N, m)
+    xs = range(0, L, length = N + 1)
+    dxs = L / N
+    f = sin.(m .* 2π .* xs ./ L)
+    d2 = (f[3:end] .- 2 .* f[2:end-1] .+ f[1:end-2]) ./ dxs^2
+    exact = -(m * 2π / L)^2 .* f[2:end-1]
+    return maximum(abs.(d2 .- exact)) / (2π / L)^2
+end
+for N in [80, 160]
+    println(N, ": ", second_difference_error_k(N, 2) / second_difference_error_k(N, 1))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 8.6"}
+The stability limit for $N = 100$ was $C < 1.000123$. Work out the limit for a
+coarse grid with $N = 20$. Then, with the pluck on that grid and 300 steps, run
+$C = 1.002$, $1.004$ and $1.01$. Which blow up?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.6"}
+$C_\text{crit} = 1/\cos(\pi/40) = 1.00309$, much further from 1 than at
+$N = 100$. So $C = 1.002$ is stable (largest $|y|$ stays 0.005 m, the pluck
+height), while $C = 1.004$ and $1.01$ are not: they reach $1.4\times10^6$ m and
+$4\times10^{25}$ m. Note that 1.004 is only 0.1 percent over the limit and
+still shows it in 300 steps: the further over the limit, the sooner the blow-up.
+
+```julia
+N20 = 20
+x20 = range(0, L, length = N20 + 1)
+println("C_crit = ", 1 / cos(π / (2N20)))
+for C20 in [1.002, 1.004, 1.01]
+    Y20, E20 = run_string(pluck(x20, 0.2L), zeros(N20 + 1); T, μ, L,
+                          dt = C20 * (L / N20) / v_wave, nsteps = 300)
+    println(C20, ": ", maximum(abs.(Y20)), " m")
+end
+```
+:::
+
 ## Exploration
 
 ### Plucked, plucked in the middle, struck
@@ -843,6 +980,55 @@ multiples of $f_b - f_a$, have their quiet moments exactly when the fundamental'
 do. At the other beads the even harmonics are present and out of step, and the
 null fills in to 9 percent of the loudest power at bead 38 and 28 percent at bead 21. So the deep null needs either the pure mode or a probe at the
 middle.
+
+::: {.callout-note title="Exercise 8.7"}
+Strike the string at its middle instead: use the same hammer profile as `hit`
+but centred at $0.5L$, and call `heights` on it. Predict which harmonics vanish
+before you run it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.7"}
+The middle is a node of every even mode, so the even harmonics should vanish,
+and they do: heights of $5\times10^{-6}$ or less (noise), against 0.12, 0.09,
+0.13 and 0.09 for $n = 3, 5, 7, 9$. The default probe bead 38 is not at the
+middle, so it is the symmetric profile, with no even modes in it, that keeps the
+even harmonics out.
+
+```julia
+hit_mid = exp.(-((x .- 0.5L) ./ 0.02) .^ 2)
+println(round.(heights(zeros(N + 1), hit_mid); sigdigits = 3))
+```
+
+```
+[1.0, 5.45e-6, 0.121, 8.35e-7, 0.0939, 7.73e-7, 0.134, 7.61e-7, 0.0874]
+```
+:::
+
+::: {.callout-note title="Exercise 8.8"}
+Give the second string only 1 percent more tension (`1.01 * T`) and run both for
+1.5 s. Predict the beat frequency and the time of the first quiet moment, then
+find it with `time_of_minimum` on the power, as in the beats cell. Compare with
+the first null of the 2 percent case.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 8.8"}
+Half the tension difference gives about half the beat frequency: 1.53 Hz
+against 3.06 Hz, so a beat period of 0.652 s and the first null at half of that,
+0.326 s. The run puts it at 0.3258 s (the 2 percent case had 0.1633 s). The
+quietest power is $2\times10^{-5}$ of the loudest.
+
+```julia
+T_c = 1.01 * T
+f1_c = sqrt(T_c / μ) / (2L)
+ns_c = round(Int, 1.5 / dt)
+Yc_a, _ = run_string(y_mode1, zeros(N + 1); T, μ, L, dt, nsteps = ns_c)
+Yc_b, _ = run_string(y_mode1, zeros(N + 1); T = T_c, μ, L, dt, nsteps = ns_c)
+heard_c = Yc_a[51, :] .+ Yc_b[51, :]
+P_c = [sum(abs2, heard_c[k:k+w_period-1]) / w_period for k in 1:length(heard_c)-w_period]
+t_c = (0:length(P_c)-1) .* dt .+ 0.5 * w_period * dt
+println(f1_c - f1, " Hz; first null at ", time_of_minimum(t_c, P_c, 0.2, 0.8), " s")
+```
+:::
 
 ::: {#nte-space-grid .callout-note title="Computational idea: discretizing space"}
 To compute with a continuous object such as a string we keep its value only at a
