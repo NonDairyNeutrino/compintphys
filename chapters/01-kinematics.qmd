@@ -105,6 +105,53 @@ It is piecewise, so no single formula covers the whole run, and finding its
 finish time takes careful bookkeeping on paper. The loop we are about to write
 needs no change at all, and that is where computation starts to matter.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 1.1"}
+Car A's finish time is $\sqrt{2L/a}$ and its finish speed is $a\,t_\text{finish}$.
+Before running anything, predict by what factor each changes if we double the
+acceleration to 12 m/s². Then check, reusing `L`, `tA_exact` and `vA_final` from
+the cell above.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.1"}
+The time is multiplied by $1/\sqrt2 = 0.707$ and the speed by $\sqrt2 = 1.414$.
+Doubling the acceleration does not halve the time, because the distance
+travelled grows as $t^2$: a time shorter by $\sqrt2$ is enough. The speed is
+$a t = \sqrt{2aL}$, so it grows as $\sqrt a$. The new values are 8.19 s and
+98.3 m/s, against 11.58 s and 69.5 m/s.
+
+```julia
+a_new = 12.0
+t_new = sqrt(2L / a_new)
+v_new = a_new * t_new
+t_new / tA_exact, v_new / vA_final
+```
+:::
+
+::: {.callout-note title="Exercise 1.2"}
+For small $t$, Car B has hardly sped up, so its position should be close to the
+constant-acceleration value $\tfrac12 a_0 t^2$. Compare `xB_exact(0.01)` with
+$\tfrac12 a_0 t^2$ at the same time, and compute the relative difference. Is it
+small? Expanding the exponential in $x(t)$ gives a relative difference of about
+$a_0 t/(3 v_\text{max})$ (we state this without derivation). Does it match?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.2"}
+The two positions are 0.00044985 m and 0.00045 m, which differ by a fraction
+$3.33\times10^{-4}$, and the estimate $a_0 t/(3 v_\text{max}) = 3.33\times10^{-4}$
+agrees. So the closed form reduces to the constant-acceleration formula at
+small $t$, as it should, since the factor $1 - v/v_\text{max}$ is still close to
+one. This is a useful check of any formula we have copied into code.
+
+```julia
+t0 = 0.01
+x_exact = xB_exact(t0)
+x_const = a0 * t0^2 / 2
+1 - x_exact / x_const, a0 * t0 / (3 * vmax)
+```
+:::
+
 ## The computational model
 
 ### Time as a list of instants
@@ -366,6 +413,87 @@ seconds. Shrinking `dt` shrinks it.
 
 How big is the drift, and does it matter for a 0.04 s margin?
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 1.3"}
+The by-hand table gave $x = 18$ m at $t = 3$ s for Car A with `dt = 1`, while
+the exact value is $\tfrac12 a t^2 = 27$ m. Predict whether `dt = 0.1` gives a
+smaller or larger error, and roughly by what factor. Then check with
+`race(accel_A; dt = 0.1, tmax = 3.0)`, and look at the speed too.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.3"}
+The error falls to 0.9 m, ten times smaller for a step ten times smaller. The
+speed is exactly 18.0 m/s, the exact value, at both step sizes.
+
+```julia
+t, x, v = race(accel_A; dt = 0.1, tmax = 3.0)
+round(27 - x[end]; digits = 3), v[end]
+```
+:::
+
+::: {.callout-note title="Exercise 1.4"}
+In Figure @fig-euler the Euler points for Car B sit above the exact speed curve.
+Would they for Car A? Predict, then run `race(accel_A; dt = 1.0, tmax = 6.0)`
+and compare `v[end]` with the exact value `a_A * 6`. What about `x[end]`
+against $\tfrac12 a t^2$?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.4"}
+The speed is exactly on the line: `v[end]` is 36.0 m/s and so is $a t$. Euler
+treats the acceleration as constant across each step, and for Car A that is
+true, so the speed has no error at all. The position is still wrong, since the
+speed changes within a step while the position update uses its value at the
+start: `x[end]` is 90.0 m against the exact 108 m.
+
+```julia
+t, x, v = race(accel_A; dt = 1.0, tmax = 6.0)
+v[end], a_A * 6, x[end], a_A * 6^2 / 2
+```
+:::
+
+::: {.callout-note title="Exercise 1.5"}
+In `race` the position update uses the old velocity `v[i]`. Copy `race` into a
+function `race_vfirst` (leave out `t_launch`) that updates the velocity first and
+then uses the *new* velocity `v[i+1]` in the position update. Predict whether
+Car A's `x` at $t = 3$ s with `dt = 1` comes out too low, as before, or too high.
+Then run Car B at `dt = 0.01` s and `0.001` s with `tmax = 5.0` and look at the
+signed error in `x(5 s)`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.5"}
+The sign flips. Car A's position is now 36.0 m against the exact 27 m, too high
+by exactly the amount it was too low before (9 m). For Car B the error in
+`x(5 s)` is $+0.218$ m at `dt = 0.01` s and $+0.0218$ m at `dt = 0.001` s: still
+first order, since a tenfold smaller step gives a tenfold smaller error, but
+with the opposite sign to the original method. The end-of-step velocity is
+larger than the average over the step, just as the start-of-step velocity was
+smaller. (For Car A, averaging the old and new velocities would give the exact
+answer, because the speed rises in a straight line.)
+
+```julia
+function race_vfirst(accel; dt = 0.01, tmax = 30.0)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    x = zeros(N + 1)
+    v = zeros(N + 1)
+    for i in 1:N
+        t[i+1] = t[i] + dt
+        v[i+1] = v[i] + accel(v[i]) * dt
+        x[i+1] = x[i] + v[i+1] * dt
+    end
+    return t, x, v
+end
+
+_, x, _ = race_vfirst(accel_A; dt = 1.0, tmax = 3.0)
+println("Car A, dt = 1: x(3 s) = ", x[end], " m")
+for dt in [0.01, 0.001]
+    _, x, _ = race_vfirst(accel_B; dt = dt, tmax = 5.0)
+    println("Car B, dt = ", dt, ": error = ", round(x[end] - xB_exact(5.0); digits = 4), " m")
+end
+```
+:::
+
 ## Checking the result
 
 A simulation is a claim: "Car B finishes in this many seconds." A claim needs a
@@ -501,6 +629,82 @@ always a little late, by anything from nothing up to one whole step. We could
 remove most of this by interpolating between the two instants that straddle the
 line, and we will do that in Chapter 2.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 1.6"}
+For Car A the cell above used `dt = 0.01` s and found an error of 0.0093 s,
+which fits the window of `dt/2` to `3dt/2`. Rerun it with `dt = 0.1` s. Is the
+error still inside that window? Does the `@assert` still pass?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.6"}
+Yes to both. The window is now 0.05 s to 0.15 s, and the error is 0.119 s, so
+the prediction holds when the step is ten times larger (the numerical finish
+time is 11.7 s, against the exact 11.581 s). The `@assert` bound is `2dt = 0.2` s, which 0.119 s satisfies.
+
+```julia
+dt = 0.1
+tA, xA, vA = race(accel_A; dt = dt)
+errA = finish_time(tA, xA, L) - tA_exact
+println(finish_time(tA, xA, L), " s, error = ", round(errA; digits = 3), " s")
+@assert 0 <= errA < 2dt
+```
+:::
+
+::: {.callout-note title="Exercise 1.7"}
+The convergence cell takes `abs` of the error, so we never saw its sign. Car B's
+Euler *speed* sits above the exact curve (Figure @fig-euler). Predict whether
+the Euler *position* at $T = 5$ s is above or below the exact one. Then remove
+the `abs` and compute the signed error in both `x` and `v` for `dt = 0.1` s and
+`0.01` s.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.7"}
+The position is *below* the exact value, although the speed is above it: at
+`dt = 0.1` s the errors are $-1.372$ m in `x` and $+0.137$ m/s in `v`, and at
+`dt = 0.01` s they are $-0.1365$ m and $+0.0137$ m/s. Both shrink in proportion
+to `dt`. The position update uses the speed at the *start* of each step, which
+is lower than the average over a step while the car is speeding up, so the
+position lags. In this run that lag outweighs the extra speed that has built
+up, so the net error is negative. (Exercise 1.5 reverses the order of the
+updates and flips the sign, which supports this explanation.)
+
+```julia
+for dt in [0.1, 0.01]
+    t, x, v = race(accel_B; dt = dt, tmax = 5.0)
+    println("dt = ", dt, ":  x error = ", round(x[end] - xB_exact(5.0); digits = 4),
+            " m,  v error = ", round(v[end] - vB_exact(5.0); digits = 4), " m/s")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 1.8"}
+In "How the error depends on the step" we measured the error in position at a
+fixed time, which falls cleanly in proportion to `dt`. Measure instead the error
+in Car B's *finish time* (relative to `tB_exact`) for
+`dt` in `[0.1, 0.05, 0.025, 0.0125, 0.01, 0.005, 0.001]`. Does it halve each
+time `dt` halves? Why or why not?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.8"}
+Not cleanly. The errors are 0.0887, 0.0387, 0.0137, 0.0137, 0.0087, 0.0037 and
+0.0007 s. Going from `dt = 0.05` to `0.025` the error drops by a factor of almost
+three, and going from `0.025` to `0.0125` it does not change at all. The overall
+trend is downward, and every error lies between 0 and `2dt`, as the `@assert`
+in the Car B check requires. The reason is quantization, discussed above:
+`finish_time` can only report instants on the grid, so its value jumps from one
+grid point to the next as `dt` changes, and this jitter of up to one step
+hides the smooth first-order trend. That is why the convergence study measured
+position at a fixed time.
+
+```julia
+for dt in [0.1, 0.05, 0.025, 0.0125, 0.01, 0.005, 0.001]
+    t, x, v = race(accel_B; dt = dt)
+    println("dt = ", dt, ":  error = ", round(finish_time(t, x, L) - tB_exact; digits = 4), " s")
+end
+```
+:::
+
 ## Exploration
 
 The last section ended with a worry. Cars B and C finish only 0.04 s apart,
@@ -630,6 +834,87 @@ proportional to `dt`. Halving `dt` halves the error and doubles the cost. The
 step must also be fine enough to resolve the physical difference we care
 about. So before trusting any result, repeat it at a smaller `dt` and see
 whether it holds.
+:::
+
+Try these before moving on.
+
+::: {.callout-note title="Exercise 1.9"}
+In the launch-delay cell, B still wins at a delay of 0.04 s, but only by two
+steps. Rerun it with `t_launch` taking the values `0.040:0.001:0.046`. At which
+delay does B stop winning, and how does that compare with the 0.042 s margin we
+found at `dt = 0.001` s?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.9"}
+B still wins at 0.040 s and 0.041 s. At 0.042 s the two finish times are equal
+(both 11.254 s), so the code reports a tie, and from 0.043 s on C wins. The flip
+sits at the margin itself. That fits what we would expect: a car that is delayed sits still
+until it launches, so its whole run shifts later by the delay, and the race flips
+when the delay uses up the 0.042 s lead.
+
+```julia
+tC, xC, vC = race(accel_C; dt = 0.001)
+fC = finish_time(tC, xC, L)
+for t_launch in 0.040:0.001:0.046
+    tB, xB, vB = race(accel_B; dt = 0.001, t_launch = t_launch)
+    println(t_launch, " s: B = ", round(finish_time(tB, xB, L); digits = 3),
+            " s, C = ", round(fC; digits = 3), " s")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 1.10"}
+Wet pavement lowers the friction coefficient. Set `μ = 0.5` (the acceleration
+functions read it when they are called), then compute Car C's switch speed
+and switch time, and its finish time at `dt = 0.001` s. Does C still stay
+within a second of B? Set `μ = 0.9` again afterwards.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.10"}
+The switch speed is $P/(m\mu g) = 34.0$ m/s, reached at 6.93 s, which is nearly
+twice the speed and about three times the time of the dry case (18.9 m/s, 2.14 s). C
+is grip-limited for the first 6.9 s, and finishes at 13.083 s against B's
+11.212 s: it loses by 1.87 s and not by 0.04 s. Lower grip hurts the car with the
+grip limit, and leaves B untouched, since B never used `μ`.
+
+```julia
+μ = 0.5
+v_switch = P / (m * μ * g)
+tC, xC, vC = race(accel_C; dt = 0.001)
+k = findfirst(vC .>= v_switch)
+tB, xB, vB = race(accel_B; dt = 0.001)
+println(round(v_switch; digits = 2), " m/s at t = ", round(tC[k]; digits = 2), " s")
+println("C: ", round(finish_time(tC, xC, L); digits = 3), " s, B: ",
+        round(finish_time(tB, xB, L); digits = 3), " s")
+μ = 0.9
+```
+:::
+
+::: {.callout-note title="Exercise 1.11"}
+Car C wins the early part of the run and B the later part, but where exactly does
+the lead in *acceleration* change hands? Evaluate `accel_B` and `accel_C` over
+`vs = 0:0.01:90`, build the array `accel_C.(vs) .> accel_B.(vs)`, and use
+`findall(diff(cwins) .!= 0)` (here `cwins` is that array, and `diff` subtracts
+neighbouring entries, so the nonzero entries mark the places where it switches
+between true and false) to list the speeds where it changes. Which of them
+matter for a race in which no car exceeds 61 m/s?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 1.11"}
+There are three switches, at about 1.71, 26.07 and 63.92 m/s. Up to 1.71 m/s
+the accelerations favor B, because $a_0 = 9$ m/s² exceeds the grip limit
+$\mu g = 8.83$ m/s². Between 1.71 and 26.07 m/s, C accelerates harder, so C pulls
+ahead of B in the early part of the run. From 26.07 m/s up, B's acceleration is
+larger. The third switch, at 63.92 m/s, lies beyond the 60.7 m/s that the faster
+of the two cars (B) reaches at the line, so it plays no role in this race. (It
+exists because B's acceleration fades to zero at 90 m/s while C's power-limited
+acceleration $P/(mv)$ does not.)
+
+```julia
+vs = 0:0.01:90
+cwins = accel_C.(vs) .> accel_B.(vs)
+vs[findall(diff(cwins) .!= 0)]
+```
 :::
 
 ## Problems
