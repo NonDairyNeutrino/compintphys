@@ -260,6 +260,68 @@ right of the plot instead of inside it. Verlet's energy changed by $1.8\times10^
 percent, Euler's by 38 percent. The energy of a bound orbit is negative, and Euler's moved
 toward zero.
 
+::: {.callout-note title="Exercise 6.1"}
+Try these before moving on. Euler's energy gain per step is proportional to
+$\mathrm{dt}^2$. Predict whether halving the step to 0.5 day makes the five-orbit
+Euler run of @fig-spiral end near the right radius, or only somewhat closer.
+Then rerun it and compare the energy change after one orbit and after five.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.1"}
+Only somewhat closer. At `dt` = 1 day the energy has changed by 15 percent
+after one orbit and 38 percent after five, and the planet ends at 1.563 AU. At
+0.5 day the figures are 8.9 and 27 percent, and the radius is 1.4 AU. Twice as
+many steps with a quarter of the gain each would halve the change per orbit, and
+the first orbit nearly does (a factor of 1.7). Over five orbits the benefit
+shrinks, which we expect because the orbit has grown, but we did not test that.
+Shrinking `dt` only slows the spiral.
+
+```julia
+for dt in [1.0, 0.5] .* day
+    n = round(Int, 5T_E / dt)
+    tt, uu = orbit(euler_step, state_E; dt = dt, nsteps = n)
+    E = energy(uu)
+    n1 = round(Int, T_E / dt)       # steps in one orbit
+    println("dt = ", dt / day, " day: energy changed by ",
+            round(100 * (E[n1+1] - E[1]) / abs(E[1]); sigdigits = 2), " percent after 1 orbit, ",
+            round(100 * (E[end] - E[1]) / abs(E[1]); sigdigits = 2), " percent after 5, r = ",
+            round(hypot(uu[1, end], uu[2, end]) / AU; digits = 3), " AU")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 6.2"}
+In `verlet_step`, delete the line that recomputes the acceleration at the new
+position, so the second half kick reuses the old `ax, ay`. Run five circular
+orbits at `dt` = 1 day. Is the energy still conserved? Is the angular momentum?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.2"}
+Neither. With the stale force the energy changes by 27 percent (against
+$1.8\times10^{-11}$ percent for the real Verlet), the planet ends at 1.407 AU, and
+the largest relative change in $L$ is 0.17 (against $2\times10^{-15}$). The second
+kick no longer uses the force where the planet is, so the step is no longer the
+kick-drift-kick composition that both arguments rely on. The second force
+evaluation is what buys the good behavior.
+
+```julia
+function verlet_stale(accel, u, dt)
+    x, y, vx, vy = u
+    ax, ay = accel(x, y)
+    vx, vy = vx + ax * dt / 2, vy + ay * dt / 2
+    x, y = x + vx * dt, y + vy * dt
+    vx, vy = vx + ax * dt / 2, vy + ay * dt / 2     # second kick with the OLD force
+    return [x, y, vx, vy]
+end
+tt, uu = orbit(verlet_stale, state_E; dt = 1 * day, nsteps = round(Int, 5T_E / day))
+E = energy(uu)
+L = angmom(uu)
+println("energy change ", round(100 * (E[end] - E[1]) / abs(E[1]); sigdigits = 2), " percent, r = ",
+        round(hypot(uu[1, end], uu[2, end]) / AU; digits = 3), " AU, L change ",
+        round(maximum(abs.(L .- L[1])) / L[1]; sigdigits = 2))
+```
+:::
+
 ## Checking the result
 
 We have four things to test: energy, angular momentum, the ellipse, and the
@@ -546,6 +608,55 @@ on the ratio, about three times Mercury's deviation, and $10^{-3}$ on the expone
 AU reads 1 to within $4\times10^{-4}$, the textbook "one", but only because the
 Julian year and the AU are defined that way.
 
+::: {.callout-note title="Exercise 6.3"}
+The Verlet band of $5\times10^{-6}$ was for `dt` = 1 day. Predict the worst
+energy error for `dt` = 2 days over the same 1000 orbits, and whether the
+$10^{-5}$ assertion on `worst_V` would still pass. Then run it.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.3"}
+The band scales as $\mathrm{dt}^2$, so we expect four times as much, about
+$2\times10^{-5}$, and the assertion would fail. We measure $2.01\times10^{-5}$,
+4.05 times the one-day value. A bounded error can still be too big for the job.
+
+```julia
+dt = 2 * day
+tt, uu = orbit(verlet_step, state_P; dt = dt, nsteps = 1000 * round(Int, T_E / dt))
+E = energy(uu)
+worst = maximum(abs.(E .- E[1])) / abs(E[1])
+println("dt = 2 days: worst error ", round(worst; sigdigits = 3), ", ",
+        round(worst / maximum(worst_V); digits = 2), " times the 1-day value")
+println("would the 1e-5 assertion pass? ", worst < 1e-5)
+```
+:::
+
+::: {.callout-note title="Exercise 6.4"}
+The text said Mercury's ratio $T^2/a^3$ is the worst but "we did not separate"
+the short period from the large eccentricity. Rerun Mercury alone with the
+step halved to 0.25 day. If the step is the cause, by what factor should the
+deviation of the ratio from 1 fall? What do you find?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.4"}
+The deviation falls from $-3.5\times10^{-4}$ to $-8.76\times10^{-5}$, a factor
+of 4.0, which is the $\mathrm{dt}^2$ behavior of Verlet. The eccentricity is the same in both runs,
+so it cannot be what changed the number: at this accuracy Mercury's
+deviation is a step-size effect, and a smaller step removes it.
+
+```julia
+for dt in [0.5, 0.25] .* day
+    a0 = 0.387 * AU
+    nsteps = round(Int, 11 * 2π * sqrt(a0^3 / GM) / dt)
+    tt, uu = orbit(verlet_step, perihelion_state(a0, 0.2056); dt = dt, nsteps = nsteps)
+    rr = hypot.(uu[1, :], uu[2, :])
+    a_s = (maximum(rr) + minimum(rr)) / 2
+    tc = upward_crossings(tt, uu[2, :])
+    T_s = (tc[end] - tc[1]) / (length(tc) - 1)
+    println("dt = ", dt / day, " day: ratio - 1 = ", round(T_s^2 / a_s^3 * GM / (4π^2) - 1; sigdigits = 3))
+end
+```
+:::
+
 ## Exploration
 
 ### Equal areas, watched
@@ -768,6 +879,53 @@ motion of a slightly different system, and the energy error stays inside a
 narrow band however long we run: about $5\times10^{-6}$ for a thousand orbits
 here. Judge a long-time scheme by its drift, not only its endpoint. The
 guarantee needs a fixed step (Modify problem 3).
+:::
+
+::: {.callout-note title="Exercise 6.5"}
+Using the orbit of the cell above ($a = 2$ AU, $e = 0.6$), find the speed and
+distance at perihelion and at aphelion. By what factor do the speeds differ, and
+how does that compare with the distances? Why?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.5"}
+At perihelion $r = 0.8$ AU and $v = 42.12$ km/s, at aphelion $r = 3.2$ AU and
+$v = 10.53$ km/s. The speed ratio and the distance ratio are both 4.0, inverted. At
+the two apsides the velocity is perpendicular to $\vec r$, so $L = rv$, and
+$L$ is conserved, so $v$ must scale as $1/r$. It is the same law as the wedge of
+equal area, seen at two points.
+
+```julia
+dt = T_A / (nframes * every)
+tt, uu = orbit(verlet_step, perihelion_state(a_A, e_A); dt = dt, nsteps = nframes * every + window)
+r = hypot.(uu[1, :], uu[2, :])
+v = hypot.(uu[3, :], uu[4, :])
+ip, ia = argmin(r), argmax(r)
+println("perihelion r = ", round(r[ip] / AU; digits = 3), " AU, v = ", round(v[ip] / 1e3; digits = 2), " km/s")
+println("aphelion   r = ", round(r[ia] / AU; digits = 3), " AU, v = ", round(v[ia] / 1e3; digits = 2), " km/s")
+println("speed ratio ", round(v[ip] / v[ia]; digits = 3), ", distance ratio ", round(r[ia] / r[ip]; digits = 3))
+```
+:::
+
+::: {.callout-note title="Exercise 6.6"}
+The adaptive table for `eta` = 0.02 and 0.01 shows the cost and the error. If the
+method were second order in `eta`, what should halving `eta` do to the number of
+steps and to the worst error? Compare with the run.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 6.6"}
+Halving `eta` should double the steps and cut the error by about four. The run
+gives 614 and then 1193 steps per orbit (a factor of 1.94) and worst errors of
+0.0035 and 0.00079 (a factor of 4.4). So the error falls roughly as the square
+of `eta`, as for a second-order scheme, though two points cannot prove the exponent.
+
+```julia
+for eta in [0.02, 0.01]
+    tt, uu = orbit_adaptive(verlet_step, state_C; eta = eta, tmax = 3T_C)
+    E = energy(uu)
+    println("eta = ", eta, ": ", round(Int, (length(tt) - 1) / 3), " steps per orbit, worst error ",
+            round(maximum(abs.(E .- E[1])) / abs(E[1]); sigdigits = 3))
+end
+```
 :::
 
 ## Problems
