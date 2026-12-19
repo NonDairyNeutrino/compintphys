@@ -150,6 +150,27 @@ Chapter 1.
 One more change from Chapter 1. Then the state of the car was two numbers,
 $(x, v)$. Now the state of the ball is four: $(x, y, v_x, v_y)$.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 2.1"}
+A smoother ball has $C_d = 0.2$ instead of 0.4. Before computing anything, predict
+the factor by which its terminal speed changes, using $v_t = \sqrt{g/k}$. Then
+check with the cell above, and say what happens to the linear constant $b$ if we
+keep choosing it so that both laws share the terminal speed.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.1"}
+Halving $C_d$ halves $k$, and $v_t$ goes as $1/\sqrt k$, so it grows by
+$\sqrt2 = 1.414$: from 37.1 m/s to 52.5 m/s. Since $b = g/v_t$, the constant $b$
+shrinks by the same factor, to 0.707 of its old value.
+
+```julia
+k2 = ρ * 0.2 * A / (2m)
+vt2 = sqrt(g / k2)
+vt2 / vt, vt2, (g / vt2) / b
+```
+:::
+
 ## The computational model
 
 ### The state is four numbers
@@ -340,6 +361,42 @@ arc comes down more steeply than it went up.
 This is the part where a skeptical reader should stop us. We have three
 numbers, and nothing yet says the code is right. The next section checks it.
 
+::: {.callout-note title="Exercise 2.2"}
+In `launch` the positions use the old velocities. Copy `launch` into
+`launch_vfirst` and change it so that the velocities are advanced first and the
+positions use the *new* velocities. Predict whether the height at 3 s
+(`dt = 0.01` s, no drag) comes out above or below the exact 40.71 m. Then find
+the landing-time error at `dt = 0.001` s.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.2"}
+The error changes sign. The height is 40.56 m, below the exact value by
+0.147 m (the same size as before), and the ball lands one step early, by 0.001 s.
+The velocity at the end of a step is lower than the average over the step,
+where the old one was higher.
+
+```julia
+function launch_vfirst(accel; speed, angle, dt, tmax, height = 0.0)
+    N = round(Int, tmax / dt)
+    t = zeros(N + 1)
+    u = zeros(4, N + 1)
+    u[:, 1] = [0.0, height, speed * cosd(angle), speed * sind(angle)]
+    for i in 1:N
+        x, y, vx, vy = u[:, i]
+        ax, ay = accel(vx, vy)
+        t[i+1] = t[i] + dt
+        vx1, vy1 = vx + ax * dt, vy + ay * dt
+        u[:, i+1] = [x + vx1 * dt, y + vy1 * dt, vx1, vy1]
+    end
+    return t, u
+end
+t, u = launch_vfirst(accel_free; speed = speed0, angle = angle0, dt = 0.01, tmax = 3.0)
+println(round(u[2, end]; digits = 2), " m, error ", round(u[2, end] - y_exact; digits = 3), " m")
+t, u = launch_vfirst(accel_free; speed = speed0, angle = angle0, dt = 0.001, tmax = 10.0)
+println(round(landing(t, u)[2] - T_free; digits = 5), " s")
+```
+:::
+
 ## Checking the result
 
 We have exact answers for four special cases, so we check against each one in
@@ -462,6 +519,54 @@ $k v^2$ is small, so the ball accelerates freely at first, while the linear
 drag $b v$ is already at work. We can see the relation exactly, since
 $b/k = v_t$: for every speed below $v_t$ the linear drag is the larger of the
 two.
+
+::: {.callout-note title="Exercise 2.3"}
+The terminal-speed cell asserts that the largest difference from the tanh formula
+is under 0.01 m/s at `dt = 0.001` s. Predict whether the assertion still passes
+at `dt = 0.01` s (use the first-order rule), then compute the largest difference.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.3"}
+It fails. The error is first order, so ten times the step gives about ten times
+the 0.0018 m/s found before, and the run gives 0.0181 m/s, above the 0.01 m/s
+limit. The final speed is still 37.121 m/s, so the first assertion would pass:
+only the whole curve notices the coarser step.
+
+```julia
+dt = 0.01
+t, u = launch(accel_quad; speed = 0.0, angle = -90.0, dt = dt, tmax = 20.0)
+v_exact = @. -vt * tanh(g * t / vt)
+maximum(abs.(u[4, :] .- v_exact)), -u[4, end]
+```
+:::
+
+::: {.callout-note title="Exercise 2.4"}
+Suppose a typing slip gave the $x$ acceleration the wrong speed:
+`accel_bad(vx, vy) = (-k * abs(vx) * vx, -g - k * hypot(vx, vy) * vy)`.
+Predict which check, the terminal-speed drop or the no-gravity flight, would
+catch it, and why. Then run both at `dt = 0.001` s with `accel_bad` in place of
+`accel_quad` (inside `nog` for the second).
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.4"}
+Only the no-gravity flight. In the drop $v_x = 0$, so `abs(vx) * vx` and
+`hypot(vx, vy) * vx` are both zero, and the largest difference from the tanh
+formula is 0.0018 m/s, just as with the correct code. With both components
+nonzero the errors against the exact solution are 2.142 m/s in $v_x$ and
+0.238 m/s in $v_y$. This is why the no-gravity test exists.
+
+```julia
+accel_bad(vx, vy) = (-k * abs(vx) * vx, -g - k * hypot(vx, vy) * vy)
+t, u = launch(accel_bad; speed = 0.0, angle = -90.0, dt = 0.001, tmax = 20.0)
+v_exact = @. -vt * tanh(g * t / vt)
+println(round(maximum(abs.(u[4, :] .- v_exact)); digits = 4))
+nog_bad(vx, vy) = accel_bad(vx, vy) .+ (0.0, g)
+t, u = launch(nog_bad; speed = speed0, angle = angle0, dt = 0.001, tmax = 2.0)
+s_exact = @. speed0 / (1 + k * speed0 * t)
+println(round(maximum(abs.(u[3, :] .- s_exact .* cosd(angle0))); digits = 3), " ",
+        round(maximum(abs.(u[4, :] .- s_exact .* sind(angle0))); digits = 3))
+```
+:::
 
 ### Quadratic drag with no gravity
 
@@ -592,6 +697,24 @@ run gives 90.625 m, and the range at `dt = 0.0025` s is 90.646 m, which is 0.021
 above it. So here the last change is a good estimate of what is left. This is
 the working tool for the rest of the book: when a problem has no exact answer,
 halve `dt` and look at how the answer changes.
+
+::: {.callout-note title="Exercise 2.5"}
+The last change in the halving test, `changes[end]`, estimates the error left in
+`R_h[end]`. Add it to `R_h[end]` and compare the result with the reference range
+`R_ref`. How close is it, compared with the uncorrected value?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.5"}
+The corrected value is 90.62540 m against the reference 90.62547 m, a gap of
+0.00007 m. The uncorrected range at `dt = 0.0025` s is off by 0.0209 m, about
+300 times more. The change is negative (the range falls as `dt` shrinks), so
+adding it moves the answer down. This is the same idea as extrapolating to
+`dt = 0`, and it works because the error is first order.
+
+```julia
+R_h[end] + changes[end], R_ref, R_h[end] - R_ref
+```
+:::
 
 ## Exploration
 
@@ -741,6 +864,63 @@ angle is close to 45 degrees. At 80 m/s the ball goes 181.2 m instead of
 
 Two more questions are left for the problems: a block sliding down a ramp
 with friction, and two masses on a string over a pulley.
+
+::: {.callout-note title="Exercise 2.6"}
+A ball of twice the mass and the same size has half the drag constant $k$.
+Predict whether its best angle moves toward 45 degrees or away from it, and
+whether the cost of using 45 degrees grows or shrinks. Then scan 36 to 48 degrees
+in half-degree steps with `accel_heavy(vx, vy) = (speed = hypot(vx, vy); (-k/2 * speed * vx, -g - k/2 * speed * vy))`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.6"}
+Toward 45 degrees: less drag means we are closer to the no-drag case. The best
+angle is 42.5 degrees (against 40.5) with a range of 115.19 m (against 91.48 m).
+At 45 degrees the range is 114.76 m, only 0.43 m short, against 0.85 m short for
+the original ball. The grid is coarse next to a flat top, so the 42.5 should not be
+read to better than about a degree.
+
+```julia
+accel_heavy(vx, vy) = (speed = hypot(vx, vy); (-k/2 * speed * vx, -g - k/2 * speed * vy))
+angs = 36.0:0.5:48.0
+for f in [accel_quad, accel_heavy]
+    R = [range_at(f, a) for a in angs]
+    j = argmax(R)
+    println(angs[j], " degrees, ", round(R[j]; digits = 2), " m; at 45 degrees ",
+            round(range_at(f, 45.0); digits = 2), " m")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 2.7"}
+Rerun the cell that compares the raw and the interpolated range with
+`dt = 0.005` s, ten times smaller. Predict how the largest gap between the two
+curves changes. Does the raw curve become smooth, and does it now pick the same
+best angle?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 2.7"}
+The largest gap falls from 0.702 m to 0.068 m, about ten times, since the
+raw error is up to one step of travel. The raw curve is still not smooth: it
+changes direction 3 times, against 1 for the interpolated one, and it picks
+41.0 degrees where the interpolated curve picks 40.5. Smaller steps shrink the
+jumps but do not remove them, while interpolation does not need them to be
+small.
+
+```julia
+dt = 0.005
+fine = 36.0:0.5:46.0
+R_raw = zeros(length(fine))
+R_int = zeros(length(fine))
+for (j, a) in enumerate(fine)
+    t, u = launch(accel_quad; speed = speed0, angle = a, dt = dt, tmax = 10.0)
+    i, t_land, x_land = landing(t, u)
+    R_raw[j] = u[1, i]
+    R_int[j] = x_land
+end
+println(round(maximum(R_raw .- R_int); digits = 3), " m, turns ", turns(R_raw), " and ", turns(R_int),
+        ", best ", fine[argmax(R_raw)], " and ", fine[argmax(R_int)], " degrees")
+```
+:::
 
 ::: {#nte-truncation .callout-note title="Computational idea: truncation error and convergence testing"}
 A numerical method replaces a smooth change with a sequence of finite steps,
