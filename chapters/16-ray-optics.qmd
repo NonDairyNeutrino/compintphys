@@ -131,6 +131,51 @@ println("critical angle: bisection ", round(θ_c; digits = 6), "° (", halvings,
 
 Both routes use the same condition `k < 0`, written two ways, so this too checks the implementation. Going from air into glass there is no critical angle: `escapes` would never be $+1$, and `find_root` would stop with its error.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 16.1"}
+A ray inside a medium of index $n$ meets a flat interface with air. Predict the
+critical angle for water ($n = 1.33$) and for diamond ($n = 2.4$) from
+$\sin\theta_c = 1/n$, then check each with `find_root` and `refract`, as in the
+cell above (write `escapes` with the index as an argument).
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.1"}
+The formula gives 48.75 degrees and 24.62 degrees, and bisection agrees to the
+digits printed: 48.753 and 24.624. The higher the index, the smaller the angle at
+which light stays trapped, which is why a cut diamond keeps so much of its light
+inside.
+
+```julia
+for n in [1.33, 2.4]
+    esc(θ) = refract([cosd(θ), sind(θ)], nrm_flat, n, n_air) === nothing ? 1.0 : -1.0
+    θc, _ = find_root(esc, 10.0, 80.0; tol = 1e-9)
+    println("n = ", n, ": ", round(θc; digits = 3), "°")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 16.2"}
+Send a ray from glass into air at 41 degrees, just below the critical angle of
+41.81 degrees, and then at 42 degrees. Before running, say what you expect for
+the first one (an angle near 0, near 41 or near 90 degrees?). Use `refract` with
+`nrm_flat` and `n_glass`, and print the angle of the refracted ray from the normal.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.2"}
+Near 90 degrees: $\sin\theta_2 = 1.5\sin 41^\circ = 0.984$, so the ray skims
+along the surface. The run gives 79.765 degrees at 41 degrees and `nothing` at 42
+degrees. One degree of change in the incoming angle takes the outgoing ray from
+nearly grazing to no ray at all.
+
+```julia
+for θ in [41.0, 42.0]
+    t = refract([cosd(θ), sind(θ)], nrm_flat, n_glass, n_air)
+    println(θ, ": ", t === nothing ? nothing : round(asind(t[2]); digits = 3))
+end
+```
+:::
+
 ### Fermat's principle as a minimization
 
 A source A in air at $(-4, 3)$ and a target B in glass at $(5,-2)$ face each other across the plane $x=0$. The only unknown is the height $y$ at which the path crosses it. The optical path length through $(0,y)$ is
@@ -308,6 +353,26 @@ end
 
 The edge is 0.13 cm thick, so the lens is a real object and not a crossed-over outline.
 
+::: {.callout-note title="Exercise 16.3"}
+Make the curved-first lens out of a glass of index 1.7 instead of 1.5, keeping
+$R = 5$ cm and the thickness. Predict whether the traced paraxial focus behind
+the back face is longer or shorter than the thin-lens value $R/(n-1)$, then trace
+a ray at $h = 0.01$ cm and compare with `back_focal_length`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.3"}
+It is shorter, as it was for $n = 1.5$, because the focal length is measured
+from the back face and the lens is thick. The thin-lens value is 7.1429 cm, and
+both the trace and the thick-lens formula give 6.6723 cm.
+
+```julia
+L = lens(0.0, R, Inf, thickness; n = 1.7)
+println("traced ", round(focus(L, 0.01) - thickness; digits = 4),
+        ", formula ", round(back_focal_length(R, Inf, thickness, 1.7); digits = 4),
+        ", thin ", round(R / 0.7; digits = 4))
+```
+:::
+
 ## Checking the result
 
 Four checks follow. For each we say what is independent of the trace and what is not, and we break the code on purpose to see them fail.
@@ -400,6 +465,52 @@ The two points agree to the five decimals printed, from two completely different
 point quadruples the added path (the ratio is 4.001; 0.05 allows for the cubic term). If the hit point were not a minimum, the added path would grow in proportion to the shift instead.
 
 Did the check bite? We also ran it with `refract` called with the indices swapped to build the target: the minimum-time point then moves to $(2.165, 4.119)$ cm, 2.7 cm from the traced hit, and the test fails by many orders of magnitude.
+
+::: {.callout-note title="Exercise 16.4"}
+Thicken the curved-first lens from 0.8 to 2.0 cm. Using the thick-lens formula
+of the section above, predict how the back focal length changes, then run the
+paraxial check at $h = 0.01$ cm with the new thickness. Does it still pass at
+$10^{-3}$ cm?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.4"}
+It shortens by 0.8 cm: the formula gives (thickness change)/$n$ = 1.2/1.5 = 0.8
+cm, because the plano-convex back focal length is $f - t/n$. The run gives
+8.6667 cm from both the trace and the formula, down from 9.4667 cm, so the check
+passes.
+
+```julia
+L = lens(0.0, R, Inf, 2.0)
+println("traced ", round(focus(L, 0.01) - 2.0; digits = 4),
+        ", formula ", round(back_focal_length(R, Inf, 2.0, n_glass); digits = 4))
+```
+:::
+
+::: {.callout-note title="Exercise 16.5"}
+The thin-lens check used an object 30 cm away and a tolerance of one lens
+thickness. Move the source to $s = 12$ cm (thin-lens image at 60 cm), trace the
+same small-angle ray through both orientations, and compare with the thin-lens
+image distance. Do the differences still fit within 0.8 cm?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.5"}
+No. The thin-lens image is at 60 cm, and the traced images are 72.359 cm
+(curved first, 12.4 cm off) and 57.273 cm (flat first, 2.7 cm off). A likely
+reason is that the image distance is very sensitive to the object distance when
+the image is far: $ds'/ds = (s'/s)^2 = 25$ here, so the half-thickness ambiguity
+of 0.4 cm in where "the lens" is gives a spread of several cm. This is the same
+test, at a distance where it can no longer see the lens.
+
+```julia
+for s in [30.0, 12.0], (name, L) in [("curved first", curved_first), ("flat first", flat_first)]
+    s_im = 1 / (1 / f_thin - 1 / s)
+    r = trace([-s + thickness / 2, 0.0], normalize([s, 0.02]), L)
+    traced = axis_crossing(r[1][end], r[2]) - thickness / 2
+    println(s, " ", name, ": thin ", round(s_im; digits = 3), ", traced ", round(traced; digits = 3),
+            ", difference ", round(traced - s_im; digits = 3))
+end
+```
+:::
 
 ## Exploration
 
@@ -575,6 +686,59 @@ fig
 
 ::: {#nte-root-finding .callout-note title="Computational idea: root finding and minimization"}
 Many questions in physics ask for the point where some quantity is zero, or where it is smallest. Bisection halves a bracket that contains a sign change: it is slow, one bit per step, but it cannot fail. Newton's method replaces the function by its tangent line and jumps to where the tangent crosses zero: it roughly doubles the number of correct digits per step, but it needs a good starting guess and, as Problem 6 shows, can diverge from far away. A minimum is a root of the derivative, which is how Fermat's principle (light takes the quickest path) became a computation that reproduced Snell's law without using it.
+:::
+
+::: {.callout-note title="Exercise 16.6"}
+Does a higher-index glass reduce spherical aberration? Trace curved-first and
+flat-first plano-convex lenses of index 1.7 with $R = 7$ cm, which gives the same
+thin-lens focal length, 10 cm, as before. Compare the shortfall at $h = 1$ cm with
+the values for $n = 1.5$ in the cell above, and say whether the orientation
+ranking changes.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.6"}
+Yes, it helps: the shortfall at 1 cm falls from 0.1165 to 0.0670 cm (curved
+first) and from 0.4582 to 0.2983 cm (flat first). The ranking is unchanged and the
+flat-first lens is still the worse one, by a factor of 4.5. Note that the
+paraxial foci also differ slightly (9.529 and 10.0 cm behind the back face), so
+this is a comparison at equal thin-lens $f$, not at equal focus.
+
+```julia
+for (name, L) in [("curved", lens(0.0, 7.0, Inf, thickness; n = 1.7)),
+                  ("flat", lens(0.0, Inf, -7.0, thickness; n = 1.7))]
+    println(name, ": paraxial f ", round(focus(L, 1e-4) - thickness; digits = 3),
+            ", shortfall at 1 cm ", round(shortfall(L, [1.0])[1]; digits = 4))
+end
+println("n = 1.5: curved ", round(lsa_curved[5]; digits = 4), ", flat ", round(lsa_flat[5]; digits = 4))
+```
+:::
+
+::: {.callout-note title="Exercise 16.7"}
+Swap the two lenses of the telescope, so the objective has $R = 2$ cm and the
+eyepiece $R = 10$ cm. Predict the angular magnification from
+$-f_\text{obj}/f_\text{eye}$, then reset `R_obj`, `R_eye`, `f_obj` and `f_eye`,
+find the eyepiece position with `newton` as before and measure the magnification
+for a ray entering at $h = 0.2$ cm and $\theta = 0.01$ rad.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 16.7"}
+The prediction is $-4/20 = -0.2$: the image is inverted and made five times
+smaller. The run gives an eyepiece position of 23.931 cm (3 Newton steps) and a
+magnification of $-0.195$, which is 2.5 percent from the prediction, outside the 1
+percent that suited the original telescope. We have not tested why the
+miss is larger than before.
+
+```julia
+R_obj, R_eye = 2.0, 10.0
+f_obj = R_obj / (n_glass - 1)
+f_eye = R_eye / (n_glass - 1)
+xe, steps = newton(x -> exit_slope(x, 0.2, 0.0), f_obj + f_eye)
+M = exit_slope(xe, 0.2, 0.01) / tan(0.01)
+println("x_eye ", round(xe; digits = 3), " (", steps, " steps), M = ", round(M; digits = 3),
+        ", expected ", -f_obj / f_eye)
+```
+
+Rerun the telescope cell afterwards to restore the original lenses.
 :::
 
 ## What each check can see
