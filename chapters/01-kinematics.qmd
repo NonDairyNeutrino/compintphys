@@ -327,7 +327,7 @@ println("Car C speed at the finish: ", round(finish_speed(xC, vC, L); digits = 1
 Car B appears to win. But look at the margin between B and C. It is about
 0.04 s, which is only four time steps. That should make us a little nervous.
 
-Figure @fig-race shows the race.
+@fig-race shows the race.
 
 ```{julia}
 #| label: fig-race
@@ -360,7 +360,7 @@ graph is what the position graph rewards.
 ### Seeing the Euler step
 
 What does the method actually do? To see it clearly, we use a coarse step of
-1 s on Car B and plot the speed along with the exact curve, as in Figure @fig-euler.
+1 s on Car B and plot the speed along with the exact curve, as in @fig-euler.
 
 ```{julia}
 #| label: fig-euler
@@ -509,7 +509,7 @@ job for Car B.
 ### How the error depends on the step
 
 The finish-time error mixes two different things. One is the drift of the
-Euler method that we saw in Figure @fig-euler. The other is the quantization
+Euler method that we saw in @fig-euler. The other is the quantization
 that comes from snapping to the next instant on our list. To isolate
 the drift, we compare something that does not depend on where the finish line
 falls: the position at a fixed time, $T = 5$ s, against the exact
@@ -541,7 +541,7 @@ then $\log(\text{error}) = p\log(\mathrm{dt}) + \log C$. That is the equation
 of a straight line in $\log(\mathrm{dt})$, and its slope is $p$. The base of
 the logarithm does not matter, because changing it rescales both axes
 equally. The line `slope = ...` takes that slope from the first and last
-points only, and it comes out as 1.0. Figure @fig-convergence shows all eight
+points only, and it comes out as 1.0. @fig-convergence shows all eight
 points.
 
 ```{julia}
@@ -719,7 +719,7 @@ values, `.&` combines the two arrays element by element (true only where both
 are true, an "and"), and `findall` returns every index where the result is
 true.
 
-Figure @fig-photo-finish shows the gap in position between the two cars around
+@fig-photo-finish shows the gap in position between the two cars around
 the finish, computed at three time steps. The window runs from 10.8 s to
 11.6 s, and the gap is the distance by which B is ahead of C.
 
@@ -838,7 +838,7 @@ vs[findall(diff(cwins) .!= 0)]
    check with the convergence code from "Checking the result", comparing the
    errors at two steps that differ by a factor of two.
 2. Which car has the highest speed at $t = 5$ s? Predict from the speed plot
-   in Figure @fig-race, then compute it.
+   in @fig-race, then compute it.
 3. Does Car C ever switch from grip-limited to power-limited, and when? Predict
    the speed of the switch from $v = P/(m \mu g)$, then compute the time with
    the simulation.
@@ -873,7 +873,7 @@ gives errors of 1.372 m and 2.759 m, a ratio of 2.01.
 
 **Predict 2.** Car C, at about 36.2 m/s, then Car B at 35.4 m/s, then Car A at
 30.0 m/s. (These are the values of `v[end]` from `race(...; dt = 0.001, tmax = 5.0)`.)
-In the speed plot of Figure @fig-race, A's line is still below the other two
+In the speed plot of @fig-race, A's line is still below the other two
 at 5 s. C is ahead of B because its acceleration stays near
 $\mu g \approx 8.8$ m/s² until 18.9 m/s, while B's fades from the start.
 "C is fastest" holds only up to a point, though. C's speed lead over B is
