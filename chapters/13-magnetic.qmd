@@ -295,6 +295,52 @@ loop_points(R, N; zc = 0.0) = [[R * cos(θ), R * sin(θ), zc] for θ in range(0,
 wire_points(L, N; d = 0.0) = [[d, 0.0, z] for z in range(-L, L, length = N + 1)]                      # straight wire along z at x = d, current toward +z
 ```
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 13.1"}
+Repeat the Euler run of the `euler-run` cell with $\omega\,\mathrm{dt} = 0.05$,
+again for five gyrations. Predict the growth factor of the kinetic energy before
+you run it. Is it the square root of the factor at $0.1$?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.1"}
+The prediction is $(1 + 0.05^2)^{628} = 4.80$, and the run gives 4.797 and a final
+radius of 2.19 times the start. This is close to, but not exactly, the square root of 22.7 (which is 4.77):
+half the step means twice as many steps, each adding a quarter as much, so the
+logarithm of the factor is halved to leading order. The growth slows but never stops.
+
+```julia
+dt1 = 0.05 / ω
+n1 = round(Int, 5 * 2π / 0.05)
+Xe1, Ve1 = trajectory(euler_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt1, nsteps = n1)
+(speeds(Ve1)[end] / speed)^2, (1 + 0.05^2)^n1, norm(Xe1[1:2, end]) / r_g
+```
+:::
+
+::: {.callout-note title="Exercise 13.2"}
+Boris is said to conserve the speed "for any `dt`". Test it: run
+`boris_step` with $\omega\,\mathrm{dt} = 2$ (about three steps per gyration) for
+100 steps. What happens to the speed, to the radius, and to how many steps one
+gyration takes? Run Euler at the same step for comparison.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.2"}
+The speed is conserved exactly (largest change 0.0) and the radius stays at $r_g$ (the largest and smallest values both print as 1.0). But the
+orbit is wrong in time. The rotation angle is $2\arctan(1) = \pi/2$ per step, so one
+gyration takes 4 steps where the true value is $2\pi/2 = 3.14$: the period is
+27% too long. Euler's kinetic energy grows by $5^{100} = 7.9\times10^{69}$. So the
+conservation law does not depend on the step, but the accuracy does.
+
+```julia
+dt2 = 2 / ω
+Xc, Vc = trajectory(boris_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt2, nsteps = 100)
+maximum(abs.(speeds(Vc) ./ speed .- 1)), 2 * atan(1), 2π / (2 * atan(1))
+extrema(norm(Xc[1:2, i]) / r_g for i in 1:101)   # radius / r_g
+Xc4, Vc4 = trajectory(euler_step, x_start, v_start; qm = qm_e, E = E_none, B = B_uniform, dt = dt2, nsteps = 100)
+(speeds(Vc4)[end] / speed)^2
+```
+:::
+
 ## Checking the result
 
 For each check we ask whether it can fail: is it a real test, or true by
@@ -463,6 +509,46 @@ the question decides. For the guiding centre, confinement and energy over many
 gyrations, choose Boris. For a short, accurate trajectory with the correct phase,
 choose RK4 at a smaller step; a problem tries both at 200 steps per gyration.
 
+::: {.callout-note title="Exercise 13.3"}
+Start the electron at $(r_g\sin30^\circ, 0, 0)$ with velocity
+$v\,(0, \sin30^\circ, \cos30^\circ)$ in our 1 mT field, and run Boris for ten gyrations at 80
+steps each. Predict how far it advances along $z$ in one gyration, and whether the field
+affects the $z$ motion.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.3"}
+The component along $\vec B$ is untouched, so the path is a helix of radius
+$r_g\sin30^\circ = 2.84$ mm that advances $v_\parallel T_g = 0.03094$ m per
+gyration. The run gives $z(10T)/10 = 0.030938$ m, equal to the prediction to $2\times10^{-15}$, and
+$v_z$ never changes (largest deviation 0.0): the rotation `v × t` has no $z$
+component when $\vec t$ is along $z$.
+
+```julia
+vh = [0.0, speed * sin(deg2rad(30)), speed * cos(deg2rad(30))]
+Xh, Vh = trajectory(boris_step, [r_g * sin(deg2rad(30)), 0.0, 0.0], vh; qm = qm_e, E = E_none, B = B_uniform, dt = T_g / 80, nsteps = 800)
+Xh[3, end] / 10, vh[3] * T_g, maximum(abs.(Vh[3, :] .- vh[3]))
+```
+:::
+
+::: {.callout-note title="Exercise 13.4"}
+`measure_orbit` takes any step function. Use `rk4_step` in it with 10, 20 and 40
+steps per gyration and ten gyrations. What is the slope of the period error against
+`dt`? At 20 steps per gyration, which has the smaller period error, RK4 or Boris?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.4"}
+The period errors are $1.17\times10^{-3}$, $7.96\times10^{-5}$ and $5.05\times10^{-6}$,
+and the slope is 3.93, close to the 4 we expect of a fourth-order method.
+At 20 steps per gyration Boris is off by $8.2\times10^{-3}$, about a hundred times
+worse than RK4; RK4 at 20 steps beats Boris at 80 ($5.1\times10^{-4}$). RK4's price, as the long run showed, is the energy.
+
+```julia
+perr4 = [abs(measure_orbit(rk4_step; steps_per_gyro = k, ngyro = 10)[1] / T_g - 1) for k in (10, 20, 40)]
+perr4, log(perr4[1] / perr4[3]) / log(4)
+measure_orbit(boris_step; steps_per_gyro = 20, ngyro = 10)[1] / T_g - 1
+```
+:::
+
 ### The $\vec E\times\vec B$ drift
 
 A proton and an electron start at rest in $\vec E = 10^4$ V/m along $y$ and
@@ -629,6 +715,58 @@ drift but not by the speed; and a missing half kick passes everything except the
 $\vec E\times\vec B$ drift. The speed check alone catches only a rotation that is not a rotation. We ran each mutation through the chapter's own cells, and each fails an assertion.
 The field sum was mutated too: evaluating $\vec d$ from the start of each piece instead of its middle, reversing the loop, and changing the dependence on $\vec d$ are all caught by the on-axis, off-axis and off-centre-wire asserts. One fault is invisible to every uniform-field check: evaluating `B` at `x - v*dt/2`, before the first half drift. Only the bottle's turning-point assert notices, so the structure of the step in a non-uniform field is tested only there.
 
+::: {.callout-note title="Exercise 13.5"}
+Rerun the proton and electron of the `exb` cell with $\vec B = -0.1$ T along $z$
+(`x -> [0.0, 0.0, -Bd]`) and the same $\vec E$, at 100 steps per gyration for 20
+gyrations. Predict the direction of the drift, and whether the proton and the electron
+still swing to opposite sides of the line $y = 0$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.5"}
+$\vec E\times\vec B = \hat y\times(-\hat z)\,EB$ points along $-x$, so both drift
+backwards, by the same distance as before: $x/[(E/B)\,20T] = -1.0003$ for both, the same $3.3\times10^{-4}$ error as in the
+chapter. They still swing to opposite sides, because the first push is $q\vec E$:
+the proton's $y$ runs from 0 to $+0.0209$ m, the electron's from 0 to $-1.14\times10^{-5}$ m. The drift flips
+with $\vec B$, but the side does not.
+
+```julia
+for (name, qm) in (("proton", qm_p), ("electron", qm_e))
+    T_c = 2π / (abs(qm) * Bd)
+    X, _ = trajectory(boris_step, zeros(3), zeros(3); qm = qm, E = E_y, B = x -> [0.0, 0.0, -Bd], dt = T_c / 100, nsteps = 2000)
+    println(name, " ", X[1, end] / (v_drift * 20 * T_c), " ", extrema(X[2, :]))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 13.6"}
+Mutate `biot_savart` so that `d` is measured from the start of each piece,
+`d = r - pts[k]`, instead of its middle. Predict whether the loop-centre test of the
+`check-biot-savart` cell (error below $10^{-3}$ at $N = 128$, slope within 0.1 of 2) would catch it. Then
+find which assertion does.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.6"}
+The centre test does not catch it. The error at the centre is
+$4.0\times10^{-4}$ at $N = 128$ and the slope is 1.99, so both centre asserts still
+pass. At the centre every piece is at the same distance from the centre, so the start of a
+piece is as good as the middle (the error simply falls as $1/N^2$ with a different constant). The
+on-axis point at $z = 5$ cm has error $4.0\times10^{-4}$, above its tolerance of
+$2\times10^{-4}$ (the original sum gives $5\times10^{-5}$), so that assertion fails. A check at a symmetric point can miss what a point off the symmetry exposes.
+
+```julia
+function biot_savart_start(r, pts, I)
+    B = zeros(3)
+    for k in 1:length(pts)-1
+        B += cross(pts[k+1] - pts[k], r - pts[k]) / norm(r - pts[k])^3
+    end
+    return mu0 * I / (4π) * B
+end
+errs_s = [abs(biot_savart_start([0.0, 0.0, 0.0], loop_points(R_loop, N), I_loop)[3] / Bz_exact(0.0) - 1) for N in Ns]
+errs_s[end], log(errs_s[1] / errs_s[end]) / log(Ns[end] / Ns[1])
+abs(biot_savart_start([0.0, 0.0, 0.05], loop_points(R_loop, 128), I_loop)[3] / Bz_exact(0.05) - 1)
+```
+:::
+
 ## Exploration
 
 ### A magnetic bottle
@@ -740,6 +878,47 @@ asymptotic: a longer time can accumulate more. The problems vary the speed to sh
 Some quantities a simulation should keep exactly, whatever the step. A magnetic force turns a velocity without changing its length, so kinetic energy must not change. Euler's method adds a piece perpendicular to the velocity at every step and so multiplies the energy by $1 + (\omega\,\mathrm{dt})^2$; it spirals outward for any step. The Boris method builds the turn into the update: half an electric kick, a rotation that preserves length exactly, and half a kick again. The speed is then conserved to rounding and the cost is a phase error, second order in `dt`. A method that respects the structure of the physics removes a whole kind of
 error and gives up nothing in order, but it is not better at everything: choose it for
 the question asked.
+:::
+
+::: {.callout-note title="Exercise 13.7"}
+Reverse the current in one coil of the bottle:
+`coil_flip(x) = biot_savart(x, coil_lo, NI) - biot_savart(x, coil_hi, NI)`. Predict
+$\vec B$ at the origin, then evaluate it there and at $(0.01, 0, 0)$ and
+$(0, 0, 0.03)$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.7"}
+By symmetry the two coils cancel at the origin: the output is of order $10^{-19}$ T,
+rounding, against 4.29 mT with the coils parallel. Nearby the field is not zero:
+it is $0.296$ mT along $x$ at $(0.01, 0, 0)$ and $-1.86$ mT along $z$ at
+$(0, 0, 0.03)$, so the origin is a field null. The axial rate (0.62 mT/cm) is about twice the radial one (0.30 mT/cm), as
+$\nabla\!\cdot\!\vec B = 0$ requires near the axis.
+
+```julia
+coil_flip(x) = biot_savart(x, coil_lo, NI) - biot_savart(x, coil_hi, NI)
+coil_flip([0.0, 0.0, 0.0]), coil_flip([0.01, 0.0, 0.0]), coil_flip([0.0, 0.0, 0.03])
+```
+:::
+
+::: {.callout-note title="Exercise 13.8"}
+Move the coils to $z = \pm5$ cm (half their radius, the Helmholtz spacing), keeping
+the same current. Predict what happens to the ratio $B_\text{max}/B_\text{mid}$ and to the loss cone,
+then compute both with `Baxis` redefined for the new spacing.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 13.8"}
+At this spacing the field is flat in the middle and the scan finds its largest value at $z = 0$:
+$B_\text{max}/B_\text{mid} = 1.000$ ($B = 17.98$ mT), against 3.02 for the bottle at
+$z = \pm15$ cm, and the loss cone is $90^\circ$ against $35.1^\circ$. Every pitch angle is in the loss
+cone, so nothing is trapped: a mirror needs the field to rise toward the ends.
+
+```julia
+for zc in (0.15, 0.05)
+    Bax(z) = sum(mu0 * NI * R_coil^2 / (2 * (R_coil^2 + (z - s)^2)^1.5) for s in (-zc, zc))
+    Bm, Bx = Bax(0.0), maximum(Bax.(z_scan))
+    println(zc, " ", Bx / Bm, " ", rad2deg(asin(sqrt(Bm / Bx))))
+end
+```
 :::
 
 ## Problems
