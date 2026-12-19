@@ -105,6 +105,43 @@ On paper, then, the sphere wins, the disk is second and the hoop is last, and
 all three are slower than the block that slides without friction. (`rpad(name, 7)`
 pads a string with spaces to 7 characters, so the columns line up.)
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 5.1"}
+Rolling needs $\mu \ge \tan\varphi\,k/(1+k)$. Predict, without running anything,
+the smallest $\mu$ a hoop ($k = 1$) needs on a 30 degree ramp. Will a disk and a
+sphere need more or less? Then check all three.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.1"}
+For the hoop $k/(1+k) = \tfrac12$ and $\tan 30^\circ = 0.577$, so $\mu \ge 0.289$.
+A smaller $k$ gives a smaller $k/(1+k)$, so the disk and the sphere need less
+friction: they ask less of the contact because less of the energy goes into spin.
+The numbers are 0.2887, 0.1925 and 0.1650.
+
+```julia
+for k in (1.0, 0.5, 0.4)
+    println(k, ": ", tand(30.0) * k / (1 + k))
+end
+```
+:::
+
+::: {.callout-note title="Exercise 5.2"}
+A thin spherical shell has $k = 2/3$. Predict where it finishes in the race: ahead
+of the disk, behind the hoop, or between them? Then compute its finish time with
+`t_roll` and compare it with the disk's.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.2"}
+Between them: $k = 2/3$ lies between the disk's $\tfrac12$ and the hoop's 1, and
+the finish time grows with $k$. The shell takes 1.985 s, against 1.883 s for the
+disk and 2.174 s for the ideal hoop.
+
+```julia
+t_roll(2 / 3), t_roll(0.5), t_roll(1.0)
+```
+:::
+
 ## The computational model
 
 We build the race in three steps: compute $k$ from its definition, simulate the
@@ -262,6 +299,25 @@ end
 The errors are small but they do not shrink steadily. We come back to why in the
 checks.
 
+::: {.callout-note title="Exercise 5.3"}
+Use `mass_and_inertia` to get $k$ for a ring from $0.5R$ to $R$, with the same
+surface density as the disk. Predict first whether $k$ lies above or below the
+disk's, and where its finish time falls relative to the disk and the hoop.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.3"}
+Removing the inner half of the radius takes away mass that sits close to the axis,
+so $k$ rises above the disk's 0.5 but stays below the hoop's. The run gives
+$k = 0.625$ (the exact value for an inner radius $aR$ is $(1 + a^2)/2$), and a
+finish time of 1.960 s, between the disk's 1.883 s and our hoop's 2.163 s.
+
+```julia
+mass_ring, I_ring = mass_and_inertia(r -> 2π * r, 0.5R, R)
+k_ring = I_ring / (mass_ring * R^2)
+k_ring, t_roll(k_ring)
+```
+:::
+
 ### The race with the constraint imposed
 
 The state of a rolling object has four numbers, $u = (x, v, \theta, \omega)$. As in
@@ -413,6 +469,49 @@ value by $1 - \lambda\,\mathrm{dt}$. That is a decay, and not a growing
 oscillation, only when $\mathrm{dt} < 2/\lambda$. For $c = 1000$ N s/m and the
 sphere the limit is 286 $\mu$s: a stiff law forces a small step. We use
 $\mathrm{dt} = 10^{-4}$ s here, and a problem tests the limit.
+
+::: {.callout-note title="Exercise 5.4"}
+Run `roll` for the disk with $\mu = 0$, `c = c_stiff` and `dt = 1e-4`. Predict the
+finish time and the final $\omega$ before you look. Which of the two models, the
+constrained or the friction one, could you not use for this?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.4"}
+With $\mu = 0$ the friction force is clamped to zero, so there is no torque. The
+disk slides like the frictionless block and never spins up: $\omega$ stays
+exactly 0, and the finish time is 1.5373 s, against 1.5372 s from
+$\sqrt{2L/(g\sin\varphi)}$. The constrained model cannot do this, because it
+assumes rolling and so has no way to express a frictionless ramp.
+
+```julia
+t0, u0 = roll(k_disk; μ = 0.0, c = c_stiff, dt = 1e-4, tmax = 3.0)
+finish_time(t0, u0[1, :], L), u0[4, end], sqrt(2L / (g * sind(φ)))
+```
+:::
+
+::: {.callout-note title="Exercise 5.5"}
+When an object rolls, what fraction of its kinetic energy is in the spin? Find a
+formula in terms of $k$ using $v = \omega R$. Then check it for all three objects
+at the bottom of the $\mu = 0.5$ ramp in the friction model.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.5"}
+The spin energy is $\tfrac12 I\omega^2 = \tfrac12 k m v^2$ and the centre's is
+$\tfrac12 m v^2$, so the fraction in spin is $k/(1+k)$: the same combination that
+sets the acceleration. The simulation gives 0.495, 0.333 and 0.286 for the hoop,
+disk and sphere, against 0.4950, 0.3333 and 0.2857 from the formula. The small
+differences presumably come from the slip, which the formula ignores.
+
+```julia
+for (name, k) in objects
+    tr, ur = roll(k; μ = 0.5, c = c_stiff, dt = 1e-4, tmax = 3.0)
+    i = findfirst(ur[1, :] .>= L)
+    E_spin = 0.5 * k * m * R^2 * ur[4, i]^2
+    E_move = 0.5 * m * ur[2, i]^2
+    println(name, ": ", E_spin / (E_spin + E_move), "  formula ", k / (1 + k))
+end
+```
+:::
 
 ## Checking the result
 
@@ -689,6 +788,49 @@ axislegend(ax; position = :rt)
 fig
 ```
 
+::: {.callout-note title="Exercise 5.6"}
+Rerun the hoop's spin-up on the flat floor with $\mu = 0.2$, once with
+$\omega_0 = 30$ rad/s and once with 60 rad/s. Predict the factor by which the final
+speed and the roll-on time change, then check both against the formulas.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.6"}
+Both are proportional to $\omega_0$, so both double. The final speed
+$R\omega_0 k/(1+k)$ goes from 1.485 to 2.970 m/s, and the roll-on time
+$\omega_0 R/(\mu g(1+1/k))$ from 0.757 s to 1.514 s (predicted 0.757 and 1.514).
+Friction is the same constant force while it slips, so twice the slip to remove
+takes twice as long.
+
+```julia
+for ω in (30.0, 60.0)
+    tr, ur = roll(k_hoop; μ = 0.2, c = c_stiff, dt = 1e-4, tmax = 8.0, incline = 0.0, ω0 = ω)
+    slip = ur[2, :] .- R .* ur[4, :]
+    i = findfirst(slip .>= -1e-3)
+    println(ω, ": v = ", ur[2, end], ", rolls from t = ", tr[i], " (predicted ", ω * R / (0.2 * g * (1 + 1 / k_hoop)), ")")
+end
+```
+:::
+
+::: {.callout-note title="Exercise 5.7"}
+Set `ω0 = -30.0`, so the hoop is spun backwards, and reuse the cell's search
+`findfirst(slip .>= -1e-3)`. What does it return, and why? Fix it, and say what the
+final speed is.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.7"}
+It returns 1, a roll-on time of 0, which is wrong. The slip starts at $+3$ m/s
+here, not $-3$, so it is already above $-1$ mm/s on the first step, and the test
+only works when the slip rises towards zero from below. Testing the size of the
+slip, `abs.(slip) .< 1e-3`, finds step 7568 (0.757 s), the same time as for
+$+30$. The hoop ends at $-1.485$ m/s: it rolls up the floor backwards at the same speed.
+
+```julia
+tr, ur = roll(k_hoop; μ = 0.2, c = c_stiff, dt = 1e-4, tmax = 4.0, incline = 0.0, ω0 = -30.0)
+slip = ur[2, :] .- R .* ur[4, :]
+findfirst(slip .>= -1e-3), findfirst(abs.(slip) .< 1e-3), ur[2, end]
+```
+:::
+
 ## Exploration
 
 ### A slippery ramp
@@ -803,6 +945,26 @@ clean but specific to the problem. Or we can write a stiff physical law that
 enforces it approximately, friction proportional to slip. That is general, but
 it leaves a small error and limits `dt`. Either way, a check must ask whether
 the constraint held, not whether we wrote it in.
+:::
+
+::: {.callout-note title="Exercise 5.8"}
+At the critical $\mu_\text{min}(k)$ the sliding prediction `t_slide` and the rolling
+prediction `t_roll(k)` should meet, so the curves in @fig-scan have no jump. Check it
+for each object, then show why it must hold.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 5.8"}
+The times agree: 2.1632 s for the hoop, 1.8827 s for the disk and 1.8189 s for the
+sphere. Setting
+$g(\sin\varphi - \mu\cos\varphi) = g\sin\varphi/(1+k)$ gives
+$\mu = \tan\varphi\,k/(1+k)$, which is $\mu_\text{min}$. At that $\mu$ friction is
+exactly the amount rolling needs, so the sliding and rolling accelerations are the same.
+
+```julia
+for (name, k) in objects
+    println(name, ": ", t_slide(μ_min(k)), "  ", t_roll(k))
+end
+```
 :::
 
 ## Problems
