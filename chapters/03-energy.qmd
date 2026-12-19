@@ -385,8 +385,9 @@ bounded?
 
 ::: {.callout-tip collapse="true" title="Answer 3.3"}
 Yes. Both schemes keep $E/E_0$ between 0.9693 and 1.0327 over 30 s, the same to
-four digits. What matters is that each quantity is updated with the latest value
-of the other, not which comes first. We have not derived why the bands are
+four digits. That is consistent with what matters being that each quantity is
+updated with the latest value of the other, not which comes first, but we ran
+only this one alternative ordering. We have not derived why the bands are
 identical, only measured it.
 
 ```julia
@@ -546,8 +547,8 @@ root of 3.3122), then run it and compare with $(1 + (\omega\,\mathrm{dt})^2)^{60
 The logarithm of the final ratio is about $n(\omega\,\mathrm{dt})^2 = \omega^2 t\,\mathrm{dt}$,
 which is proportional to `dt`, so halving `dt` takes the square root:
 $\sqrt{3.3122} = 1.8199$. The run gives 1.8216, and the formula gives the same
-1.8216. The small gap to the square root is the next term in the expansion of the
-logarithm.
+1.8216. The small gap to the square root is presumably the next term in the expansion of
+the logarithm.
 
 ```julia
 dt_half = 0.005
@@ -558,16 +559,16 @@ energy_spring(x[end], v[end]) / E0, (1 + (ω * dt_half)^2)^600
 
 ::: {.callout-note title="Exercise 3.5"}
 Euler-Cromer stays inside the band $1/(1 + h/2) \le E/E_0 \le 1/(1 - h/2)$.
-Take `dt = 0.05` s, so $h = \omega\,\mathrm{dt}$ is five times larger than before.
+Take `dt = 0.05` s, so $h = \omega\,\mathrm{dt}$ is about five times larger than before.
 Compute the band, predict whether the energy will fill it over a 100 s run, and
 check.
 :::
 
 ::: {.callout-tip collapse="true" title="Answer 3.5"}
-With $h = 0.316$ the band is 0.8635 to 1.1878, five times wider than at
+With $h = 0.316$ the band is 0.8635 to 1.1878, about five times wider than at
 `dt = 0.01` s, and the run fills it exactly: the observed range is the same
-0.8635 to 1.1878. The bound is not just a safe limit but is reached, because the
-product $y\,v$ takes its extreme values during the run.
+0.8635 to 1.1878. So here the bound is not just a safe limit but is reached; we did not
+test why.
 
 ```julia
 dt_big = 0.05
