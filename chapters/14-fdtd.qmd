@@ -171,6 +171,49 @@ the flux maximum and positive while it falls. The integral of the EMF over the w
 because the flux starts and ends at zero. The dots lie just inside the extremes because
 a central difference smooths a peak a little; we measure that error in the checks.
 
+Try these before moving on.
+
+::: {.callout-note title="Exercise 14.1"}
+The flux samples use a 400-interval trapezoid rule. Call `emf_numeric(0.01; n = 4)` instead of
+`n = 400` and compare the central-difference EMF with the exact one, as `emf_error` does. Does the
+cruder quadrature matter, and does that surprise you, given that the fluxes themselves look fine?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.1"}
+It matters: the largest error against the edge formula rises from 0.344 mV (`n = 400`) to 0.605 mV
+(`n = 4`). The fluxes are off by at most $7.4\times10^{-6}$ Wb from the `n = 400` ones, under 1% of the peak
+flux, but the EMF divides a *difference* of two such fluxes by $2\,\mathrm{dts} = 0.02$ s, which magnifies
+the quadrature error by 50. Differencing amplifies errors in the samples, so the quadrature must be
+better than the difference scheme needs.
+
+```julia
+t4, Phi4, emf4 = emf_numeric(0.01; n = 4)
+t4c, Phi4c, emf4c = emf_numeric(0.01)
+ok = .!isnan.(emf4)
+maximum(abs.(Phi4 .- Phi4c))                    # Wb
+maximum(abs.(emf4[ok] .- emf_exact.(t4[ok])))   # V: 0.000605
+```
+:::
+
+::: {.callout-note title="Exercise 14.2"}
+Predict, before running, the sum $\sum_i \mathcal E_i\,\mathrm{dts}$ of the *forward*-difference EMF over the
+passage, and the sum of $|\mathcal E_i|\,\mathrm{dts}$. Which is small and which is not? Then check with
+`emf_numeric(0.01; kind = :forward)` (leave out the last sample, which is `NaN`).
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.2"}
+The sum telescopes: $-\sum(\Phi_{i+1}-\Phi_i) = \Phi_1 - \Phi_\text{end}$, which is zero up to the
+tiny flux at the ends, so the signed sum is $5.0\times10^{-7}$ V s, equal to $\Phi_1-\Phi_\text{end}$ to
+rounding. The absolute sum is $1.83\times10^{-3}$ V s: the flux rises by its peak $0.917$ mWb and falls
+by the same, so $\int|\mathcal E|\,dt \approx 2\Phi_\text{max} = 1.83$ mV s.
+
+```julia
+t_f, Phi_f, emf_f = emf_numeric(0.01; kind = :forward)
+sum(emf_f[1:end-1]) * 0.01, Phi_f[1] - Phi_f[end]   # 5.01e-7 and 5.01e-7
+sum(abs.(emf_f[1:end-1])) * 0.01, 2 * maximum(Phi_f)  # 0.00183 and 0.00183
+```
+:::
+
 ### From the two laws to a grid
 
 Here is the heart of the chapter. Take the two laws and replace each derivative by a *difference
@@ -353,6 +396,41 @@ fig
 about to reach the glass. At 3.7 ns the front is in the glass and a small inverted copy is on its way back.
 At 6.0 ns the reflected pulse (the minimum) is at 0.7 m and the transmitted one (the maximum) at 2.03 m, and the transmitted
 pulse is *narrower in space*, because it moves slower in glass while its duration stays the same.
+
+::: {.callout-note title="Exercise 14.3"}
+Start $B$ as `-B_half` (the same pulse with $B = -E/c$) and run the `speed` cell's 4 ns. Predict
+where the pulse is and what sign it has, then run it. Hint: the box has a wall at $z=0$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.3"}
+A pulse with $B = -E/c$ travels toward $-z$. It reaches the wall at $z=0$ after 0.5 m (1.7 ns), comes back
+inverted, and in the remaining time travels about $1.20-0.50=0.70$ m: a negative pulse at $z\approx0.7$ m.
+The run finds the minimum $-0.9988$ V/m at $z = 0.697$ m.
+
+```julia
+Eleft, _ = run_fdtd(E0, -B_half, epsr; dz, dt, nsteps)
+peakpos(z, -Eleft[:, end]), minimum(Eleft[:, end])    # 0.697, -0.9988
+```
+:::
+
+::: {.callout-note title="Exercise 14.4"}
+In the glass run the transmitted pulse is narrower. Measure its speed from the peak positions at 5 ns
+and 6 ns (use `col` and `peakpos` with a window inside the glass) and compare it with $c/n$.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.4"}
+The peak moves from 1.8309 m to 2.0304 m, a speed of $0.6651\,c$ against $1/n = 0.6667$: the measured speed is
+0.25% low. We did not test the cause, but the vacuum speed was 0.09% low from numerical dispersion, and the
+narrower pulse in glass should suffer more of it. In glass the wave moves at $c/n$ and the pulse is compressed
+by the same factor, which is why it looks narrower in @fig-snapshots.
+
+```julia
+j1, j2 = col(5.0e-9), col(6.0e-9)
+p1 = peakpos(z, Ei[:, j1]; lo = ki + 5, hi = length(z) - 5)
+p2 = peakpos(z, Ei[:, j2]; lo = ki + 5, hi = length(z) - 5)
+(p2 - p1) / ((j2 - j1) * dt) / c_light     # 0.6651
+```
+:::
 
 ## Checking the result
 
@@ -628,6 +706,42 @@ whole sequence re-run, and the original left alone.
 | `epsr[k+1]` in place of `epsr[k]` | the energy assertion only (`r_sim` -0.2002 and `t_sim` 0.795 still pass) |
 | `kb` multiplied by 0.9 (the wrong Courant number in the $B$ update only) | the speed (-0.052), the leak, `r_sim`, energy, order and echoes; the mirror passes |
 
+::: {.callout-note title="Exercise 14.5"}
+The speed error is proportional to $1-C^2$ (the formula in the dispersion cell). Predict the ratio of the
+speed error at $C = 0.95$ to the one at $C = 0.5$ for `dz` = 2 mm, then check with `speed_error`.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.5"}
+The ratio is $(1-0.95^2)/(1-0.5^2) = 0.0975/0.75 = 0.13$. The runs give $-1.23\times10^{-4}$ against
+$-9.29\times10^{-4}$, a ratio of 0.13: the scheme gets more accurate as $C \to 1$, where it is exact.
+Using the largest stable $C$ is therefore best in 1-D vacuum, but with glass in the box that special exactness is
+gone (Problem 6).
+
+```julia
+e5, _, _ = speed_error(2e-3; courant = 0.5)     # -9.29e-4
+e95, _, _ = speed_error(2e-3; courant = 0.95)   # -1.23e-4
+e95 / e5, (1 - 0.95^2) / (1 - 0.5^2)            # 0.13 and 0.13
+```
+:::
+
+::: {.callout-note title="Exercise 14.6"}
+Without the half-step shift the backward leak is $7.9\times10^{-3}$ V/m. Now shift $B$ the *wrong way*, with
+`zb .+ c_light * dt / 2` in place of `zb .- c_light * dt / 2`. Predict the leak relative to the unshifted one,
+then measure it with `backward_amp`. Does the speed check notice?
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.6"}
+The correct start is $c\,\mathrm{dt}/2$ behind; no shift is off by one half step and the wrong sign is off by a full
+step, twice as far. If the leak is proportional to the offset, it should double, and it does: $0.016$ V/m, a ratio of 2.0 to the
+unshifted $7.9\times10^{-3}$ (one run, so we have not shown proportionality for other offsets). The speed error is $-1.3\times10^{-3}$,
+still under the $3\times10^{-3}$ tolerance of the speed cell, so the speed check misses this mistake too.
+
+```julia
+leak_plus, speed_plus = backward_amp(E_amp / c_light .* gauss.(zb .+ c_light * dt / 2, z0, σ))
+leak_plus, leak_plus / leak_wrong, speed_plus   # 0.016, 2.0, -0.0013
+```
+:::
+
 ## Exploration
 
 ### A slab and its echoes
@@ -727,6 +841,42 @@ apart. Each spatial difference is then centred on the point it updates, so the e
 exactly and needs no iteration. Its price is a speed limit: a wave must not move more than one
 cell per time step (`c dt <= dz` in one dimension), or the solution grows without bound. Short
 waves also travel a little too slowly, an effect called numerical dispersion.
+:::
+
+::: {.callout-note title="Exercise 14.7"}
+Make the slab thinner: 0.15 m, from 1.5 to 1.65 m, and run 7.5 ns. Predict the spacing of the first two
+echoes, then measure it with `echo`. Do the echoes still separate? (Reassign `probe` before calling `echo`,
+which reads it.)
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.7"}
+The spacing is $2dn/c = 2(0.15)(1.5)/c = 1.501$ ns. The run gives echoes at 5.000 and 6.505 ns with heights $-0.2004$ and $0.1916$:
+a spacing of 1.504 ns. They still separate because the pulse is only 0.07 ns wide, much shorter than the 1.5 ns round trip.
+
+```julia
+slab_thin = [(slab_start - dz / 2 <= zk < 1.65 - dz / 2) ? n2^2 : 1.0 for zk in z]
+Et, _ = run_fdtd(E0, B_half, slab_thin; dz, dt, nsteps = round(Int, 7.5e-9 / dt))
+probe = Et[kp, :]
+echo(4.5, 5.5, -1), echo(5.9, 6.9, +1)    # (5.0001, -0.2004), (6.5045, 0.1916)
+```
+:::
+
+::: {.callout-note title="Exercise 14.8"}
+Replace the glass slab (1.5 to 1.8 m) by a medium of *lower* index, $n = 1/1.5$, that is `epsr = 1 / n2^2`. Predict the
+sign of the first two echoes and the spacing, then run 7.5 ns and look.
+:::
+
+::: {.callout-tip collapse="true" title="Answer 14.8"}
+Going into a lower index $r = (1-n)/(1+n) = +0.2$ (the sign flips from the glass case), and the second echo has the opposite sign,
+$(1+r)(-r)(1-r) = -0.192$. The wave moves at $1.5\,c$ in the slab, so the round trip takes $2(0.3)(2/3)/c = 1.334$ ns. The run gives
+$+0.2$ at 5.000 ns and $-0.1919$ at 6.334 ns, a spacing of 1.334 ns. The local Courant number inside is $0.75$, so the run is stable.
+
+```julia
+slab_low = [(slab_start - dz / 2 <= zk < slab_end - dz / 2) ? 1 / n2^2 : 1.0 for zk in z]
+El, _ = run_fdtd(E0, B_half, slab_low; dz, dt, nsteps = round(Int, 7.5e-9 / dt))
+probe = El[kp, :]
+echo(4.5, 5.5, +1), echo(5.9, 6.9, -1)    # (5.0001, 0.2), (6.3344, -0.1919)
+```
 :::
 
 ## Problems
