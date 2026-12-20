@@ -985,6 +985,26 @@ radius 0.005 m. The string constraint is $v = \omega r_\text{axle}$. Predict its
 acceleration $a = g/(1 + k(R/r_\text{axle})^2)$ and the tension $m(g - a)$, then
 simulate it with the constrained model and find how long it takes to fall 1 m.
 
+### Project
+
+**How far can a pool player draw the cue ball back, and what limits it?** A player who strikes the cue ball below its centre gives it backspin, so that after it hits an object ball square on it stops dead, spins on the spot and then rolls back towards the player. Treat the cue ball as a uniform solid sphere ($k = 0.4$) with $m = 0.17$ kg and $R = 0.0286$ m, on cloth with $\mu = 0.2$, and decide yourself how the cue's strike sets its speed and spin. Find how far from the object ball the shot still works, and how that changes with the strike height and the cloth.
+
+1. **Milestone 1: The strike.** A horizontal cue gives the ball an impulse $J$ at height $b$ above its centre ($b < 0$ is below), so that $v_0 = J/m$ and $\omega_0 = J b/I$, with $\omega > 0$ as in the chapter. Show that $\omega_0 = v_0 b/(kR^2)$, set $m$ and $R$ at the top of the chapter's code, and run `roll` on the flat floor (`incline = 0.0`) with $v_0 = 2$ m/s. Derive the speed at which the ball finally rolls, from the conservation of $L_O$ in the spin-up section, and find the height $b$ at which it rolls from the start.
+2. **Milestone 2: The collision.** Run the ball until it has travelled `d` metres (the first step with $x \ge d$) to find its $v$ and $\omega$ at the object ball. A head-on, elastic collision of equal masses, with no friction between the balls, leaves the cue ball at rest and its spin unchanged. Start a second run from there (`v0 = 0.0`, `ω0 =` the spin at impact) and measure the final velocity. Predict it with the same $L_O$ argument, and say for which spins it is negative.
+3. **Milestone 3: The reach of a draw.** For $b = -0.5R$ (a rough upper limit on how low a cue tip can strike before it slips off, which you should treat as an assumption) and $b = -0.25R$, find the longest distance `d` for which the ball comes back, by bisection on the sign of the final velocity. Derive the same distance on paper by following the slide from the strike until the spin passes through zero, and compare.
+4. **Milestone 4 (optional): The cloth.** Repeat Milestone 3 for $\mu = 0.1$, $0.2$ and $0.3$, and describe how the reach scales with $\mu$. Explain it from the paper formula.
+
+**Checks along the way.** Use $c = 2000\,m$ and `dt = 1e-4` s, which makes a whole milestone take under a second.
+
+- On the flat floor, the final speed should equal $v_0(1 + b/R)/(1 + k)$ to better than $10^{-6}$ m/s. For $b = 0.4R = kR$ the ball rolls at 2 m/s from the first instant.
+- After the collision, the final velocity should equal $k\,\omega_\text{imp}R/(1+k)$ to $10^{-6}$ m/s. For $b = -0.5R$, $d = 0.4$ m and $\mu = 0.2$, mine has $\omega_\text{imp} \approx -48.9$ rad/s and a final velocity of $-0.399$ m/s, which does not change in four digits when `dt` is halved or doubled.
+- At $\mu = 0.2$ and $v_0 = 2$ m/s, the longest `d` should be close to 0.764 m for $b = -0.5R$ and 0.446 m for $b = -0.25R$, and the simulation should agree with the paper to 0.1 mm.
+- At $b = -0.25R$ the reach should come out as about 0.892, 0.446 and 0.297 m for $\mu = 0.1$, $0.2$ and $0.3$, which is a pattern you should be able to explain.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions (what the collision model leaves out), one or two figures (for example final velocity against `d` for two strike heights, and $v$ and $\omega R$ against time for one draw shot), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** After it rolls, the real ball slows down because of a rolling resistance, a constant deceleration of about 0.1 m/s² (a value to choose and defend). Add it to `roll`, and find the strike height $b$ that brings the cue ball back to where it started when the object ball is 0.3 m away.
+
 ### Reflection
 
 What did the numbers show that the paper did not? Think about which check could
