@@ -856,6 +856,28 @@ Far from an aperture, the light's amplitude is the Fourier transform of the aper
    turns the wave upside down, so the reflected intensity is proportional to $2 - 2\cos(4\pi n t/\lambda)$. Find the brightest visible wavelength and compare it with $2nt = (m+\tfrac12)\lambda$.
 6. **A smaller hole.** Halve the diameter of the circular aperture and measure the first dark ring. Predict it first.
 
+### Project
+
+**How many lines must a grating have to split the sodium doublet?** The yellow light of a sodium lamp is two lines, at 589.0 nm and 589.6 nm, and telling them apart was an early triumph of the grating spectrometer. A grating of $N$ slits makes peaks of relative width $1/(mN)$ in order $m$, so you expect to need $N m \gtrsim \lambda/\Delta\lambda \approx 1000$. Test that against the code, and decide how to design the grating: which order to use, and what to make of the slit width.
+
+Use a grating of period $d = 10\ \mu$m, with a lens of focal length $f = 1$ m just after it, so that the pattern appears in the lens's focal plane (the far-field formulas hold there with $L = f$, whatever the size of the grating). Take $\mathtt{dx} = 0.5\ \mu$m on $2^{16}$ samples, and pad to $2^{18}$ in `fraunhofer` so the screen points are about 4.5 $\mu$m apart. Build gratings with `grating`, passing your own `d`, `a`, `x` and `dx`.
+
+1. **Milestone 1: One pattern per colour.** With slit width $a = 3\ \mu$m and $N = 1000$, compute the intensity for each of the two wavelengths. The screen position depends on $\lambda$, so interpolate both onto a common set of $y$ values around order 1 before adding the intensities (the two colours do not interfere). Check that the peaks are at $m\lambda f/d$.
+2. **Milestone 2: When are they resolved?** Define the dip ratio as the lowest intensity between the two peaks divided by the lower peak, and call the lines resolved when it is below 0.81 (the Rayleigh criterion). Scan $N$ in steps of 20 for orders 1, 2 and 3, and find the smallest $N$ that resolves the doublet in each. Compare with $\lambda/(m\Delta\lambda)$, using $\lambda = 589.3$ nm.
+3. **Milestone 3: Choose the slit width.** Higher orders need fewer slits but may be dim. Compare the heights of orders 0 to 3 for $a = 3\ \mu$m and for $a = 5\ \mu$m (with the same $N$ and wavelength), say which design you would build, and say why.
+4. **Milestone 4 (optional): Overlapping orders.** Show with the code that 400 nm in order 3 lands on top of 600 nm in order 2, so a spectrometer working in order $m$ is confused by light that differs by a factor $(m+1)/m$ in wavelength. Find a second pair of your own.
+
+**Checks along the way.**
+
+- The peaks of the two colours in order 1 should be at 58.9 mm and 59.0 mm. The doublet spacing in order $m$ is $m f\Delta\lambda/d$, which is 59 $\mu$m for order 1.
+- The smallest resolving $N$ should fall near $\lambda/(m\Delta\lambda) = 982, 491$ and 327. Mine are 1000, 500 and 340 on a grid of steps of 20, within 4 % of the formula.
+- Heights of orders 0 to 3 relative to the zeroth, at $N = 300$ and 589.3 nm: 1, 0.725, 0.238, 0.010 for $a = 3\ \mu$m, and 1, 0.399, about $10^{-10}$, 0.0385 for $a = 5\ \mu$m. The envelope $\mathrm{sinc}^2(m a/d)$ predicts them to within 15 %, because a 3 $\mu$m slit is only 6 samples wide. Why is order 2 missing for $a = 5\ \mu$m?
+- 400 nm in order 3 and 600 nm in order 2 should both peak at 120.0 mm to within a screen point.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example the doublet at $N$ below, at and above your threshold, and the order heights for the two slit widths), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** A real detector has pixels. Average your intensity over pixels 25 $\mu$m wide before measuring the dip, and find how much this raises the smallest resolving $N$ in each order (for me it moves order 1 from 1000 to 1040 and leaves orders 2 and 3 unchanged on this grid). Then ask what pixel width would defeat each order.
+
 ### Reflection
 
 7. In the padding cell zero padding made the screen points 16 times closer. Would padding reduce the error in the aliasing table? Why or why not?
