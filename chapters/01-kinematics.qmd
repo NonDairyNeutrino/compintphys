@@ -861,6 +861,26 @@ vs[findall(diff(cwins) .!= 0)]
    times and the order of finish. (Hint: `sortperm`.) Use it to run all four
    cars, A to D.
 
+### Project
+
+**How much power does a street car need to run the quarter mile in 11 seconds?** Car C ignored the air and the road. A real car pushes air aside with a force $\tfrac12 \rho\, C_d A\, v^2$ and loses a further $C_\text{rr}\, m g$ to rolling resistance, and at 60 m/s these are not small. Use $\rho = 1.2$ kg/m³, $C_d A = 0.7$ m² and $C_\text{rr} = 0.015$, and decide yourself how to turn them into a Car E. Then find out what it takes to make Car E fast, and which knob buys the most.
+
+1. **Milestone 1: Build Car E.** Subtract the drag and rolling accelerations from `accel_C`, run `race` at `dt = 0.001` s, and compare its finish time and speed with Car C's. Repeat at two larger steps and say what step you will use from here on.
+2. **Milestone 2: Top speed.** Find the speed at which Car E's acceleration is zero (a root of `accel_E`, found by bisection or by hand), then check it by running the simulation for a long time with `tmax` large enough.
+3. **Milestone 3: What does 11 seconds cost?** Write a function `finish(P, m)` that returns Car E's finish time, then search for the engine power that gives exactly 11.0 s. Put the search itself inside a function, so that Julia's scoping rules do not bite. Then change `P`, `m`, `CdA` and `μ` by 10 % one at a time and rank them by how much the finish time moves.
+4. **Milestone 4 (optional): Where does the energy go?** Add up the work done by the drive force, the work done against the air and against the road, and the final kinetic energy. Report what fraction of the engine's work the air takes.
+
+**Checks along the way.**
+
+- At `dt = 0.001` s, Car E should finish in about 11.59 s at about 54.5 m/s, which is slower than Car C (11.254 s). The finish time at `dt = 0.01` s should differ from it by less than 0.01 s.
+- The top speed from the root and from the long simulation should agree to better than 0.1 m/s. Mine are both close to 82.0 m/s.
+- The energy bookkeeping should balance to better than 0.1 % at `dt = 0.001` s, and the imbalance should shrink when `dt` does.
+- With the 11 s target, a reasonable answer lies between 300 and 340 kW. Raising the power to infinity cannot bring Car E below about 9.8 s. Explain why, using what limits the car at low speed.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example speed against time for Cars C and E, and finish time against power), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** A manual gearbox cuts the drive for about 0.2 s at each shift. Give Car E three gears with shift speeds of your choosing, model each shift as a stretch of zero drive force, and find the shift speeds that give the best finish time.
+
 ### Reflection
 
 What did the numerical race tell you that the algebra of Car A alone did not?
