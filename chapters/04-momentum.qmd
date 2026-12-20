@@ -984,18 +984,24 @@ chapter, and ask how much of the basketball's momentum the tennis ball can
 take, and what the answer depends on.
 
 1. **Milestone 1: one ball and the floor.** Write a vertical version of the
-   `collide` loop for a single ball that starts at rest at height $h$ above a
-   floor and feels gravity, $g = 9.81$ m/s$^2$, plus a spring of stiffness
-   `kf` once its centre is lower than its radius. Take `kf = 2e5` N/m, `dt` = 2e-6 s and
-   record the speed at the first step after the ball leaves the floor. It should
-   return at its arrival speed $\sqrt{2gh}$.
-2. **Milestone 2: the stack.** Add the second ball, resting 1 mm above the
-   first at the start, with a contact spring of stiffness `k` between them, and
-   record the speed of the top ball when both contacts have ended. Before you
+   `collide` loop for a single ball whose lowest point starts at rest at height
+   $h = 1$ m above a floor (its centre is at $R + h$), under gravity,
+   $g = 9.81$ m/s$^2$, plus a spring of stiffness `kf` once its centre is lower
+   than its radius. Update the velocity first and then the position with the new
+   velocity (the Euler-Cromer order of Chapter 3): the `collide` loop's order
+   gains energy at these stiffnesses, and the numbers below need Cromer. To avoid
+   millions of steps, start the ball just above the floor already moving at
+   $\sqrt{2gh}$. Take `kf = 2e5` N/m, `dt` = 2e-6 s and record the speed at the
+   first step after the ball leaves the floor. It should return at its arrival
+   speed $\sqrt{2gh}$.
+2. **Milestone 2: the stack.** Add the second ball, with its surface 1 mm above the
+   first at the start (the centres are $R_1 + R_2 + 1$ mm apart), with a contact
+   spring of stiffness `k = 2e6` N/m between them, and
+   record the speed of the top ball at the first step after the last contact force is zero (it decelerates at $g$ afterwards). Before you
    run it, work out the speed that the paper's elastic formula predicts if the
    basketball bounces off the floor first and then meets the tennis ball
    still falling, with the first collision over before the second begins.
-3. **Milestone 3: when is the prediction right?** Fix `k = 2e6` N/m and vary
+3. **Milestone 3: when is the prediction right?** With the same `k`, vary
    `kf` over `k`, `10k`, `100k` and `1000k`, choosing `dt` so that
    $\omega\,\mathrm{dt}$ is about 0.02 for the stiffest contact, with
    $\omega$ from the reduced mass of each pair. Then fix `kf = 2e8` N/m (`dt` = 5e-8 s) and
@@ -1004,23 +1010,25 @@ take, and what the answer depends on.
    speed over the square of $\sqrt{2gh}$, against the mass ratio, with the
    prediction as a line.
 4. **Milestone 4: the floor's impulse.** Record the force of the floor on the
-   bottom ball and add it up with `trapezoid` or `simpson`. Compare it with the
+   bottom ball and add it up over the contact window only (gravity would add
+   3.0 N s over the whole run) with `trapezoid`, or with `simpson` and an even
+   number of intervals. Compare it with the
    change in total momentum of the two balls, from falling at $\sqrt{2gh}$ to
    their outgoing velocities, and halve `dt` to see what changes.
 
 **Checks along the way.**
 
 - In milestone 1 the return speed over $\sqrt{2gh}$ should be 1 within 0.01
-  percent at `dt` = 2e-6 s (the reference run gives 1.0000007) and within 0.1
+  percent at `dt` = 2e-6 s (the reference run is within 0.001 percent) and within 0.1
   percent with the stiffer `kf = 2e8` N/m at `dt` = 5e-8 s.
 - For the 0.058 kg and 0.60 kg balls the sequential prediction is an outgoing
   speed of 2.647 times $\sqrt{2gh}$, a height gain of 7.01. With `kf = 10k` the
   reference run gives a height gain of 6.89, and with `kf = 100k` and
   `1000k` it gives 7.00, within 0.1 percent of the prediction. With
-  `kf = k` the sequential picture fails (a gain of 2.3).
+  `kf = k` the sequential picture fails (a gain of 2.27).
 - Your sweep should lie within 1 percent of the prediction at mass ratios of 0.5
   and below (the reference run gives 2.77, against 2.78, at a ratio of 0.5, and
-  8.76, against 8.76, at 0.01). The prediction can never exceed 9, the limit
+  8.76, against 8.76, at 0.01; at a ratio of 1 the two differ by 0.6 percent). The prediction can never exceed 9, the limit
   of a vanishing top ball.
 - In milestone 4 the floor impulse and the momentum change should agree within
   0.5 percent (the reference run gives 0.09 percent), and the force record
