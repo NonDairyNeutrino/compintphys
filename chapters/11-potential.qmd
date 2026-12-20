@@ -922,6 +922,26 @@ end
    mean of the four coarse points around it), use that as the starting table at
    $N = 32$, and compare the sweeps with a start from zero.
 
+### Project
+
+**How close can grounded metal come before it changes a capacitor?** A capacitive sensor is a pair of plates inside a housing, and the housing is metal. Take the capacitor of this chapter (plates 10 cm wide and 2 cm apart, at $\pm 50$ V, in the 0.4 m grounded box) and add a grounded strip of the same width above the upper plate and another below the lower one, each a distance $s$ from its plate. Decide which values of $s$ to study, and find out how much the shields raise $C$ and where the extra charge sits.
+
+1. **Milestone 1: Add the shields.** Copy `capacitor` and, after it builds the plates, set the row $s/h$ points above the upper plate and the row the same distance below the lower one to 0 V over the plate columns, in both `V0` and `fixed`. Solve as `solve_capacitor` does, at $h = 5$ mm, and print $C/C_\text{ideal}$ for $s = 1, 2, 4, 8, 12$ cm and for no shield.
+2. **Milestone 2: Charge from Gauss's law.** Write `charge(V, mask)`, which adds $\epsilon_0 (V_i - V_j)$ over every pair of neighbouring points with $i$ in the mask and $j$ outside it. This is the field flux leaving the conductor, per metre of depth, and the code never touches the energy sum. Apply it to each plate, each shield and the upper half of the box wall, and compare $Q_+/V_\text{plate}$ with $C$ from `capacitance`.
+3. **Milestone 3: Where does the field go?** Tabulate the charge on the upper shield as a fraction of $Q_+$ against $s$. Find the spacing beyond which the shields change $C$ by less than 1 %, and say whether the 0.4 m box is big enough to answer that. Repeat one value of $s$ at $h = 10, 5$ and $2.5$ mm.
+4. **Milestone 4 (optional): A scaling law?** Plot $C(s) - C(\text{no shield})$ against $s$ on log-log axes. Is there a power law?
+
+**Checks along the way.**
+
+- The charges must add up to zero over all conductors (plates, shields, box wall), to better than $10^{-6}$ of $Q_+$ at `tol = 1e-7`. By the antisymmetry of the problem, $Q_-= -Q_+$ and the two shields carry equal and opposite charges.
+- $C$ from the energy and from the charge on the plate must agree to within 3 % at $h = 5$ mm (mine differ by 1.7 % to 2.2 % over the spacings above), and the gap between them must shrink when $h$ does. At $s = 4$ cm I get 1.481, 1.464, 1.454 times $C_\text{ideal}$ from the energy at $h = 10, 5, 2.5$ mm.
+- $C$ must fall as $s$ grows towards the unshielded 1.327 $C_\text{ideal}$. Mine is 2.19 at $s = 1$ cm, 1.46 at 4 cm, and 1.339 at 12 cm, which is within 1 % of the unshielded value.
+- At $s = 1$ cm the upper shield should carry about half of $Q_+$ (I find 0.48), and by $s = 12$ cm about a twentieth (0.05).
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example equipotentials at $s = 1$ cm and 12 cm, and $C/C_\text{ideal}$ against $s$), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Turn the shield into a guard ring: two strips at the same potential as the plate, a few millimetres from each plate edge. Does the midplane field of the check in the chapter become flatter out to the plate edge, and what does the guard do to the energy-based $C$?
+
 ### Reflection
 
 7. What did relaxation tell you that $C = \epsilon_0A/d$ did not? Think of the
