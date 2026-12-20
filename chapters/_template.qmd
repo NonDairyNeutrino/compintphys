@@ -80,6 +80,18 @@ What do you expect if you halve `dt`? Try it.
 
 ### Build from scratch
 
+### Project
+
+<!-- One larger investigation (about 6 to 12 hours of student work), not a
+     bigger Build problem. Format: a bold title that is a concrete question;
+     a 2-4 sentence set-up; 3-4 numbered milestones (the last may be
+     optional); "Checks along the way" (what a correct result must satisfy,
+     with numbers from a run you did); "Deliverable" (a short write-up);
+     "Extension". No worked solution in the book. Before writing it,
+     implement the whole thing and run it: every quoted number must come from
+     that run, and the text must state every step (update order, step size,
+     run length, definitions) needed to reproduce it. -->
+
 ### Reflection
 
 <!-- What did the computation reveal that pen and paper did not? -->

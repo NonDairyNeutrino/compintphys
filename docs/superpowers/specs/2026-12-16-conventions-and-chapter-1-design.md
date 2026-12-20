@@ -104,6 +104,10 @@ Recorded after drafting; where this differs from A1 to A3, this section wins.
 
 Besides the end-of-chapter problems, each chapter has short exercises at the end of its teaching sections (at most two blocks per `##` section, one to three exercises per block, about 6 to 9 per chapter). Format: a note callout "Exercise C.n" followed by a sibling collapsed tip callout "Answer C.n" with a plain julia fence. Rules: mostly small code changes or predictions; use only names and ideas defined earlier in the chapter (reviewers found forward references to be the commonest defect); do not redefine chapter globals in an answer (use `let` or fresh names); every quoted number comes from code that was run; causal explanations are tested or hedged; do not duplicate end-of-chapter problems or text already printed; no timing-dependent claims; fixed seeds with measured seed robustness for random chapters.
 
+## A6. Chapter projects (added after the section exercises)
+
+Each chapter's Problems section ends, before Reflection, with a `### Project`: one larger investigation (about 6 to 12 hours of student work) that could replace a single homework problem. Format: bold title (a concrete question), a short set-up, 3 to 4 numbered milestones (last optionally marked optional), "Checks along the way", "Deliverable" (a short write-up) and "Extension". No worked solution is given in the book. Rules: new physics beyond the chapter using only its tools and earlier chapters'; not a duplicate of a Problem, Exercise or Exploration; a reference solution was implemented and run before writing (modest run sizes, minutes at most); every quoted number comes from that run; the text states every step needed to reproduce the numbers (update order, time step, run length, brackets, definitions, index conventions) and warns about Julia pitfalls (soft scope in top-level loops, Float32 literals, closures for keyword arguments). Reviewers re-implemented each project from its text alone; the commonest defects were missing set-up steps and over-optimistic run times or seed-robustness claims.
+
 ---
 
 # Part B: Chapter 1 design: Kinematics, Drag Races, and Euler Evolution

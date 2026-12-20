@@ -34,8 +34,10 @@ Every chapter follows the same pattern:
    quantity we measure.
 5. **Exploration** of questions that are hard on paper.
 6. **One computational idea**, named and indexed.
-7. **Problems** in four tiers: predict-then-run, modify the code,
-   build from scratch, and reflection.
+7. **Problems** in four tiers (predict-then-run, modify the code,
+   build from scratch, and reflection), followed by a **Project**: a larger,
+   open-ended investigation of one to two weeks that can stand in for a
+   single homework problem.
 
 Along the way, short **exercises** at the end of each section let you test
 your understanding before moving on, usually by changing a line of code and
