@@ -741,6 +741,26 @@ Fermat's principle is worth a check of its own: the two algorithms in the Fermat
 7. **A concave mirror.** Reflection replaces `refract` by `d - 2 dot(d, nrm) nrm`. Build a mirror of radius 10 cm facing the light, with its vertex at $x=0$ and its centre at $x=-10$ cm (`R = -10`, so `hit_surface` takes the far root). Send parallel rays at $h = 0.1$ and $2$ cm and compare where they cross the axis with the paraxial focus $R/2 = -5$ cm and with the exact result $R\,(1 - 1/(2\cos\varphi))$, where $\sin\varphi = h/R$ (a length with the sign of $R$).
 8. **The best shape for a fixed focal length.** Keep the power at $0.1\ \mathrm{cm^{-1}}$ and bend the lens: front curvature $c_1 = 1/R_1$ and $c_2 = c_1 - 0.2$ (the lensmaker's equation with $n=1.5$). Scan $c_1$ from 0 to 0.4 cm$^{-1}$ for the shortfall at $h = 2$ cm and find the minimum by Newton on its derivative.
 
+### Project
+
+**Can two lenses cancel each other's colour error?** The index of glass depends on wavelength, so a single lens focuses blue light nearer than red and a white point source smears along the axis. Opticians cancel this by cementing a crown-glass lens to a flint-glass lens, an *achromatic doublet*. Model the glass with a Cauchy law $n(\lambda) = A + B/\lambda^2$ ($\lambda$ in $\mu$m): crown $A = 1.5046$, $B = 0.0042$; flint $A = 1.6030$, $B = 0.0108$ (rounded values chosen for this project, not catalogue data). Use the F, d and C lines, $\lambda = 0.4861$, $0.5876$ and $0.6563$ $\mu$m, and the Abbe number $V = (n_d - 1)/(n_F - n_C)$.
+
+1. **Milestone 1: Colour error of one lens.** Write `n_crown(λ)` and `n_flint(λ)`, compute their $V$, and trace the biconvex lens `[(0.0, 10.0, n_crown(λ)), (0.5, -10.0, 1.0)]` at the three wavelengths with `focus(L, 1e-4)`. Compare the spread $f_C - f_F$ with the estimate $f_d/V$.
+2. **Milestone 2: Design the doublet.** In the thin-lens limit the powers $P_1, P_2$ of the two elements must satisfy $P_1 + P_2 = 1/f_0$ and $P_1/V_1 + P_2/V_2 = 0$. Solve these for $f_0 = 10$ cm, give the flint element a flat back face, and use the lensmaker's equation at $\lambda_d$ to find the radii. Build the three-surface list by hand (each tuple's index is the glass *after* that surface; `lens` only builds two surfaces), with thicknesses 0.5 cm (crown) and 0.3 cm (flint), and trace it at the three wavelengths.
+3. **Milestone 3: What is left over?** Plot the paraxial focus of the doublet against $\lambda$ from 0.45 to 0.70 $\mu$m. Then compute $f_C - f_F$ for rays at heights from 0.5 to 2 cm and use `find_root` to locate the height where it vanishes. Finally use `find_root` to adjust $R_1$ (keeping the other two radii) so that the spread is zero at $h = 1$ cm, and report what that does to the focal length.
+4. **Milestone 4 (optional): One number for the blur.** Over the wavelengths 0.45 to 0.70 $\mu$m in steps of 0.05 and the heights 0.5, 1.0 and 1.5 cm, take the largest minus the smallest crossing point as a crude measure of the blur. Compare the singlet, the thin-lens doublet and the tuned doublet, and say how much of what remains you can attribute to $\lambda$ and how much to $h$ (test it, for instance by holding one fixed).
+
+**Checks along the way.**
+
+- The two thin-lens conditions should hold to rounding: assert that $P_1/V_1 + P_2/V_2$ is below $10^{-12}$ in magnitude.
+- With these glasses $V$ is about 64.4 (crown) and 30.7 (flint). For the singlet at $h = 10^{-4}$ cm the focal lengths at F, d and C should be near 9.989, 10.093 and 10.138 cm, so the spread should be near 0.149 cm, about 5 % below $f_d/V$.
+- My doublet has $R_1 \approx 4.42$ cm and $R_2 \approx -6.95$ cm, and a paraxial spread of about 0.009 cm, some 17 times smaller than the singlet's. The paraxial $f_d$ is about 10.17 cm, not exactly 10, because the elements are thick.
+- The doublet's spread changes sign with height, and in my run it vanishes near $h = 1.17$ cm. The tuned $R_1$ should come out near 4.48 cm with a paraxial $f_d$ near 10.34 cm. The whole project should run in a few seconds.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example focus against wavelength for the singlet and the doublet), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Replace the flat back face of the flint by a free radius $R_3$ and search over $(R_1, R_3)$ for the doublet with zero paraxial spread, a focal length of exactly 10 cm and the smallest blur from Milestone 4. How many design parameters does it take?
+
 ### Reflection
 
 9. What did the ray trace show that the thin-lens equation could not?
