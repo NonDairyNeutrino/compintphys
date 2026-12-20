@@ -1,0 +1,9 @@
+<script>
+// GitHub Pages serves .ipynb files as JSON, which browsers show as text.
+// The download attribute makes the notebook links save the file instead.
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll('a[href$=".ipynb"]').forEach(function (a) {
+    a.setAttribute("download", a.getAttribute("href").split("/").pop());
+  });
+});
+</script>
