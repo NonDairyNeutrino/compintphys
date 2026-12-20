@@ -981,7 +981,8 @@ as the same everywhere. Does that matter, and does 45 degrees stay the best angl
 
 1. **Milestone 1: a density that depends on height.** Copy `launch` and let it
    pass `y` to the acceleration function, `accel(vx, vy, y)`. Stop the loop at the
-   first point below the ground, because $e^{-y/H}$ grows very fast for negative `y`.
+   first point below the ground, because $e^{-y/H}$ grows very fast for negative `y`;
+   return only the points computed so far, and `landing` still works.
    Write the constant-density and the exponential accelerations, and compute both
    ranges at 45 degrees. A good size is `dt = 0.01` s and `tmax = 400.0` s.
 2. **Milestone 2: the best angle.** Scan the launch angle for both models in steps
@@ -1001,16 +1002,17 @@ as the same everywhere. Does that matter, and does 45 degrees stay the best angl
 **Checks along the way.**
 
 - With `H = 1e12` m the exponential model must reproduce the constant-density range
-  to about 1e-4 m (at 45 degrees, `dt = 0.01` s, both give about 16378 m).
+  to about 1e-3 m (at 45 degrees, `dt = 0.01` s, both give about 16378 m).
 - With the drag removed, the range must come out close to $v_0^2/g$ = 65240 m, and
-  the shortfall or excess must be about $v_x\,dt$, which is 5.7 m at `dt = 0.01` s.
+  the excess must be about $v_x\,dt$, which is 5.7 m at `dt = 0.01` s.
 - The error in the range must halve when `dt` halves. In the reference run the
   ranges at 45 degrees move from about 22418 m to 22424, 22427 and 22429 m as `dt`
   goes from 0.04 s to 0.005 s, and a run at `dt = 0.001` s gives about 22430 m.
 - The exponential range must be longer than the constant-density range at every
-  angle (checked here from 5 to 85 degrees in steps of 5). In the reference run the best angles are about 35 degrees (about
-  16990 m) for constant density and about 47 degrees (about 22480 m) for
-  $H = 8000$ m. Treat the angles as good to about 1 degree.
+  angle (it was at 5 to 85 degrees in steps of 5).
+- In the reference run the best angles are about 35 degrees (about 16990 m) for
+  constant density and about 47 degrees (about 22480 m) for $H = 8000$ m. Treat
+  the angles as good to about 1 degree.
 
 **Deliverable.** A short write-up (2 to 4 pages or a notebook): the question, the
 model and its assumptions (including what you left out, such as wind and the
