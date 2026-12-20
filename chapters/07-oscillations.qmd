@@ -1085,6 +1085,27 @@ $[\theta_1, \theta_2, \omega_1, \omega_2]$ and a four-variable RK4 step. Use the
 energy to choose $\mathrm{dt}$, run 30 s, and repeat with a $10^{-9}$ rad
 difference in $\theta_1$.
 
+### Project
+
+**How does a child pump a swing, and how hard must they pump?** A swing is pumped by crouching and standing twice per swing, which changes the effective length and so $\omega_0^2$, at twice the natural frequency. That is not a drive of the chapter's kind, which adds a force: here the time dependence multiplies the displacement, $\theta'' = -\omega_0^2\,[1 + h\cos\Omega t]\,\theta - \gamma\omega$, and a motion that starts at $10^{-3}$ rad can still grow exponentially. Find out for which $\Omega$, $h$ and $\gamma$ it does, and what stops it. Keep $\omega_0 = 2$ rad/s and decide yourself how to measure a growth rate from a wiggling signal.
+
+1. **Milestone 1: Build the pump and measure growth.** Write an acceleration `pump_accel(θ, ω, t; h, Ω, γ, linear)` with the signature `solve` expects (copy `pendulum_accel`), start at $\theta = 10^{-3}$ rad, $\omega = 0$, and run `rk4_step` at $\mathrm{dt} = 0.01$ s for 60 s with $\gamma = 0$, $h = 0.1$, $\Omega = 2\omega_0$. Take the largest energy in each oscillation period and fit a line to its logarithm to get a growth rate $s$ of the amplitude. Make a function `growth(h, Ω; γ)` that returns it.
+2. **Milestone 2: The instability tongue.** Scan $\Omega$ from 3.6 to 4.4 rad/s in steps of 0.05 or finer for $h = 0.1$ and plot $s$ against $\Omega$. Say where the pendulum grows, where it does not, and where the middle of the growing band lies.
+3. **Milestone 3: How hard must they pump?** With $\gamma = 0.4$ 1/s and $\Omega = 2\omega_0$, find $s$ for several $h$ from 0.2 to 0.6, then find the smallest $h$ at which the motion grows. Write down a formula for it from your milestone 1 result and the damping, and test it.
+4. **Milestone 4 (optional): What stops the growth?** Set $\gamma = 0$, use $\sin\theta$ instead of $\theta$, and run 300 s at $h = 0.1$, $\Omega = 2\omega_0$. Plot the amplitude against time, say what limits it, and relate that to the section "Period against amplitude".
+
+**Checks along the way.**
+
+- With $h = 0$ the fitted $s$ should be zero to within $10^{-6}$, since the energy is conserved by RK4 to that level over 60 s at $\mathrm{dt} = 0.01$ s. Halving $\mathrm{dt}$ should change $s$ at $h = 0.1$ by less than 0.001.
+- At $h = 0.1$, $\Omega = 2\omega_0$ mine gives $s = 0.0498$ 1/s, within 1 percent of $h\omega_0/4 = 0.05$ 1/s.
+- At $h = 0.1$ the motion grows fastest slightly *below* $2\omega_0$ (mine at about 3.99 rad/s, where $s \approx 0.0498$ too), and it does not grow ($|s| < 0.01$ 1/s) for $\Omega \le 3.7$ or $\Omega \ge 4.25$ rad/s.
+- With damping, $s$ at $h = 0.2, 0.3, 0.4, 0.5, 0.6$ should rise by equal steps of about 0.05 1/s per 0.1 in $h$, crossing zero at $h = 0.40$, and the pendulum should be stable below it.
+- The $\sin\theta$ run should not grow for ever: mine peaks near 0.9 rad at about 150 s and then shrinks again.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example $s$ against $\Omega$, and the amplitude against time with the nonlinear run), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Add the chapter's ordinary drive as well, with $f_0 = 0.01$ rad/s², and look at the stroboscopic section of the motion for $h$ just below and just above the threshold. Does the pumping change the steady amplitude that the resonance formula predicts?
+
 ### Reflection
 
 What did the simulation show you about chaos that the equation alone did not, and
