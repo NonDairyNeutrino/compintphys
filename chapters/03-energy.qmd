@@ -1108,7 +1108,7 @@ $m = 6.63\times10^{-26}$ kg, so the dimer is a one-dimensional bead in a well li
 the one in the exploration. You will find how its vibration period and its mean
 separation change with energy, and how much energy breaks the bond.
 
-1. **Milestone 1: build and validate the model.** Write $U(r)$ and the exact force
+1. **Milestone 1: build and validate the model.** Write $U(r)$ (call it `U_lj`, since `U` is the chapter's double well) and the exact force
    $F = 24\varepsilon\,(2\sigma^{12}/r^{13} - \sigma^6/r^7)$, and check the force
    against `force_from_potential` with a `dx` you choose (the default `1e-5` m is
    far too large for atoms, so scale it to $\sigma$). Find the equilibrium
@@ -1117,11 +1117,11 @@ separation change with energy, and how much energy breaks the bond.
 2. **Milestone 2: period and mean separation against energy.** Release the atoms from
    rest at the outer turning point for total energies from 0.02 to 0.9 of the well
    depth $\varepsilon$ above the bottom, using `simulate` with `midpoint_step` and
-   `dt` $= T_0/400$ for about 60 periods. Measure the period by interpolating between
-   successive sign changes of the velocity, and the mean separation by averaging $r$
+   `dt` $= T_0/400$ up to `tmax` $= 60\,T_0$. Find the outer turning point by bisection on $U(r) = E - \varepsilon$ outward from the equilibrium. Measure the period by interpolating between
+   successive sign changes of the velocity (these are half periods), and the mean separation by averaging $r$
    over whole periods. Plot both against energy.
 3. **Milestone 3: breaking the bond.** Start at the equilibrium separation with speed
-   $v$ outward, and use bisection, as in `find_escape_speed`, to find the slowest $v$
+   $v$ outward, and use bisection, as in `find_escape_speed` but bracketing $v$ between 1 and 400 m/s with `dt` $= T_0/400$, to find the slowest $v$
    that reaches $r_\text{far}$, for $r_\text{far}$ equal to $3\sigma$, $5\sigma$ and
    $10\sigma$. Predict each from energy conservation first, and explain
    the limit as $r_\text{far}\to\infty$.
@@ -1154,10 +1154,10 @@ model and its assumptions (one dimension, the reduced mass, no
 temperature or third atom), one or two figures, the numbers with their numerical
 error, and a paragraph on what surprised you.
 
-**Extension.** A real solid is a lattice of such bonds. Argue, from your mean-separation
-curve, why a material built from this potential expands when heated and one built from
-a perfect spring would not, and estimate the fractional change in the bond length
-between 0.02 $\varepsilon$ and 0.5 $\varepsilon$.
+**Extension.** A real solid is a lattice of such bonds. A dimer at fixed energy is not a thermal ensemble, but argue, from your
+mean-separation curve, why a material built from this potential may expand when
+heated and one built from a perfect spring would not, and estimate the fractional
+change in the mean bond length between 0.02 $\varepsilon$ and 0.5 $\varepsilon$.
 
 ### Reflection
 
