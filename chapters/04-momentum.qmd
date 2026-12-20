@@ -974,6 +974,68 @@ error of the data apart from the error of the sum.
    trapezoid on that one when `n` is odd. Test it on the loading force with
    `n = 5, 9, 17, 33, 65`, and estimate how fast the error falls.
 
+### Project
+
+**How high can the top ball of a stack bounce?** Drop a tennis ball (0.058 kg,
+radius 0.033 m) resting on top of a basketball (0.60 kg, radius 0.12 m) from
+1 m, and the tennis ball can leave far faster than it arrived. Treat each
+ball as a point mass at its centre and each contact as the spring of this
+chapter, and ask how much of the basketball's momentum the tennis ball can
+take, and what the answer depends on.
+
+1. **Milestone 1: one ball and the floor.** Write a vertical version of the
+   `collide` loop for a single ball that starts at rest at height $h$ above a
+   floor and feels gravity, $g = 9.81$ m/s$^2$, plus a spring of stiffness
+   `kf` once its centre is lower than its radius. Take `kf = 2e5` N/m, `dt` = 2e-6 s and
+   record the speed at the first step after the ball leaves the floor. It should
+   return at its arrival speed $\sqrt{2gh}$.
+2. **Milestone 2: the stack.** Add the second ball, resting 1 mm above the
+   first at the start, with a contact spring of stiffness `k` between them, and
+   record the speed of the top ball when both contacts have ended. Before you
+   run it, work out the speed that the paper's elastic formula predicts if the
+   basketball bounces off the floor first and then meets the tennis ball
+   still falling, with the first collision over before the second begins.
+3. **Milestone 3: when is the prediction right?** Fix `k = 2e6` N/m and vary
+   `kf` over `k`, `10k`, `100k` and `1000k`, choosing `dt` so that
+   $\omega\,\mathrm{dt}$ is about 0.02 for the stiffest contact, with
+   $\omega$ from the reduced mass of each pair. Then fix `kf = 2e8` N/m (`dt` = 5e-8 s) and
+   sweep the mass of the top ball from 1 to 0.01 times the mass of the bottom ball.
+   Plot the height gain of the top ball, the square of its outgoing
+   speed over the square of $\sqrt{2gh}$, against the mass ratio, with the
+   prediction as a line.
+4. **Milestone 4: the floor's impulse.** Record the force of the floor on the
+   bottom ball and add it up with `trapezoid` or `simpson`. Compare it with the
+   change in total momentum of the two balls, from falling at $\sqrt{2gh}$ to
+   their outgoing velocities, and halve `dt` to see what changes.
+
+**Checks along the way.**
+
+- In milestone 1 the return speed over $\sqrt{2gh}$ should be 1 within 0.01
+  percent at `dt` = 2e-6 s (the reference run gives 1.0000007) and within 0.1
+  percent with the stiffer `kf = 2e8` N/m at `dt` = 5e-8 s.
+- For the 0.058 kg and 0.60 kg balls the sequential prediction is an outgoing
+  speed of 2.647 times $\sqrt{2gh}$, a height gain of 7.01. With `kf = 10k` the
+  reference run gives a height gain of 6.89, and with `kf = 100k` and
+  `1000k` it gives 7.00, within 0.1 percent of the prediction. With
+  `kf = k` the sequential picture fails (a gain of 2.3).
+- Your sweep should lie within 1 percent of the prediction at mass ratios of 0.5
+  and below (the reference run gives 2.77, against 2.78, at a ratio of 0.5, and
+  8.76, against 8.76, at 0.01). The prediction can never exceed 9, the limit
+  of a vanishing top ball.
+- In milestone 4 the floor impulse and the momentum change should agree within
+  0.5 percent (the reference run gives 0.09 percent), and the force record
+  should not change visibly when `dt` is halved.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the
+model and its assumptions, one or two figures (the gain against mass ratio, and
+the force on the floor against time, say), the numbers with their numerical error, and a
+paragraph on what surprised you, and on when "two collisions one after the
+other" is a fair description of one contact.
+
+**Extension.** Stack three balls, with masses of 0.60, 0.17 and 0.058 kg, and
+find the speed of the top ball. Is it larger than with two balls, and how well
+does repeating the two-ball formula twice predict it?
+
 ### Reflection
 
 What did the simulated collision tell you that the conservation laws did not,
