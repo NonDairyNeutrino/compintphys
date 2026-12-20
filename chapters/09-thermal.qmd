@@ -1015,6 +1015,26 @@ println(round(mean(late10); digits = 4), " ± ", round(std(late10) / sqrt(40); d
 8. **A perfect regenerator.** Stirling with the isochoric heat recycled (not paid
    for). Predict the efficiency, then compute it.
 
+### Project
+
+**How long must you watch one bead to measure Boltzmann's constant?** Perrin's 1909 experiments found $k_B$ (and so Avogadro's number) by watching micrometre beads jiggle in water. Take a bead of radius $a = 0.5$ μm in water at $T = 293$ K with viscosity $\eta = 1.0\times10^{-3}$ Pa s, filmed once every $\tau = 0.05$ s. Stokes and Einstein give $D = k_B T/(6\pi\eta a)$, so a measured $D$ gives $k_B$. Decide how to turn that $D$ into a walk, how to estimate $D$ from a single track, and how many frames you need.
+
+1. **Milestone 1: The bead.** Compute $D$ from $k_B$ (the `kB` of the gas section) and choose the step $\ell$ so that $\ell^2/2\tau = D$. Generate tracks with `walk`, and check $\langle x^2\rangle/2Dt$ for 2000 walkers of 200 steps as in the chapter's check.
+2. **Milestone 2: One track, one number.** From a single track, estimate $D$ by averaging the squared displacements over non-overlapping stretches of $m$ frames, and turn it into $k_B = 6\pi\eta a \hat D/T$. Note that with steps of exactly $\pm\ell$ the displacement at $m = 1$ never varies, so choose $m \ge 2$ and say why.
+3. **Milestone 3: How many frames?** For 40 seeds at each track length (500 to 32 000 frames), find the rms relative error of $k_B$ and fit its log-log slope. Predict the slope and the error at $m = 10$ first, then find the number of frames that gives 5 %.
+4. **Milestone 4 (optional): A shaky microscope.** Add Gaussian position noise of standard deviation $\sigma_\text{loc} = 30$ nm to each frame (use a separate `Xoshiro`). Show how it biases the lag-1 estimate, then recover $D$ by fitting a straight line to the mean-square displacement at lags 1 to 20 frames, whose intercept is $2\sigma_\text{loc}^2$.
+
+**Checks along the way.**
+
+- $D = 4.29\times10^{-13}$ m²/s and $\ell = 0.207$ μm. With seed 1 the ratio $\langle x^2\rangle/2Dt$ at frames 10, 100 and 200 should lie within a few percent of 1 (mine: 1.016, 1.039, 0.999).
+- With $m = 10$ and seeds 1 to 40, the rms error of $k_B$ should fall like $N^{-1/2}$. Mine are 0.098 at 2000 frames, 0.045 at 8000 and 0.024 at 32 000, with slope $-0.50$. Other sets of 40 seeds moved the 8000-frame value only between 0.045 and 0.048, so expect agreement at that level, not to the last digit.
+- The mean error over seeds should be consistent with zero (below about 1 % at 8000 frames), because the estimator is unbiased.
+- With 30 nm of noise the lag-1 estimate of $D$ should be about 4 % too high, as $2\sigma_\text{loc}^2/2D\tau$ predicts. The line fit over lags 1 to 20 should remove that bias (mine: mean error below 0.1 %, rms 5 % at 8000 frames).
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example the rms error against frames with an $N^{-1/2}$ line, and the lag-1 and fitted estimates with noise), the numbers with their error bars, and a paragraph on what surprised you. State your seeds.
+
+**Extension.** A real bead also drifts with a steady flow $u$ in the solution. Add a drift to the walk, show that the mean-square displacement now grows as $2Dt + u^2t^2$, and find out how long a track you need to measure $D$ to 5 % if you do not know $u$ in advance.
+
 ### Reflection
 
 9. What did the random simulations tell you that the formulas $\langle x^2\rangle = 2Dt$,
