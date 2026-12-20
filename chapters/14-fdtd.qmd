@@ -932,6 +932,26 @@ echo(4.5, 5.5, +1), echo(5.9, 6.9, -1)    # (5.0001, 0.2), (6.3344, -0.1919)
    (run the 3 m box to 16 ns). A pulse bounces between them and leaks into the glass. Predict the time between
    passes at $z = 0.5$ m and the ratio of successive pass heights, then measure them.
 
+### Project
+
+**Can a thin coating make glass almost invisible to a wave?** Bare glass ($n = 1.5$) reflects 4% of the light that hits it, which adds up in a lens with many surfaces. A layer of a second material, a fraction of a wavelength thick, can cancel the reflection at one wavelength, because the echoes from its front and back faces arrive half a period apart (the chapter's slab echoes, but with a wave train instead of a short pulse). Use the 1D grid at a scale you can resolve: a carrier wavelength $\lambda_0 = 0.12$ m, and decide yourself how to turn "reflects less" into a number.
+
+1. **Milestone 1: A wave train, and bare glass.** Replace the Gaussian of the `pulse` cell by $E = e^{-(z-z_0)^2/2\sigma^2}\cos[2\pi(z-z_0)/\lambda]$ with $z_0 = 0.6$ m and $\sigma = 0.15$ m, and start $B$ as in that cell (half a step later, divided by `c_light`). Run it against the glass of the `fig-snapshots` cell for 5 ns on the chapter's grid (about 0.4 s per run), and write `reflectance(lam, epsr)`, the fraction of the energy left of the interface at the end, using `energy_split`. Check it at $\lambda = 0.12$ m and 0.24 m, and show that the answer no longer changes if you run longer.
+2. **Milestone 2: The quarter-wave coating.** Put a layer of index $n_c$ and thickness $d$ in front of the glass (`epsr` equal to $n_c^2$ on the cells from 1.5 m to $1.5+d$ m, then glass). On paper, work out the $n_c$ and $d$ that make the two echoes cancel at $\lambda_0$ (the second echo must be equal in height and opposite in sign), round $d$ to a whole number of cells, and measure the reflectance.
+3. **Milestone 3: Wavelength, index and thickness.** Sweep $\lambda$ from 0.06 to 0.30 m for your coating and plot the reflectance against $\lambda$ on top of the formula you get from summing the echoes of the layer, $R = (r_1^2+r_2^2+2r_1r_2\cos2\delta)/(1+r_1^2r_2^2+2r_1r_2\cos2\delta)$ with $\delta = 2\pi n_cd/\lambda$ (derive it, or look it up). Then fix $\lambda_0$ and scan $n_c$ from 1.0 to 1.5, to see whether your index is the best one.
+4. **Milestone 4 (optional): A coating you can buy.** Magnesium fluoride has $n_c = 1.38$, not your ideal index. Find its best thickness on the grid, say how much of the 4% it removes, and compare with the formula.
+
+**Checks along the way.**
+
+- Bare glass should reflect $R = r^2 = 0.04$: at 5 ns I get 0.0403 at $\lambda = 0.12$ m and 0.0401 at 0.24 m.
+- With $n_c = \sqrt{1.5}$ and $d = 0.024$ m (12 cells), the reflectance at 0.12 m should fall below $2\times10^{-3}$. I get $8.3\times10^{-4}$, where the formula gives $4\times10^{-5}$. I have not separated how much of that floor comes from the finite bandwidth of the train and how much from rounding the layer to cells.
+- The sweep should follow the formula to about $10^{-3}$ in absolute value: my largest difference over 0.06 to 0.30 m is $8\times10^{-4}$, at the dip. At 0.06 m, where the layer is nearly a half wave thick, the coating does nothing (0.0405).
+- In the $n_c$ scan the smallest value among 1.0, 1.1, ..., 1.5 should be at 1.2, with 0.0013, and the ends should return the 0.04 of bare glass (at 1.0 there is no layer, at 1.5 the layer is glass).
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example the reflectance against wavelength, with the bare-glass line), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** One layer works at one wavelength. Try two layers (a lower index in front of a higher one, each a quarter wave at $\lambda_0$) and find out whether the band where $R < 0.01$ gets wider or narrower than for one layer, and whether the pair can do better than your single layer at $\lambda_0$ itself.
+
 ### Reflection
 
 9. What did the staggered grid allow that "$E$ and $B$ at the same points" would not? Which of our checks
