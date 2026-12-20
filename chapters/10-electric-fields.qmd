@@ -986,6 +986,29 @@ end
    count how many lines from the $+2q$ charge end on the $-q$ charge. Then draw
    the same field with `streamplot!` and compare.
 
+### Project
+
+**How big must a parallel-plate capacitor be to call its field uniform?** A textbook capacitor has $E = \sigma/\epsilon_0$ between its plates, which is true only for plates that are infinite. Take two round plates of radius $R = 10$ cm, with $+5$ nC on one and $-5$ nC on the other, a gap $d$ apart. Use the chapter's sums to find out how uniform the field really is, how far from the centre you can trust the textbook value, and how that depends on the gap.
+
+1. **Milestone 1: A disk of charge.** Following the ring in "A charged rod and a ring as sums", write `disk_charges(Qd, R, x0; Nr)` that returns a disk in the plane $x = x_0$ as `Nr` rings of equal width, each ring carrying a share of the charge in proportion to its area and split into about $6k$ equal point charges for ring $k$, so that neighbouring points are about $R/N_r$ apart. Compare the field on the axis with the closed form $\tfrac{\sigma}{2\epsilon_0}\bigl(1 - z/\sqrt{z^2+R^2}\bigr)$ at $z = R$ and $z = R/10$ for `Nr` = 10, 20, 40.
+2. **Milestone 2: The capacitor at its centre.** Put $+Q$ at $x = -d/2$ and $-Q$ at $x = +d/2$ and compute $E_x$ at the origin for $d/R = 0.5, 0.2, 0.1$ at `Nr = 40`. Compare it with the exact axis value $\tfrac{\sigma}{\epsilon_0}\bigl(1 - \tfrac{d/2}{\sqrt{(d/2)^2+R^2}}\bigr)$, and say what limits the smallest gap you can trust.
+3. **Milestone 3: How uniform is it?** Compute $E_x(\rho)/E_x(0)$ on the midplane for $0 \le \rho \le 1.2R$ and find the radius inside which the field is within 5 % of its centre value, for each $d/R$. Then add up the flux through the midplane inside $\rho < R$ with the midpoint rule in $\rho$, in units of $Q/\epsilon_0$, and find what fraction of the field's flux stays between the plates.
+4. **Milestone 4 (optional): Does the model obey Gauss's law?** Use `flux_sphere` and `flux_cube` around one plate and around both, with a surface larger than the plates, and report the net flux in units of $Q/\epsilon_0$.
+
+**Checks along the way.**
+
+- On the axis of a single disk at `Nr = 40` the error against the closed form is about 0.01 % at $z = R$ and about 0.3 % at $z = R/10$, and it falls as `Nr` grows. Mine are $1\times10^{-4}$ and $2.9\times10^{-3}$. Expect the sum to fail once $z$ is comparable to the point spacing.
+- At `Nr = 40` the centre field should agree with the exact axis value to better than 0.1 % at $d/R = 0.5$ and to about 1 % at $d/R = 0.1$ (mine: 1.0006 and 1.0119 times the exact value).
+- The field at the plate's edge, $\rho = R$, should be about half the field at the centre, for every gap you try (mine: 0.48). The 5 % radius should grow as the gap shrinks, from about $0.45R$ at $d/R = 0.5$ to about $0.7R$ at $d/R = 0.1$. Mine are 0.45, 0.62 and 0.72.
+- The flux through the midplane inside $\rho < R$ should be about 0.61, 0.78 and 0.87 of $Q/\epsilon_0$ for the three gaps (doubling `Nr` moves them by less than 0.001).
+- With a sphere of radius 15 cm and 20 by 40 patches, the flux around one plate should be $Q/\epsilon_0$ to within 0.5 % (mine: 1.0013) and around both plates zero to better than $10^{-3}$ of that.
+
+The reference run, at `Nr = 40` (about 5000 point charges per plate), takes under 20 s in total, most of it in the flux sums.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example $E_x(\rho)/E_x(0)$ for the three gaps, and the uniform radius against $d/R$), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Surround each plate with a thin guard ring of the same sign of charge, at the same $x$, and find what total charge on the ring pushes the 5 % radius closest to $R$.
+
 ### Reflection
 
 7. What did the numerical field lines, flux tables and error tables tell you that
