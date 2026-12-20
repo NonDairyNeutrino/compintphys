@@ -718,6 +718,26 @@ What we did not do is much. There are no many-electron atoms, no quantum measure
 6. **A decay chain.** Nuclei A decay to B with $\lambda_A = 0.01$ s$^{-1}$, B decays to a stable nucleus with $\lambda_B = 0.03$ s$^{-1}$. Start with 5000 A nuclei, step 0.5 s, and find when the number of B peaks. The paper value is $t = \ln(\lambda_B/\lambda_A)/(\lambda_B - \lambda_A)$.
 7. **Fitting the mass formula.** Fit the four coefficients $a_V, a_S, a_C, a_A$ to the six tabulated nuclei with $A \ge 40$ (subtracting the pairing term with the fixed 12 MeV) as a linear least-squares problem for $B/A$. Compare with the standard values. Are the parameters well determined?
 
+### Project
+
+**How good must a spectrograph be to see that heavy hydrogen is heavier?** In 1931 Urey found deuterium because the Balmer lines of a hydrogen-rich sample had faint companions about 0.18 nm to the blue of H-alpha. The deuteron's mass changes the reduced mass of the electron slightly, which shifts every level. Take $m_\text{D}/m_e = 3670.482967$, and decide how accurately a computer and an experiment must work for the shift to be seen.
+
+1. **Milestone 1: The shift from the grid.** Use `hydrogen_levels` with `kin = hbar2_2m * (1 + 1 / mp_over_me)` for hydrogen and the same with `3670.482967` for deuterium. Compute the vacuum wavelength of H-alpha for both, and the difference, at $N = 500, 1000, 2000, 4000$ (with $R = 6$ nm). Compare with the Rydberg formula, using $R_\text{D} = R_\infty/(1 + m_e/m_\text{D})$ and the chapter's $R_\infty$.
+2. **Milestone 2: Synthetic spectra.** Generate the six Balmer lines of each isotope from the Rydberg formula and add independent Gaussian noise of $\sigma$ nm to each wavelength (`Xoshiro(seed)`, `randn`). Fit $R$ for each isotope with the chapter's `rydberg_fit` approach (`wls` with `scale = true`) and form $z = (R_\text{D} - R_\text{H})/\sqrt{s_\text{H}^2 + s_\text{D}^2}$. Over seeds 1 to 1000 find the fraction of experiments with $z > 3$ as a function of $\sigma$, and the largest $\sigma$ that gives a detection in 90 % of them.
+3. **Milestone 3: Is the error bar honest?** For one $\sigma$, count how often the true $R_\text{D}/R_\text{H} - 1$ lies within one and within three standard errors of the fitted one. Then suppose the deuterium lamp was run in air whose refractive index differs by $1.3\times10^{-5}$ from the hydrogen lamp's (Exercise 20.2 shows the size of such a change), so its wavelengths are converted with the wrong index. Repeat for $\sigma = 0.001, 0.003, 0.01$ nm.
+4. **Milestone 4 (optional): Which lines are worth measuring?** Redo Milestone 2 with only H-alpha and H-beta, and say whether the extra four lines were worth the trouble.
+
+**Checks along the way.**
+
+- The grid shift should approach the Rydberg-formula value, 0.17858 nm, as $N$ grows. Mine are 0.1778, 0.1784, 0.1785 and 0.1786 nm at the four sizes, though the absolute H-alpha wavelength is still off by 0.05 nm at $N = 4000$. Say why the difference is so much better than the wavelengths themselves.
+- With no noise, the fit must return $R_\text{D}/R_\text{H} - 1 = 2.721\times10^{-4}$ to the digits you print.
+- Detection should fail more often as $\sigma$ grows. Mine detect the shift in 99.6 % of seeds 1 to 1000 at $\sigma = 0.03$ nm and in 25 % at 0.1 nm. The 90 % point is near 0.045 nm: in four blocks of 1000 seeds, $\sigma = 0.04$ nm gave 93 to 96 % and 0.05 nm gave 80 to 82 %.
+- Without the systematic error, three standard errors cover the truth in about 98 % of the experiments, and one standard error in about 60 %, not 68 % (the standard errors are estimated from six points, so they scatter too). With the index error, the shift comes out 5 % low at every $\sigma$, and three standard errors cover the truth in 0 % of the runs at 0.001 nm, about 40 % at 0.003 nm and 93 % at 0.01 nm.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example detection fraction against $\sigma$, and coverage with and without the index error), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Replace the electron's partner by another particle through the `kin` keyword: positronium (reduced mass $m_e/2$) or muonic hydrogen (a muon, $m_\mu/m_e = 206.768$, orbiting a proton; the reduced mass is about $186\,m_e$). Predict how the Bohr radius and the ground-state energy scale, choose a box $R$ and a grid that suit the new radius, and check your prediction against the grid.
+
 ### Reflection
 
 8. You fit a model, the residuals look random, the reduced chi-square is 1.0 and the parameter has a small standard error. Name two ways the number can still be wrong, using this chapter's examples.
