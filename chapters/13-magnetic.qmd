@@ -905,6 +905,26 @@ end
    function that is zero for $y < 0$, interpolating the landing point between the two
    steps that straddle $y = 0$.
 
+### Project
+
+**Can a single current loop trap electrons, as the Earth does?** The Van Allen belts are charged particles bouncing between the poles of the Earth's field, whose far field is that of a current loop, while they drift slowly around the planet. Make a table-top version: one circular coil of radius 10 cm carrying 2000 ampere-turns, and electrons of about 1 eV (speed $6\times10^5$ m/s) circling it at $r_0 = 0.30$ m in the plane of the coil. Decide yourself how to measure a drift that is much slower than the gyration, and find out how well the guiding-centre pictures of bouncing and drifting describe the simulation.
+
+1. **Milestone 1: The field of one coil.** Build `B_coil(x) = biot_savart(x, loop_points(R, 128), NI)` and compare it with the on-axis formula and with a point-dipole field of moment $m = NI\,\pi R^2$ at $r = 0.3$ m and $1.0$ m. Say at what distance you would trust the dipole, and what $B$ is in the plane of the coil at $r_0$.
+2. **Milestone 2: Drift in the plane of the coil.** Launch the electron along $+y$ from a point one gyroradius inside $r_0$ (check that its guiding centre, the average position over one gyration, is at $r_0$) and run 300 gyrations at 40 steps per gyration. Measure the azimuth of the guiding centre against time, extract the drift rate, and compare it with the gradient-drift speed $v_d = (mv^2/2)\,|\nabla B|/(|q|B^2)$, with $\nabla B$ taken by a centred difference of your own `B_coil`. Which way does the electron go round?
+3. **Milestone 3: Bounce and drift together.** Release electrons at pitch angles 40, 50 and 60 degrees ($\vec v$ at that angle to $\vec B$) from the same guiding centre, at 60 steps per equatorial gyration for $1.2\times10^{-4}$ s. Predict the mirror point by marching along $\vec B/|\vec B|$ from $(r_0, 0, 0)$ in steps of 1 mm (a midpoint step) until $|\vec B|$ reaches $B_\text{eq}/\sin^2\alpha$. Then measure the largest $|z|$, the bounce period from upward crossings of $z=0$, and the drift rate, and compare them.
+4. **Milestone 4 (optional): Where does it fail?** Raise the speed (to $2\times10^6$ and $4\times10^6$ m/s) and repeat Milestone 3 at 50 degrees, scaling the run length so the number of bounces is similar. Report the gyroradius over $r_0$ at which your mirror-point and drift predictions stop agreeing with the simulation to 10 %.
+
+**Checks along the way.**
+
+- The 128-sided coil should reproduce the on-axis formula to better than $5\times10^{-4}$ (mine: $-3\times10^{-4}$ at 0.3 m). The dipole should be 14 % off in the plane of the coil at 0.3 m and 1 % off at 1.0 m, so the near field needs the Biot-Savart sum.
+- At $r_0$ the field is 0.2655 mT, the gyroradius 12.9 mm and the gyration period 135 ns. The speed must stay constant to better than $10^{-12}$ (assert it).
+- In the plane of the coil the drift rate should agree with the gradient-drift prediction to better than 2 % (mine: $-1.40\times10^5$ rad/s, a period of 45 μs, and a ratio of measured to predicted of 0.996; the minus sign is clockwise seen from $+z$). It should change by less than 0.1 % when you go from 20 to 80 steps per gyration.
+- For the three pitch angles the largest $|z|$ should fall within 4 % below the predicted mirror height (mine: 96.9, 82.9 and 65.3 mm against 98.6, 85.3 and 67.4 mm). The bounce periods should be 1.67, 1.57 and 1.49 μs to within about 0.02 μs, and the drift should be slower than in the plane of the coil (mine at 40, 50 and 60 degrees: 92 %, 95 % and 97 % of it).
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example the orbit seen from above and from the side, and drift rate against pitch angle), the numbers with their numerical error, and a paragraph on what surprised you.
+
+**Extension.** Add a uniform electric field $E = 1$ V/m in the plane of the coil and along $x$. Find out how the $\vec E\times\vec B$ drift, which does not depend on energy, competes with the gradient drift, and whether there is an energy at which a particle at $r_0$ does not drift.
+
 ### Reflection
 
 8. What did the numerics tell you about Boris that the formula $r = mv/|q|B$ did not?
