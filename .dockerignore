@@ -1,0 +1,7 @@
+*
+!Project.toml
+!Manifest.toml
+!src/
+!_book/
+!docker/
+!scripts/localize_notebooks.py

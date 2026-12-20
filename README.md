@@ -33,6 +33,41 @@ follows Knight's *Physics for Scientists and Engineers*. See
 `docs/superpowers/specs/` for the design and the per-chapter outlines, which
 record where a chapter departs from its outline.
 
+## Run it with Docker
+
+The quickest way to read the book *and* run the code, with Julia, the packages
+and JupyterLab already set up:
+
+```sh
+docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:8888:8888 \
+    -v compintphys-work:/home/physics/work \
+    ghcr.io/nondairyneutrino/compintphys
+```
+
+- **Read the book:** <http://localhost:8000>
+- **Edit and run code:** <http://localhost:8888/lab>. Every chapter is there as a
+  notebook (the book's download notebooks, set up to use the packages already
+  in the image, so they start at once and work offline). Change the code and
+  rerun it.
+
+Your notebooks are saved in the `compintphys-work` volume, so they survive
+restarts; a notebook you have edited is never overwritten by a newer image
+(delete it to get a fresh copy). To keep them in a folder instead, use
+`-v "$PWD/work:/home/physics/work"` (add `--user "$(id -u):$(id -g)"` if the
+folder is not owned by user 1000). `docker run -it ghcr.io/nondairyneutrino/compintphys julia`
+opens a Julia prompt in the same environment.
+
+JupyterLab runs without a password, so publish the ports on `127.0.0.1` as above
+rather than on every network interface, or pass `-e JUPYTER_TOKEN=<secret>`.
+
+To build the image yourself, export the notebooks, render the book (see
+"Building the book") and then build; the image copies `_book/` rather than
+rendering it:
+
+```sh
+scripts/export_notebooks.sh && quarto render && docker build -t compintphys .
+```
+
 ## Building the book
 
 Requires [Julia](https://julialang.org/downloads/) and
