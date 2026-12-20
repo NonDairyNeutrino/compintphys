@@ -1052,6 +1052,26 @@ shows the notes it contains.
    $\sum_n b_n\sin(n\pi x/L)\cos(n\pi v t/L)$ using `mode_amplitude`, and compare
    it with the simulation at $t = 0.3\,T_1$ for 1, 3, 10, 30 and 99 modes.
 
+### Project
+
+**Why does a stiff string sound sharp at the top?** A real string resists bending as well as stretching, and a piano string, short and thick, does so noticeably: its overtones are not exact multiples of the fundamental, so tuners "stretch" the octaves. Adding a bending force $-EI\,\partial^4 y/\partial x^4$ to the string equation gives $f_n = n f_1\sqrt{1 + \beta n^2}$ with $\beta = \pi^2 EI/(T L^2)$. Take the chapter's string with a bending stiffness $EI$ that gives $\beta = 0.002$ (a mild case), and find out what the grid says about it.
+
+1. **Milestone 1: A stiff acceleration.** Write `stiff_accel(y; T, μ, dx, EI)` that adds $-(EI/\mu)$ times the fourth difference (the second difference applied twice, divided by `dx^2` each time) to `string_accel`, and pass it to `run_string` through `accel`. At the ends use the odd extension, a ghost bead $y_{-1} = -y_1$, so that $y'' = 0$ there (`[-y[2]; y; -y[end-1]]` is the padded vector), and keep the end beads clamped as before. Check that `EI = 0` reproduces `string_accel`.
+2. **Milestone 2: The stability limit moves.** The fastest mode now has $\omega_\text{max}^2 = (4/\mathrm{dx}^2)(T/\mu) + 16\,(EI/\mu)/\mathrm{dx}^4$. Apply the chapter's rule $\omega\,\mathrm{dt} < 2$ to get the largest Courant number, then test it with runs just below and just above it.
+3. **Milestone 3: Inharmonicity.** Pluck at $L/5$, run 0.2 s with a safe `C`, and measure harmonics 1 to 9 (without the fifth) with `spectrum` and `peak_near`. Compare $f_n/(n f_1)$ with $\sqrt{1 + \beta n^2}$, and account for what is left over.
+4. **Milestone 4 (optional): The stretched octave.** For $n = 1, \dots, 4$ compute the interval $f_{2n}/f_n$ in cents above a pure octave, $1200\log_2(f_{2n}/f_n/2)$, from the measured peaks and from the formula.
+
+**Checks along the way.**
+
+- With `EI = 0`, `stiff_accel` and `string_accel` should give the same motion to rounding error (mine differ by $2\times10^{-17}$ m after 500 steps).
+- The limit should be about $C = 0.33$, against 1 without stiffness. At $\beta = 0.002$, $C = 0.32$ over 2000 steps should stay below 5 mm and $C = 0.34$ should blow up (mine give $5\times10^{-3}$ m and `NaN`). The chapter's $C = 0.9$ fails at once.
+- At $C = 0.25$ the measured peaks should lie below the formula by under 0.5 %, more so at larger $n$ (the 9th is 0.4 % low for me, while the stiffness raises it by 7.8 %). Say why the grid, which already made high notes flat in the chapter, is the likely cause.
+- The measured octave stretch should be a few cents at $n = 1$ and tens of cents by $n = 4$. Mine are 5.0, 19.5, 42.8 and 73.3 cents, against 5.2, 20.4, 44.7 and 77.0 from the formula.
+
+**Deliverable.** A short write-up (2-4 pages or a notebook): the question, the model and its assumptions, one or two figures (for example $f_n/(n f_1)$ against $n$ with the formula), the numbers with their numerical error, and a paragraph on what surprised you. At $N = 100$ and $C = 0.25$ a 0.2 s run takes a few seconds.
+
+**Extension.** Repeat for $\beta = 0.0005$ and $0.008$ (the limit of Milestone 2 changes with $\beta$, so recompute it), and plot the measured $f_4/(4f_1) - 1$ against $\beta$. Does it follow the formula, and where does it stop?
+
 ### Reflection
 
 7. What did the grid show that the paper solution $f(x - vt) + g(x + vt)$ did
