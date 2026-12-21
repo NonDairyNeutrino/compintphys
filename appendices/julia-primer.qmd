@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -242,37 +242,34 @@ round(Int, 2.7), floor(2.7), sqrt(16.0), exp(1.0), log(exp(2.0)), abs(-3), min(2
 
 ## Plotting
 
-The book uses CairoMakie. Load it with `using CairoMakie`. The setup cell at
+The book plots with Plots.jl. Load it with `using Plots`. The setup cell at
 the top of this page has already applied the book's shared figure theme, so
-every figure below is styled consistently.
+every figure below is styled consistently. `plot(x, y)` draws a line and
+returns a plot; `plot!(p, x, y)` and `scatter!(p, x, y)` add more series to the
+plot `p`. The last value of a cell is displayed, so end the cell with the plot.
 
 ```{julia}
-using CairoMakie
-
 t = 0:0.05:2
-fig = Figure()
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (m)")
-lines!(ax, t, @. 0.5 * g * t^2; label = "free fall")
-scatter!(ax, t[1:10:end], @. 0.5 * g * t[1:10:end]^2; label = "samples")
-axislegend(ax; position = :lt)
-fig
+p = plot(t, @. 0.5 * g * t^2; xlabel = "t (s)", ylabel = "x (m)",
+         label = "free fall", legend = :topleft)
+scatter!(p, t[1:10:end], @. 0.5 * g * t[1:10:end]^2; label = "samples")
+p
 ```
 
-A few more plotting helpers. `scatterlines!` draws markers joined by a line,
-`hlines!` and `vlines!` draw reference lines, `xlims!` and `ylims!` set the
-visible range, and `xscale = log10` makes an axis logarithmic:
+A few more plotting helpers. `marker = :circle` puts markers on a line,
+`hline!` and `vline!` draw reference lines, `xlims` and `ylims` set the
+visible range, and `xscale = :log10` makes an axis logarithmic (plot positive
+data only):
 
 ```{julia}
 n = [1, 2, 5, 10, 20, 50, 100]
-fig = Figure()
-ax = Axis(fig[1, 1]; xlabel = "steps n", ylabel = "error", xscale = log10, yscale = log10)
-scatterlines!(ax, n, 1 ./ n .^ 2; label = "1/n²")
-hlines!(ax, [1e-3]; linestyle = :dash, label = "tolerance")
-vlines!(ax, [10]; linestyle = :dot)
-xlims!(ax, 1, 100)
-ylims!(ax, 1e-5, 2)
-axislegend(ax; position = :lb)
-fig
+p = plot(n, 1 ./ n .^ 2; xlabel = "steps n", ylabel = "error",
+         xscale = :log10, yscale = :log10, marker = :circle, label = "1/n²",
+         xlims = (1, 100), ylims = (1e-5, 2), yticks = [1e-4, 1e-2, 1],
+         right_margin = 5Plots.mm, legend = :bottomleft)
+hline!(p, [1e-3]; linestyle = :dash, label = "tolerance")
+vline!(p, [10]; linestyle = :dot, label = "")
+p
 ```
 
 ## Packages
@@ -293,5 +290,5 @@ temporary environment and installs the packages the notebook uses.
 ## Where to go next
 
 The official [Julia documentation](https://docs.julialang.org) and the
-[Makie documentation](https://docs.makie.org) cover everything here in
+[Plots.jl documentation](https://docs.juliaplots.org) cover everything here in
 more depth.
