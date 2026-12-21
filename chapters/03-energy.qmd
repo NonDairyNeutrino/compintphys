@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -310,19 +310,14 @@ energy.
 #| label: fig-spring-energy
 #| fig-cap: "Total energy of the mass on a spring divided by its starting value, for the three schemes at dt = 0.01 s over three periods. Top: all three on one scale. Bottom: a close-up of the Euler-Cromer and midpoint results, which stay close to 1."
 #| fig-alt: "Two stacked line plots of energy ratio against time from 0 to 3 seconds. In the top plot the Euler curve rises smoothly from 1 to about 3.3, bending upward, while the Euler-Cromer and midpoint curves stay close to 1. The bottom plot shows E over E0 minus 1 for those two. Euler-Cromer starts at 0, dips to about minus 0.03, and then oscillates between about minus 0.03 and plus 0.03 with six peaks in the three seconds. Midpoint is a nearly straight line creeping upward to about 0.001. The legends sit in empty corners."
-fig = Figure(size = (640, 560))
-ax1 = Axis(fig[1, 1]; ylabel = "E / E0")
-lines!(ax1, tE, ratioE; label = "Euler")
-lines!(ax1, tC, ratioC; label = "Euler-Cromer")
-lines!(ax1, tM, ratioM; label = "midpoint")
-axislegend(ax1; position = :lt)
+p1 = plot(tE, ratioE; ylabel = "E / E0", label = "Euler", legend = :topleft)
+plot!(p1, tC, ratioC; label = "Euler-Cromer")
+plot!(p1, tM, ratioM; label = "midpoint")
 
-ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "E / E0 - 1")
-lines!(ax2, tC, ratioC .- 1; color = :darkorange, label = "Euler-Cromer")
-lines!(ax2, tM, ratioM .- 1; color = :seagreen, label = "midpoint")
-ylims!(ax2, -0.05, 0.075)
-axislegend(ax2; position = :rt)
-fig
+p2 = plot(tC, ratioC .- 1; xlabel = "t (s)", ylabel = "E / E0 - 1", color = :darkorange,
+          label = "Euler-Cromer", ylims = (-0.05, 0.075), legend = :topright)
+plot!(p2, tM, ratioM .- 1; color = :seagreen, label = "midpoint")
+plot(p1, p2; layout = (2, 1), size = (700, 700))
 ```
 
 In the top panel Euler's curve rises smoothly, bending upward, to about 3.3.
@@ -624,7 +619,7 @@ println("slope of energy deviation: Euler ", round(loglog_slope(errE_E, dts); di
 ```
 
 @fig-spring-convergence has all five points for each method. The call
-`Legend(fig[1, 2], ax1)` puts the legend in its own cell beside the plot, and
+`legend = :outerright` puts the legend in its own space beside the plot, and
 `linestyle = :dot` and `:dashdot` are two more line styles, so that the three
 reference slopes can be told apart.
 
@@ -632,23 +627,19 @@ reference slopes can be told apart.
 #| label: fig-spring-convergence
 #| fig-cap: "Errors against the time step for the three schemes on logarithmic axes; smaller dt is to the left. Top: error in position at t = 3 s. Bottom: largest deviation of E/E0 from 1 during the run. Gray lines are reference slopes (1 and 2 on top, 3 on the bottom), each anchored at the data point with the largest dt."
 #| fig-alt: "Two stacked log-log plots against time step from 0.00025 to 0.004 seconds, each with its legend to the right. Top, position error: the Euler line falls from about 0.03 to 0.0015 meters toward smaller time steps, lying along a dashed slope-one line; the Euler-Cromer line is also straight with the same slope but far lower, from about 1.6e-4 to 1e-5; the midpoint line is steeper, from about 2e-5 to 1e-7, along a dotted slope-two line. Bottom, energy deviation: Euler falls from about 0.6 to 0.03 and Euler-Cromer from about 0.01 to 0.0008, both at slope one, while midpoint falls from about 8e-5 to 2e-8 along a dash-dotted slope-three line."
-fig = Figure(size = (720, 640))
-ax1 = Axis(fig[1, 1]; ylabel = "|x(3 s) error| (m)", xscale = log10, yscale = log10)
-scatterlines!(ax1, dts, errx_E; label = "Euler")
-scatterlines!(ax1, dts, errx_C; label = "Euler-Cromer")
-scatterlines!(ax1, dts, errx_M; label = "midpoint")
-lines!(ax1, dts, errx_E[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
-lines!(ax1, dts, errx_M[1] .* (dts ./ dts[1]) .^ 2; color = :gray, linestyle = :dot, label = "slope 2")
-Legend(fig[1, 2], ax1)
+p1 = plot(dts, errx_E; xscale = :log10, yscale = :log10, xticks = ([0.00025, 0.001, 0.004], ["0.00025", "0.001", "0.004"]), ylabel = "|x(3 s) error| (m)",
+          marker = :circle, label = "Euler", legend = :outerright)
+plot!(p1, dts, errx_C; marker = :circle, label = "Euler-Cromer")
+plot!(p1, dts, errx_M; marker = :circle, label = "midpoint")
+plot!(p1, dts, errx_E[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
+plot!(p1, dts, errx_M[1] .* (dts ./ dts[1]) .^ 2; color = :gray, linestyle = :dot, label = "slope 2")
 
-ax2 = Axis(fig[2, 1]; xlabel = "dt (s)", ylabel = "max |E/E0 - 1|",
-           xscale = log10, yscale = log10)
-scatterlines!(ax2, dts, errE_E; label = "Euler")
-scatterlines!(ax2, dts, errE_C; label = "Euler-Cromer")
-scatterlines!(ax2, dts, errE_M; label = "midpoint")
-lines!(ax2, dts, errE_M[1] .* (dts ./ dts[1]) .^ 3; color = :gray, linestyle = :dashdot, label = "slope 3")
-Legend(fig[2, 2], ax2)
-fig
+p2 = plot(dts, errE_E; xscale = :log10, yscale = :log10, xticks = ([0.00025, 0.001, 0.004], ["0.00025", "0.001", "0.004"]), xlabel = "dt (s)",
+          ylabel = "max |E/E0 - 1|", marker = :circle, label = "Euler", legend = :outerright)
+plot!(p2, dts, errE_C; marker = :circle, label = "Euler-Cromer")
+plot!(p2, dts, errE_M; marker = :circle, label = "midpoint")
+plot!(p2, dts, errE_M[1] .* (dts ./ dts[1]) .^ 3; color = :gray, linestyle = :dashdot, label = "slope 3")
+plot(p1, p2; layout = (2, 1), size = (800, 760))
 ```
 
 In the figure the slope-1 line lies on the Euler points, the slope-2 line along
@@ -905,13 +896,11 @@ exponents, which gives numbers spaced evenly on a logarithmic axis.
 #| fig-alt: "A plot of launch speed in meters per second against r_far over R on a logarithmic horizontal axis from about 1.6 to 1000. A blue curve rises steeply from about 6800 at the left, passes 10000 at about 5 and about 11070 at 50, then flattens just below a gray dashed horizontal line at the escape speed, about 11186. Six orange dots, at 2, 5, 10, 20, 50 and 100, lie on the curve. The legend is in the empty lower right corner."
 far_curve = 10 .^ (0.2:0.05:3)
 v_curve = @. sqrt(2 * GM * (1 / R - 1 / (far_curve * R)))
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "r_far / R", ylabel = "launch speed (m/s)", xscale = log10)
-lines!(ax, far_curve, v_curve; label = "energy prediction")
-scatter!(ax, fars, v_found; color = :darkorange, markersize = 12, label = "bisection")
-hlines!(ax, [v_esc]; color = :gray, linestyle = :dash, label = "escape speed")
-axislegend(ax; position = :rb)
-fig
+p = plot(far_curve, v_curve; xscale = :log10, xlabel = "r_far / R",
+         ylabel = "launch speed (m/s)", label = "energy prediction", legend = :bottomright)
+scatter!(p, fars, v_found; color = :darkorange, markersize = 8, label = "bisection")
+hline!(p, [v_esc]; color = :gray, linestyle = :dash, label = "escape speed")
+p
 ```
 
 What did we find? Not the escape speed. The bisection finds the speed that
@@ -1006,21 +995,16 @@ x_curve = -1.6:0.01:1.6
 tS, xS, vS = simulate(midpoint_step, accel_bead, [-1.40, 0.0]; dt = dt_bead, tmax = 3.0)
 tX, xX, vX = simulate(midpoint_step, accel_bead, [-1.43, 0.0]; dt = dt_bead, tmax = 3.0)
 
-fig = Figure(size = (640, 560))
-ax1 = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "U, E (J)")
-lines!(ax1, x_curve, U.(x_curve); color = :black, label = "U(x)")
-hlines!(ax1, [U(-1.40)]; color = :royalblue, linestyle = :dash, label = "E, start at -1.40 m")
-hlines!(ax1, [U(-1.43)]; color = :crimson, linestyle = :dash, label = "E, start at -1.43 m")
-axislegend(ax1; position = :ct)
-ylims!(ax1, 0, 4.2)
+p1 = plot(x_curve, U.(x_curve); xlabel = "x (m)", ylabel = "U, E (J)", color = :black,
+          label = "U(x)", ylims = (0, 4.2), legend = :top)
+hline!(p1, [U(-1.40)]; color = :royalblue, linestyle = :dash, label = "E, start at -1.40 m")
+hline!(p1, [U(-1.43)]; color = :crimson, linestyle = :dash, label = "E, start at -1.43 m")
 
-ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "x (m)")
-lines!(ax2, tS, xS; color = :royalblue, label = "start at -1.40 m")
-lines!(ax2, tX, xX; color = :crimson, label = "start at -1.43 m")
-hlines!(ax2, [0]; color = :gray, linestyle = :dot)
-ylims!(ax2, -1.7, 2.6)
-axislegend(ax2; position = :rt)
-fig
+p2 = plot(tS, xS; xlabel = "t (s)", ylabel = "x (m)", color = :royalblue,
+          label = "start at -1.40 m", ylims = (-1.7, 2.6), legend = :topright)
+plot!(p2, tX, xX; color = :crimson, label = "start at -1.43 m")
+hline!(p2, [0]; color = :gray, linestyle = :dot, label = "")
+plot(p1, p2; layout = (2, 1), size = (700, 760))
 ```
 
 In the bottom panel the blue bead swings in the left valley, while the red one,
