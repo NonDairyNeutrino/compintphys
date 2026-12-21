@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -125,7 +125,7 @@ $-(\Phi_{i+1}-\Phi_{i-1})/(2\,\mathrm{dts})$ estimates the EMF at $t_i$. The *fo
 $-(\Phi_{i+1}-\Phi_i)/\mathrm{dts}$ really estimates it half a step later, and we will compare it with the exact
 value at $t_i$ on purpose, to see the first-order error. Samples that cannot be formed are marked
 `NaN` ("not a number", a value that means "nothing here"), made by `fill(NaN, n)`. `emf_exact` is
-the edge formula. The figure uses `linkxaxes!` to give two panels one time axis.
+the edge formula. The figure stacks two panels with one time axis.
 
 ```{julia}
 #| label: fig-faraday
@@ -150,16 +150,13 @@ end
 dts = 0.01               # s, spacing of the flux samples
 t_s, Phi_s, emf_s = emf_numeric(dts)
 tt = 0:0.001:0.5
-fig = Figure(size = (640, 480))
-ax1 = Axis(fig[1, 1]; ylabel = "flux (mWb)")
-lines!(ax1, tt, 1000 .* [Phi_exact(xl_of(ti), xl_of(ti) + w) for ti in tt])
-scatter!(ax1, t_s, 1000 .* Phi_s; color = :darkorange, markersize = 7)
-ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "EMF (mV)")
-hlines!(ax2, [0.0]; color = :gray, linestyle = :dash, linewidth = 1)
-lines!(ax2, tt, 1000 .* emf_exact.(tt); label = "exact")
-scatter!(ax2, t_s[2:end-1], 1000 .* emf_s[2:end-1]; color = :darkorange, markersize = 7, label = "from flux samples")
-axislegend(ax2; position = :rb)
-linkxaxes!(ax1, ax2)
+p1 = plot(tt, 1000 .* [Phi_exact(xl_of(ti), xl_of(ti) + w) for ti in tt]; ylabel = "flux (mWb)", xlims = (0, 0.5), label = "")
+scatter!(p1, t_s, 1000 .* Phi_s; color = :darkorange, markersize = 4, label = "")
+p2 = plot(; xlabel = "t (s)", ylabel = "EMF (mV)", xlims = (0, 0.5), legend = :bottomright)
+hline!(p2, [0.0]; color = :gray, linestyle = :dash, linewidth = 1, label = "")
+plot!(p2, tt, 1000 .* emf_exact.(tt); label = "exact")
+scatter!(p2, t_s[2:end-1], 1000 .* emf_s[2:end-1]; color = :darkorange, markersize = 4, label = "from flux samples")
+fig = plot(p1, p2; layout = (2, 1), size = (700, 700))
 i_min = argmin(emf_exact.(tt)); i_max = argmax(emf_exact.(tt))
 println("flux peaks at ", round(1000 * maximum(Phi_s); sigdigits = 3), " mWb at t = ", t_s[argmax(Phi_s)], " s")
 println("EMF: ", round(1000 * emf_exact(tt[i_min]); sigdigits = 3), " mV at t = ", tt[i_min], " s, then +", round(1000 * emf_exact(tt[i_max]); sigdigits = 3), " mV at t = ", tt[i_max], " s")
@@ -358,9 +355,8 @@ println("largest c|B| in the cell next to the wall: ", round(c_light * maximum(a
 ### Glass
 
 For glass from $z = 1.5$ m we set `epsr` to $n^2 = 2.25$ on the glass side. The cell then shows
-four snapshots, using two plotting tools: `vspan!` shades a range of $z$ and `text!` with
-`space = :relative` places a label by fractions of the axis. `hidexdecorations!` hides the
-$x$ labels of the upper panels, and `col(t)` finds the column of the history that holds time `t`.
+four snapshots, using two plotting tools: `vspan!` shades a range of $z$ and `annotate!` places a
+label at a point of the axes. Only the bottom panel gets an $x$ label, and `col(t)` finds the column of the history that holds time `t`.
 
 ```{julia}
 #| label: fig-snapshots
@@ -375,16 +371,16 @@ Ei, Bi = run_fdtd(E0, B_half, epsr_glass; dz, dt, nsteps = n_int)
 col(t) = round(Int, t / dt) + 1          # column of the history that holds time t
 
 times = [0.0, 3.0e-9, 3.7e-9, 6.0e-9]
-fig = Figure(size = (640, 620))
+panels = []
 for (i, tsnap) in enumerate(times)
-    ax = Axis(fig[i, 1]; ylabel = "E (V/m)", xlabel = i == 4 ? "z (m)" : "")
-    vspan!(ax, z_glass, 3.0; color = (:gray, 0.15))
-    lines!(ax, z, Ei[:, col(tsnap)])
-    text!(ax, 0.01, 0.9; text = "t = " * string(round(tsnap * 1e9; digits = 1)) * " ns", space = :relative, align = (:left, :top))
-    i == 1 && text!(ax, 0.99, 0.9; text = "glass, n = 1.5", space = :relative, align = (:right, :top))
-    xlims!(ax, 0, 3); ylims!(ax, -0.4, 1.15)
-    i < 4 && hidexdecorations!(ax; grid = false)
+    p = plot(z, Ei[:, col(tsnap)]; ylabel = "E (V/m)", xlabel = i == 4 ? "z (m)" : "",
+             xlims = (0, 3), ylims = (-0.4, 1.15), label = "", xformatter = i == 4 ? :auto : (_ -> ""))
+    vspan!(p, [z_glass, 3.0]; color = :gray, fillalpha = 0.15, label = "")
+    annotate!(p, 0.08, 0.95, text("t = " * string(round(tsnap * 1e9; digits = 1)) * " ns", 10, :left))
+    i == 1 && annotate!(p, 2.92, 0.95, text("glass, n = 1.5", 10, :right))
+    push!(panels, p)
 end
+fig = plot(panels...; layout = (4, 1), size = (700, 900))
 println("t = 3.0 ns: peak ", round(maximum(Ei[:, col(3.0e-9)]); digits = 3), " V/m at z = ", z[argmax(Ei[:, col(3.0e-9)])], " m")
 println("t = 6.0 ns: minimum at z = ", z[argmin(Ei[:, end])], " m, maximum at z = ", z[argmax(Ei[:, end])], " m")
 fig
@@ -682,18 +678,15 @@ println("c dt/dz = 1.001: largest |E| ", show_size(g_slow[401]), " V/m after 400
 @assert maximum(growth[1]) < 1.5 && maximum(growth[2]) < 1.5
 @assert growth[4][end] > 1e6
 
-fig = Figure(size = (720, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "dz (mm)", ylabel = "largest error in E (V/m)", xscale = log10, yscale = log10,
-           title = "Convergence", xticks = ([0.5, 1, 2, 4], ["0.5", "1", "2", "4"]))
-scatterlines!(ax1, dzs .* 1000, errs; markersize = 9)
-lines!(ax1, dzs .* 1000, errs[1] .* (dzs ./ dzs[1]) .^ 2; color = :gray, linestyle = :dash, linewidth = 1.5)
-ax2 = Axis(fig[1, 2]; xlabel = "step", ylabel = "largest |E| (V/m)", yscale = log10, title = "Courant number")
+p1 = plot(dzs .* 1000, errs; xlabel = "dz (mm)", ylabel = "largest error in E (V/m)", xscale = :log10, yscale = :log10,
+          title = "Convergence", xticks = ([0.5, 1, 2, 4], ["0.5", "1", "2", "4"]), marker = :circle, markersize = 5, label = "")
+plot!(p1, dzs .* 1000, errs[1] .* (dzs ./ dzs[1]) .^ 2; color = :gray, linestyle = :dash, linewidth = 1.5, label = "")
+p2 = plot(; xlabel = "step", ylabel = "largest |E| (V/m)", yscale = :log10, title = "Courant number",
+          ylims = (1e-1, 1e60), legend = :right)
 for (cc, g) in zip(courants, growth)
-    lines!(ax2, 0:length(g)-1, g; label = "c dt/dz = " * string(cc))
+    plot!(p2, 0:length(g)-1, g; label = "c dt/dz = " * string(cc))
 end
-axislegend(ax2; position = :rc)
-ylims!(ax2, 1e-1, 1e60)
-fig
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 The errors fall by factors close to 4 per halving of `dz` (@fig-checks, left), an order of 2.01 from the two finest
@@ -798,11 +791,7 @@ println("echo heights (V/m): ", round.([a1, a2, a3]; digits = 4), " (predicted "
 @assert abs(a1 - pred[1]) < 2e-3 && abs(a2 - pred[2]) < 4e-3 && abs(a3 - pred[3]) < 5e-4
 @assert abs((t2 - t1) - delay) < 0.03 * delay
 
-fig = Figure(size = (640, 300))
-ax = Axis(fig[1, 1]; xlabel = "t (ns)", ylabel = "E at z = 1.0 m (V/m)")
-lines!(ax, tns, probe)
-xlims!(ax, 0, 11.3)
-fig
+plot(tns, probe; xlabel = "t (ns)", ylabel = "E at z = 1.0 m (V/m)", xlims = (0, 11.3), label = "")
 ```
 
 The echoes arrive at 5.000, 8.009 and 11.018 ns with heights $-0.2004$, $0.1907$ and $0.0076$ (@fig-slab). The spacing is
@@ -814,8 +803,8 @@ their colours (Chapter 15); we do not simulate that.
 
 ### Watching it
 
-The movie shows $E$ (solid) and $cB$ (dashed) as the pulse meets the glass. As in Chapter 6, an `Observable` holds what is
-drawn and `record` runs the loop body once per frame, with `video_html` wrapping the file for the page. Every
+The movie shows $E$ (solid) and $cB$ (dashed) as the pulse meets the glass. As in Chapter 6, `@animate` runs the loop body once per
+frame, `mp4` writes the frames to a file, and `video_html` wraps the file for the page. Every
 eighth step of the glass run is a frame. After the clip we print what it shows in numbers, since the page does not need the video to be understood.
 
 ```{julia}
@@ -823,23 +812,15 @@ eighth step of the glass run is a frame. After the clip we print what it shows i
 #| fig-cap: "A pulse meets glass: E (solid) and cB (dashed). Press play."
 frame_every = 8
 idx = 1:frame_every:n_int+1              # history columns used as frames
-E_now = Observable(Ei[:, 1])
-cB_now = Observable(c_light .* Bi[:, 1])
-note = Observable("")
-fig = Figure(size = (640, 300))
-ax = Axis(fig[1, 1]; xlabel = "z (m)", ylabel = "field (V/m)")
-vspan!(ax, z_glass, 3.0; color = (:gray, 0.15))
-lines!(ax, z, E_now; label = "E")
-lines!(ax, zb, cB_now; color = :darkorange, linestyle = :dash, label = "cB")
-text!(ax, 0.01, 0.95; text = note, space = :relative, align = (:left, :top))
-axislegend(ax; position = :rt)
-xlims!(ax, 0, 3); ylims!(ax, -0.4, 1.4)
-path = tempname() * ".mp4"
-record(fig, path, 1:length(idx); framerate = 30) do f
-    E_now[] = Ei[:, idx[f]]
-    cB_now[] = c_light .* Bi[:, idx[f]]
-    note[] = "t = " * string(round((idx[f] - 1) * dt * 1e9; digits = 2)) * " ns"
+anim = @animate for f in 1:length(idx)
+    plot(z, Ei[:, idx[f]]; xlabel = "z (m)", ylabel = "field (V/m)", label = "E",
+         xlims = (0, 3), ylims = (-0.4, 1.4), legend = :topright, size = (600, 300), dpi = 100)
+    vspan!([z_glass, 3.0]; color = :gray, fillalpha = 0.15, label = "")
+    plot!(zb, c_light .* Bi[:, idx[f]]; color = :darkorange, linestyle = :dash, label = "cB")
+    annotate!(0.08, 1.3, text("t = " * string(round((idx[f] - 1) * dt * 1e9; digits = 2)) * " ns", 10, :left))
 end
+path = tempname() * ".mp4"
+mp4(anim, path; fps = 30)
 println("clip: ", length(idx), " frames, ", round(filesize(path) / 1000; digits = 1), " kB")
 println("t = 3.0 ns: peak of E ", round(maximum(Ei[:, col(3.0e-9)]); digits = 3), ", peak of cB ", round(c_light * maximum(Bi[:, col(3.0e-9)]); digits = 3))
 println("t = 6.0 ns, reflected pulse: E ", round(minimum(Ei[1:ki-1, end]); digits = 3), ", cB ", round(c_light * maximum(Bi[1:ki-1, end]); digits = 3),
