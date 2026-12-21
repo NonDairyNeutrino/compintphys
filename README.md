@@ -65,7 +65,7 @@ To build the image yourself, export the notebooks, render the book (see
 rendering it:
 
 ```sh
-scripts/export_notebooks.sh && quarto render && docker build -t compintphys .
+scripts/export_notebooks.sh && scripts/render_parallel.sh && docker build -t compintphys .
 ```
 
 ## Building the book
@@ -93,10 +93,18 @@ Then:
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 scripts/export_notebooks.sh   # chapter .qmd -> downloadable .ipynb
-quarto render --to html       # website into _book/
+quarto render --to html       # website into _book/ (one chapter at a time)
 quarto preview                # live-reloading local site
 julia --project=. -e 'using Pkg; Pkg.test()'   # test the Plumbing module
 ```
+
+Rendering executes every chapter, which takes a while from a cold start.
+`scripts/render_parallel.sh` does the same job (use it instead of `quarto render`)
+but executes the chapters in parallel, each in its own Julia session, one per CPU
+(at most 8; each session uses 1-2 GB of memory, so `JOBS=4 scripts/render_parallel.sh`
+to choose fewer). Chapters
+whose results are already frozen are skipped either way, so after the first render
+only edited chapters re-run.
 
 
 ## Using downloaded notebooks
