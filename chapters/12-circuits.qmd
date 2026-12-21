@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -887,18 +887,15 @@ explicit Euler at 0.99 and 1.01 times the limit on a logarithmic axis.
 t_e, u_e = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 0.99 * dt_crit, tmax = 2.0)
 t_b, u_b = integrate(explicit_step, M, s, [0.0, 0.0]; dt = 1.01 * dt_crit, tmax = 2.0)
 t_ref = 0:0.001:5
-fig = Figure(size = (640, 640))
-ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "v (V)")
-scatter!(ax1, t_c, u_c[1, :]; markersize = 7, label = "implicit, vₐ")
-scatter!(ax1, t_c, u_c[2, :]; markersize = 7, label = "implicit, v_b")
-lines!(ax1, t_ref, [exact_two(t)[1] for t in t_ref]; color = :black, linewidth = 1, label = "exact, vₐ")
-lines!(ax1, t_ref, [exact_two(t)[2] for t in t_ref]; color = :black, linewidth = 1, linestyle = :dash, label = "exact, v_b")
-axislegend(ax1; position = :rb)
-ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "|vₐ| (V)", yscale = log10)
-lines!(ax2, t_b[2:end], abs.(u_b[1, 2:end]); label = "explicit, 1.01 × limit")
-lines!(ax2, t_e[2:end], abs.(u_e[1, 2:end]); label = "explicit, 0.99 × limit")
-axislegend(ax2; position = :lt)
-fig
+p1 = plot(t_c, u_c[1, :]; seriestype = :scatter, markersize = 5, xlabel = "t (s)", ylabel = "v (V)",
+          label = "implicit, vₐ", legend = :bottomright)
+scatter!(p1, t_c, u_c[2, :]; markersize = 5, label = "implicit, v_b")
+plot!(p1, t_ref, [exact_two(t)[1] for t in t_ref]; color = :black, linewidth = 1.5, label = "exact, vₐ")
+plot!(p1, t_ref, [exact_two(t)[2] for t in t_ref]; color = :black, linewidth = 1.5, linestyle = :dash, label = "exact, v_b")
+p2 = plot(t_b[2:end], abs.(u_b[1, 2:end]); yscale = :log10, xlabel = "t (s)", ylabel = "|vₐ| (V)",
+          label = "explicit, 1.01 × limit", legend = :topleft)
+plot!(p2, t_e[2:end], abs.(u_e[1, 2:end]); label = "explicit, 0.99 × limit")
+plot(p1, p2; layout = (2, 1), size = (700, 800))
 ```
 
 After a few milliseconds the fast mode is dead, $v_a$ sits near 5 V, and the
@@ -921,18 +918,14 @@ the solution is smooth, and a stiff method lets us take big steps.
 f_fine = 250.0:5.0:1000.0
 I_fine = V_amp ./ abs.(Z.(2π .* f_fine))
 φ_fine = angle.(Z.(2π .* f_fine))
-fig = Figure(size = (640, 600))
-ax1 = Axis(fig[1, 1]; ylabel = "current amplitude (A)")
-lines!(ax1, f_fine, I_fine; label = "V_amp/|Z|")
-scatter!(ax1, fs, I_sim; color = :darkorange, label = "simulation")
-vlines!(ax1, [f_res]; color = :gray, linestyle = :dash)
-axislegend(ax1; position = :rt)
-ax2 = Axis(fig[2, 1]; xlabel = "f (Hz)", ylabel = "phase φ (rad)")
-lines!(ax2, f_fine, φ_fine)
-scatter!(ax2, fs, φ_sim; color = :darkorange)
-vlines!(ax2, [f_res]; color = :gray, linestyle = :dash)
-hlines!(ax2, [0]; color = :gray, linestyle = :dot)
-fig
+p1 = plot(f_fine, I_fine; ylabel = "current amplitude (A)", label = "V_amp/|Z|", legend = :topright)
+scatter!(p1, fs, I_sim; color = :darkorange, label = "simulation")
+vline!(p1, [f_res]; color = :gray, linestyle = :dash, label = "")
+p2 = plot(f_fine, φ_fine; xlabel = "f (Hz)", ylabel = "phase φ (rad)", label = "")
+scatter!(p2, fs, φ_sim; color = :darkorange, label = "")
+vline!(p2, [f_res]; color = :gray, linestyle = :dash, label = "")
+hline!(p2, [0]; color = :gray, linestyle = :dot, label = "")
+plot(p1, p2; layout = (2, 1), size = (700, 760))
 ```
 
 The current peaks at 1 A $= V_\text{amp}/R$ at the dashed line, where the phase
