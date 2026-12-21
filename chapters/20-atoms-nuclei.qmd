@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -95,19 +95,16 @@ println("with a wrong σ of 0.15 V: reduced chi-square = ", round(wls(A_ph, V_ph
 
 What does the standard error mean? If we repeated the whole experiment many times, the fitted slope would scatter around the truth with this standard deviation. It is a statement about the *procedure*, not about this one run, and it contains only the noise we put into `σ`. Here the slope is 1.2 standard errors from the truth and the intercept 1.1. The two assertions use three standard errors (a true value lies outside with probability 0.3 percent per parameter), and the seed is fixed, so they are deterministic. The reduced chi-square of 0.84 is within its expected spread of $\sqrt{2/8} = 0.5$ about 1, and the band `0.2 < chi2red < 2.5` is $-1.6$ to $+3$ spreads. The last line shows why it matters: with a wrong $\sigma$ the reduced chi-square is far from 1 (it scales as $1/\sigma^2$), which is how you notice that your error estimate is off.
 
-@fig-line shows the data and the line (`errorbars!(ax, x, y, dy)` draws a vertical bar of half-length `dy` at each point).
+@fig-line shows the data and the line (the keyword `yerror = dy` of `scatter` draws a vertical bar of half-length `dy` at each point).
 
 ```{julia}
 #| label: fig-line
 #| fig-cap: "Synthetic stopping-voltage data (ten points with 0.05 V error bars) and the least-squares line."
 #| fig-alt: "Ten points with small vertical error bars rise from about 0 V at 5.5 (10^14 Hz) to about 1.85 V at 10. A straight line runs through them, with the points scattered on both sides of it. The legend is in the upper left, clear of the data."
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xlabel = "f (10^14 Hz)", ylabel = "stopping voltage (V)")
-errorbars!(ax, f, V_ph, fill(σV, length(f)))
-scatter!(ax, f, V_ph; label = "synthetic data")
-lines!(ax, f, A_ph * p; label = "least-squares line")
-axislegend(ax; position = :lt)
-fig
+plt = plot(f, A_ph * p; xlabel = "f (10^14 Hz)", ylabel = "stopping voltage (V)",
+     label = "least-squares line", legend = :topleft)
+scatter!(plt, f, V_ph; yerror = fill(σV, length(f)), label = "synthetic data")
+plt
 ```
 
 ### Does the error bar mean what it says?
@@ -234,14 +231,11 @@ sgn(v) = sign(v[argmax(abs.(v))])                  # eigenvector signs are arbit
 println("max |u_1s (grid) - u_1s (exact)| = ", round(maximum(abs.(sgn(U[:, 1]) .* U[:, 1] .- u1s)); sigdigits = 2), " nm^-1/2, peak value ", round(maximum(u1s); digits = 2))
 @assert maximum(abs.(sgn(U[:, 1]) .* U[:, 1] .- u1s)) < 0.01 * maximum(u1s)
 r1, _, U1 = hydrogen_states(; l = 1, nlev = 1)
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xlabel = "r (nm)", ylabel = "u(r) (nm^-1/2)")
-lines!(ax, r, sgn(U[:, 1]) .* U[:, 1]; label = "1s")
-lines!(ax, r, sgn(U[:, 2]) .* U[:, 2]; label = "2s")
-lines!(ax, r1, sgn(U1[:, 1]) .* U1[:, 1]; label = "2p")
-xlims!(ax, 0, 1.5)
-axislegend(ax; position = :rt)
-fig
+plt = plot(r, sgn(U[:, 1]) .* U[:, 1]; xlabel = "r (nm)", ylabel = "u(r) (nm^-1/2)",
+     label = "1s", xlims = (0, 1.5), legend = :topright)
+plot!(plt, r, sgn(U[:, 2]) .* U[:, 2]; label = "2s")
+plot!(plt, r1, sgn(U1[:, 1]) .* U1[:, 1]; label = "2p")
+plt
 ```
 
 @fig-hydrogen shows three radial functions. The eigenvector comes out normalized to 1 as a list, so we divide by $\sqrt h$ to make $\int u^2\,\mathrm{d}r = 1$. The 1s curve overlays the exact $2re^{-r/a_0}/a_0^{3/2}$ to a largest difference of $1.6\times10^{-4}$ nm$^{-1/2}$ against a peak of 3.2 (the exact function is independent of the code, so this is a real test; forgetting the $\sqrt h$ would make $u$ wrong by a factor of 30). The 2s function has a node, the 2p function none.
@@ -288,13 +282,11 @@ The first assertion allows $3\times10^{-5}$, about twice what we observe after t
 #| label: fig-balmer
 #| fig-cap: "Reciprocal wavelength of six Balmer lines (converted to vacuum) against 1/4 - 1/n^2, with the one-parameter least-squares line through the origin."
 #| fig-alt: "Six dots lie on a straight line through the origin, between 1/4 - 1/n^2 = 0.14 and 0.24: the first at about 1.5, then 2.05, 2.3 and three closely bunched near 2.4 to 2.6 (units of 10^6 per metre). The fitted line runs from the origin to the right edge at 0.25 and passes through every dot; no deviation is visible. The legend is at the upper left."
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xlabel = "1/4 - 1/n^2", ylabel = "1/λ (10^6 1/m)")
-scatter!(ax, vec(A_b), k_obs ./ 1e6; label = "H-alpha ... H-zeta (vacuum)")
 xs = 0:0.01:0.25
-lines!(ax, xs, R_fit .* xs ./ 1e6; label = "fit, R = $(round(R_fit / 1e7; digits = 4))e7 1/m")
-axislegend(ax; position = :lt)
-fig
+plt = plot(xs, R_fit .* xs ./ 1e6; xlabel = "1/4 - 1/n^2", ylabel = "1/λ (10^6 1/m)",
+     label = "fit, R = $(round(R_fit / 1e7; digits = 4))e7 1/m", legend = :topleft)
+scatter!(plt, vec(A_b), k_obs ./ 1e6; label = "H-alpha ... H-zeta (vacuum)")
+plt
 ```
 
 Now compare with the grid. The grid gives the $n=3 \to 2$ and $4 \to 2$ energy differences, so the photon wavelengths follow from $\lambda = hc/\Delta E$. We left out the proton's motion, which replaces $m_e$ by the reduced mass $m_e/(1 + m_e/m_p)$, so $\hbar^2/2m$ is multiplied by $1 + m_e/m_p$ (`kin` below): the `kin` keyword of `hydrogen_levels` lets us try that.
@@ -460,20 +452,18 @@ println("Gauss-Newton       λ = ", round(l_gn; sigdigits = 4), " ± ", round(sl
 @assert abs(l_gn - λ_dec) < 3 * sl_gn
 ```
 
-One run. All three estimates are low, Gauss-Newton the closest, with a half-life of 157.0 s against the true 153.1 and a standard error of about 4 percent. The assertion allows 3 standard errors, i.e. 11 percent, so on its own it is as blunt as the chi-square test. In @fig-decay, `barplot!(ax, x, y; width = 28)` draws one bar per entry, centred on `x`, with the given width.
+One run. All three estimates are low, Gauss-Newton the closest, with a half-life of 157.0 s against the true 153.1 and a standard error of about 4 percent. The assertion allows 3 standard errors, i.e. 11 percent, so on its own it is as blunt as the chi-square test. In @fig-decay, `bar(x, y; bar_width = 28)` draws one bar per entry, centred on `x`, with the given width.
 
 ```{julia}
 #| label: fig-decay
 #| fig-cap: "Simulated counts per 30 s from 1000 Ba-137m nuclei (bars), the Gauss-Newton fit (solid) and the exact law (dashed)."
 #| fig-alt: "Gray bars fall from 132 in the first 30 s bin to 2 in the last, roughly exponentially with visible scatter (for example the bar near 200 s is above the curves and the bar near 120 s is below them). The solid fit curve and the dashed exact curve nearly coincide; the exact one starts a few counts higher. The legend is at the upper right."
-fig = Figure(size = (640, 440))
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "counts per 30 s bin")
-barplot!(ax, tmid, counts; width = 28, color = (:gray, 0.5), label = "simulated counts")
 tt = 0:5:900
-lines!(ax, tt, A_gn .* exp.(-l_gn .* tt); label = "Gauss-Newton fit")
-lines!(ax, tt, expected(N0)[1] * exp.(-λ_dec .* (tt .- tmid[1])); linestyle = :dash, label = "exact law")
-axislegend(ax; position = :rt)
-fig
+plt = bar(tmid, counts; bar_width = 28, color = :gray, fillalpha = 0.5, linewidth = 0,
+    xlabel = "t (s)", ylabel = "counts per 30 s bin", label = "simulated counts", legend = :topright)
+plot!(plt, tt, A_gn .* exp.(-l_gn .* tt); label = "Gauss-Newton fit")
+plot!(plt, tt, expected(N0)[1] * exp.(-λ_dec .* (tt .- tmid[1])); linestyle = :dash, label = "exact law")
+plt
 ```
 
 The three fits differ, but one run cannot say which is *right*. The right question is about the procedure: if we ran the experiment many times, would the estimates average to the truth? We run 2000 experiments (seeds 1 to 2000) and measure the bias, with its standard error `std/sqrt(M)` as in Chapter 9. The function `bias_study` collects one row per experiment. Its argument `kw...` collects any extra keyword arguments in a bundle (a *named tuple*, such as `(dt = 10.0,)`; Chapter 19 explains both) and `decay_counts(s; kw...)` passes them on, so the same function studies other settings later.
@@ -577,12 +567,10 @@ The formula's maximum is $B/A = 8.784$ MeV at $A = 58$, but that "58" must not b
 #| label: fig-binding
 #| fig-cap: "Binding energy per nucleon: semi-empirical formula (the best Z for each A) and nine tabulated nuclei (dots)."
 #| fig-alt: "The blue curve rises steeply from below 6.5 MeV at A = 10 to 8.0 near A = 20, reaches about 8.8 MeV between A = 50 and 70, then falls slowly to about 7.5 MeV at A = 250, with a small zig-zag at low A. Black dots lie above the curve for A = 4, 12 and 16 (the He-4 dot at 7.07 is far from the curve, which begins at A = 10), and close to it from A = 40 on, with the two highest dots at the peak (Fe-56 and Ni-62). The legend is at the lower right."
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xlabel = "A (nucleons)", ylabel = "B/A (MeV)")
-lines!(ax, collect(As), bpn; label = "semi-empirical formula")
-scatter!(ax, [A for (_, A, _, _) in known], [b for (_, _, _, b) in known]; color = :black, label = "tabulated")
-axislegend(ax; position = :rb)
-fig
+plt = plot(collect(As), bpn; xlabel = "A (nucleons)", ylabel = "B/A (MeV)",
+     label = "semi-empirical formula", legend = :bottomright)
+scatter!(plt, [A for (_, A, _, _) in known], [b for (_, _, _, b) in known]; color = :black, label = "tabulated")
+plt
 ```
 
 @fig-binding plots the formula against the nine tabulated nuclei, and shows how flat the curve is near its peak.
