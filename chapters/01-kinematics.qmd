@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -333,22 +333,18 @@ Car B appears to win. But look at the margin between B and C. It is about
 #| label: fig-race
 #| fig-cap: "Position (top) and speed (bottom) against time for the three cars, computed with the Euler method at dt = 0.01 s. The dashed line marks the quarter-mile finish."
 #| fig-alt: "Two stacked line plots. The top plot shows position against time for Cars A, B and C rising from zero, with a dashed horizontal line at 402 meters; Car B crosses it first, closely followed by Car C, then Car A. The bottom plot shows speed against time: Car A's speed rises in a straight line. Cars B and C pull ahead early, then climb more slowly later in the run, so Car A's line crosses above them and Car A is fastest at the finish."
-fig = Figure(size = (640, 560))
-ax1 = Axis(fig[1, 1]; ylabel = "x (m)")
-lines!(ax1, tA, xA; label = "Car A")
-lines!(ax1, tB, xB; label = "Car B")
-lines!(ax1, tC, xC; label = "Car C")
-hlines!(ax1, [L]; color = :gray, linestyle = :dash)
-xlims!(ax1, 0, 13)
-ylims!(ax1, 0, 500)
-axislegend(ax1; position = :lt)
+p1 = plot(tA, xA; label = "Car A", ylabel = "x (m)", xlims = (0, 13), ylims = (0, 500),
+          legend = :bottomright)
+plot!(p1, tB, xB; label = "Car B")
+plot!(p1, tC, xC; label = "Car C")
+hline!(p1, [L]; color = :gray, linestyle = :dash, label = "")
 
-ax2 = Axis(fig[2, 1]; xlabel = "t (s)", ylabel = "v (m/s)")
-lines!(ax2, tA, vA)
-lines!(ax2, tB, vB)
-lines!(ax2, tC, vC)
-xlims!(ax2, 0, 13)
-fig
+p2 = plot(tA, vA; label = "", xlabel = "t (s)", ylabel = "v (m/s)", xlims = (0, 13),
+          ylims = (0, 90))
+plot!(p2, tB, vB; label = "")
+plot!(p2, tC, vC; label = "")
+
+plot(p1, p2; layout = (2, 1), size = (700, 760))
 ```
 
 At the finish line Car A is going fastest, at 69.5 m/s against 60.7 m/s for
@@ -370,15 +366,13 @@ dt = 1.0
 t, x, v = race(accel_B; dt = dt, tmax = 6.0)
 t_curve = 0:0.01:6
 
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "v (m/s)")
-lines!(ax, t_curve, vB_exact.(t_curve); label = "exact")
+p = plot(t_curve, vB_exact.(t_curve); label = "exact", xlabel = "t (s)", ylabel = "v (m/s)",
+         legend = :bottomright)
 for i in 1:length(t)-1
-    lines!(ax, [t[i], t[i+1]], [v[i], v[i+1]]; color = :darkorange)
+    plot!(p, [t[i], t[i+1]], [v[i], v[i+1]]; color = :darkorange, label = "")
 end
-scatter!(ax, t, v; color = :darkorange, label = "Euler, dt = 1 s")
-axislegend(ax; position = :rb)
-fig
+scatter!(p, t, v; color = :darkorange, label = "Euler, dt = 1 s")
+p
 ```
 
 The method draws a connected line of straight segments.
@@ -548,14 +542,10 @@ points.
 #| label: fig-convergence
 #| fig-cap: "Error in Car B's position at t = 5 s against the time step, on logarithmic axes. The solid line with markers is the Euler method; the dashed gray line is a slope-1 reference anchored at the first data point."
 #| fig-alt: "A log-log plot of position error in meters against time step in seconds. Eight markers joined by a solid line fall along a straight line rising from lower left to upper right, as the time step grows from 0.001 to 0.2 seconds. A dashed gray line of slope one, anchored at the first data point, runs parallel to the data and just above them."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|x(5 s) error| (m)",
-          xscale = log10, yscale = log10)
-scatterlines!(ax, dts, errs; label = "Euler, Car B")
-lines!(ax, dts, errs[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash,
-       label = "slope 1")
-axislegend(ax; position = :lt)
-fig
+p = plot(dts, errs; label = "Euler, Car B", marker = :circle, xlabel = "dt (s)",
+         ylabel = "|x(5 s) error| (m)", xscale = :log10, yscale = :log10, legend = :topleft)
+plot!(p, dts, errs[1] .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
+p
 ```
 
 The data fall on a straight line that runs parallel to the reference, just
@@ -729,17 +719,15 @@ the finish, computed at three time steps. The window runs from 10.8 s to
 #| label: fig-photo-finish
 #| fig-cap: "Distance by which Car B is ahead of Car C between t = 10.8 s and t = 11.6 s, computed at three time steps. The dashed gray line marks zero, where the cars would be level."
 #| fig-alt: "Three lines of the gap in position between Car B and Car C against time, for time steps of 0.1, 0.01 and 0.001 seconds, with a dashed gray horizontal line at zero. All three lines stay above zero and climb from about 1.4 to 1.7 meters at the left edge to about 3.4 meters at 11.6 seconds. The lines for 0.01 and 0.001 seconds nearly coincide; the 0.1 second line starts a little later, at 10.9 seconds, and runs slightly below the others. The legend sits in the empty upper left corner, clear of the lines."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x_B - x_C (m)")
+p = plot(; xlabel = "t (s)", ylabel = "x_B - x_C (m)", legend = :topleft)
 for dt in [0.1, 0.01, 0.001]
     tB, xB, vB = race(accel_B; dt = dt)
     tC, xC, vC = race(accel_C; dt = dt)
     window = findall((tB .>= 10.8) .& (tB .<= 11.6))
-    lines!(ax, tB[window], xB[window] .- xC[window]; label = "dt = $dt s")
+    plot!(p, tB[window], xB[window] .- xC[window]; label = "dt = $dt s")
 end
-hlines!(ax, [0]; color = :gray, linestyle = :dash)
-axislegend(ax; position = :lt)
-fig
+hline!(p, [0]; color = :gray, linestyle = :dash, label = "")
+p
 ```
 
 B is ahead by roughly 1.4 m to 3.5 m throughout this window. A 0.04 s margin
