@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -199,16 +199,14 @@ checks to say.
 #| label: fig-walk
 #| fig-cap: "Left: five random walks of a particle taking 1000 steps of 1 μm, one every millisecond. Right: the mean-square displacement of 2000 walkers (dots, every 20th step) on logarithmic axes, with the line 2Dt for D = 5e-10 m²/s (dashed gray)."
 #| fig-alt: "Left panel: five jagged coloured paths of position in micrometres against time from 0 to 1 second, all starting at zero and spreading out. At 1 second the highest ends near plus 50 micrometres and the lowest near minus 60. Right panel, logarithmic axes: dots of mean-square displacement rise along a straight dashed gray line from about 1e-12 square metres at 1 millisecond to about 1e-9 at 1 second. The dots lie on the line and hide most of it. The legend is at the upper left."
-fig = Figure(size = (720, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (μm)")
+p1 = plot(; xlabel = "t (s)", ylabel = "x (μm)", legend = false)
 for k in 1:5
-    lines!(ax1, t, x[k, :] .* 1e6; linewidth = 1.2)
+    plot!(p1, t, x[k, :] .* 1e6; linewidth = 1.2)
 end
-ax2 = Axis(fig[1, 2]; xlabel = "t (s)", ylabel = "<x²> (m²)", xscale = log10, yscale = log10)
-scatter!(ax2, t[1:20:end], msd[1:20:end]; label = "2000 walkers")
-lines!(ax2, t, 2 * D_exact .* t; color = :gray, linestyle = :dash, label = "2Dt")
-axislegend(ax2; position = :lt)
-fig
+p2 = plot(; xlabel = "t (s)", ylabel = "<x²> (m²)", xscale = :log10, yscale = :log10, legend = :topleft)
+scatter!(p2, t[1:20:end], msd[1:20:end]; label = "2000 walkers")
+plot!(p2, t, 2 * D_exact .* t; color = :gray, linestyle = :dash, label = "2Dt")
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 @fig-walk shows five walks that wander without any trend, and the average of
@@ -645,14 +643,13 @@ println("slope = ", round(slope; digits = 3), " ± ", round(se_slope; digits = 3
 #| label: fig-pressure-error
 #| fig-cap: "Root-mean-square relative error of the simulated wall pressure against the number of atoms, from 40 seeds at each N, on logarithmic axes. The dashed gray line is the expected sqrt(2/N)."
 #| fig-alt: "Logarithmic axes: N from 100 to 10000 horizontally and relative error from 0.01 to 0.2 vertically. Seven blue dots fall from about 0.15 at N = 100 to about 0.015 at N = 10000, close to a dashed gray line that falls from about 0.14 to about 0.014. The dots at 100 and 200 lie slightly above the line, the dot at 1000 lies clearly below it, and the others lie on or very close to it. The legend is at the lower left."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "N (atoms)", ylabel = "rms of P/P_ideal − 1", xscale = log10, yscale = log10,
-          xticks = ([100, 1000, 10_000], ["100", "1000", "10000"]),
-          yticks = ([0.01, 0.02, 0.05, 0.1, 0.2], ["0.01", "0.02", "0.05", "0.1", "0.2"]))
-scatter!(ax, Ns, rms; label = "simulation, 40 seeds each")
-lines!(ax, Ns, sqrt.(2 ./ Ns); color = :gray, linestyle = :dash, label = "√(2/N)")
-axislegend(ax; position = :lb)
-fig
+p = plot(; xlabel = "N (atoms)", ylabel = "rms of P/P_ideal − 1", xscale = :log10, yscale = :log10,
+         xticks = ([100, 1000, 10_000], ["100", "1000", "10000"]),
+         yticks = ([0.01, 0.02, 0.05, 0.1, 0.2], ["0.01", "0.02", "0.05", "0.1", "0.2"]),
+         ylims = (0.01, 0.2), legend = :bottomleft)
+scatter!(p, Ns, rms; label = "simulation, 40 seeds each")
+plot!(p, Ns, sqrt.(2 ./ Ns); color = :gray, linestyle = :dash, label = "√(2/N)")
+p
 ```
 
 The slope is $-0.518 \pm 0.027$, within one standard error of $-1/2$. In
@@ -695,7 +692,7 @@ println("mean speed ", round(mean(s_end); digits = 1), " ± ", round(mean_speed_
 @assert abs(mean(s_end) - mean_speed_theory) < 3 * mean_speed_se
 ```
 
-New plotting call: `hist!(ax, data; bins = edges, normalization = :pdf)` draws a
+New plotting call: `histogram!(p, data; bins = edges, normalize = :pdf)` draws a
 histogram with the bar edges we give it, with heights scaled so the total area is 1,
 which makes the bars comparable to a probability density such as `maxwell`.
 
@@ -703,18 +700,15 @@ which makes the bars comparable to a probability density such as `maxwell`.
 #| label: fig-maxwell
 #| fig-cap: "Left: histogram of the speeds of 20 000 atoms after ten rounds of random pair collisions (blue) against the Maxwell distribution (black); the dashed orange line marks the single speed every atom had at the start. Right: chi-squared per bin against the number of rounds, on a logarithmic axis; the dashed gray line at 1 is the value expected for a perfect match."
 #| fig-alt: "Left panel: blue histogram bars of probability density against speed from 0 to about 3200 metres per second follow a black curve closely. The curve rises from zero to a peak of about 0.00074 near 1100 metres per second and falls to near zero by about 3000. A dashed orange vertical line rises from the axis at 1367, just right of the peak, to about 0.0009. The legend is at the upper right, above the top of that line. Right panel: chi-squared per bin on a logarithmic axis against rounds 0 to 10 falls from about 9000 at 0 rounds through about 270 at 1, 70 at 2 and 4 at 5, to about 0.9 at 10, close to the dashed gray line at 1 over the last few rounds."
-fig = Figure(size = (720, 360))
-ax1 = Axis(fig[1, 1]; xlabel = "speed (m/s)", ylabel = "probability density (s/m)")
-lines!(ax1, [sqrt(3) * σv, sqrt(3) * σv], [0, 0.0009]; color = :darkorange, linestyle = :dash, label = "every atom at the start")
-hist!(ax1, s_end; bins = edges, normalization = :pdf, color = (:royalblue, 0.5), label = "after 10 rounds")
+p1 = plot(; xlabel = "speed (m/s)", ylabel = "probability density (s/m)", ylims = (0, 0.0014), legend = :topright)
+plot!(p1, [sqrt(3) * σv, sqrt(3) * σv], [0, 0.0009]; color = :darkorange, linestyle = :dash, label = "every atom at the start")
+histogram!(p1, s_end; bins = edges, normalize = :pdf, color = :royalblue, fillalpha = 0.5, linewidth = 0.5, label = "after 10 rounds")
 sgrid = range(0, 4σv; length = 200)
-lines!(ax1, sgrid, maxwell.(sgrid); color = :black, label = "Maxwell")
-ylims!(ax1, 0, 0.0014)
-axislegend(ax1; position = :rt)
-ax2 = Axis(fig[1, 2]; xlabel = "rounds of collisions", ylabel = "χ² per bin", yscale = log10)
-scatterlines!(ax2, 0:10, chi2 ./ 30)
-hlines!(ax2, [1]; color = :gray, linestyle = :dash)
-fig
+plot!(p1, sgrid, maxwell.(sgrid); color = :black, label = "Maxwell")
+p2 = plot(0:10, chi2 ./ 30; marker = :circle, xlabel = "rounds of collisions", ylabel = "χ² per bin",
+          yscale = :log10, legend = false)
+hline!(p2, [1]; color = :gray, linestyle = :dash)
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 ($\chi^2$ per bin is the $\chi^2$ divided by 30.) The $\chi^2$ is 271 000 at the start (9040 per bin) and 271 per bin after one
@@ -807,21 +801,19 @@ println("Stirling cycle, r = 3: W = ", round(W_s; digits = 2), " J, heat in = ",
 #| label: fig-cycle
 #| fig-cap: "Pressure against volume for the Carnot cycle (red) and a Stirling-type cycle (blue) between 600 K and 300 K for 0.05 mol of helium. The two cycles share the hot isotherm from 1 L to 3 L."
 #| fig-alt: "Pressure in kilopascals against volume in litres. A red Carnot loop starts at the top left at 1 litre and about 249 kilopascals, follows the hot isotherm down to 3 litres and about 83 kilopascals, then a steeper adiabat falls to 8.5 litres and about 15 kilopascals, the cold isotherm returns to 2.8 litres and about 44 kilopascals, and an adiabat rises to the start. A blue Stirling loop shares the hot isotherm, drops vertically at 3 litres from about 83 to about 42 kilopascals, follows the cold isotherm back to 1 litre at about 125 kilopascals, and rises vertically to the start. The legend is at the upper right."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "V (L)", ylabel = "P (kPa)")
+p = plot(; xlabel = "V (L)", ylabel = "P (kPa)", legend = :topright)
 Vab = range(Va, Vb; length = 100); Vbc = range(Vb, Vc; length = 100)
 Vcd = range(Vc, Vd; length = 100); Vda = range(Vd, Va; length = 100)
-lines!(ax, Vab .* 1e3, isotherm.(Vab, Th) ./ 1e3; color = :crimson, label = "Carnot")
-lines!(ax, Vbc .* 1e3, adiabat.(Vbc, Vb, Pb) ./ 1e3; color = :crimson)
-lines!(ax, Vcd .* 1e3, isotherm.(Vcd, Tc) ./ 1e3; color = :crimson)
-lines!(ax, Vda .* 1e3, adiabat.(Vda, Vd, Pd) ./ 1e3; color = :crimson)
+plot!(p, Vab .* 1e3, isotherm.(Vab, Th) ./ 1e3; color = :crimson, label = "Carnot")
+plot!(p, Vbc .* 1e3, adiabat.(Vbc, Vb, Pb) ./ 1e3; color = :crimson, label = "")
+plot!(p, Vcd .* 1e3, isotherm.(Vcd, Tc) ./ 1e3; color = :crimson, label = "")
+plot!(p, Vda .* 1e3, adiabat.(Vda, Vd, Pd) ./ 1e3; color = :crimson, label = "")
 Vs = range(Va, 3Va; length = 100)
-lines!(ax, Vs .* 1e3, isotherm.(Vs, Th) ./ 1e3; color = :royalblue, label = "Stirling")
-lines!(ax, Vs .* 1e3, isotherm.(Vs, Tc) ./ 1e3; color = :royalblue)
-lines!(ax, [Va, Va] .* 1e3, [isotherm(Va, Tc), isotherm(Va, Th)] ./ 1e3; color = :royalblue)
-lines!(ax, [3Va, 3Va] .* 1e3, [isotherm(3Va, Tc), isotherm(3Va, Th)] ./ 1e3; color = :royalblue)
-axislegend(ax; position = :rt)
-fig
+plot!(p, Vs .* 1e3, isotherm.(Vs, Th) ./ 1e3; color = :royalblue, label = "Stirling")
+plot!(p, Vs .* 1e3, isotherm.(Vs, Tc) ./ 1e3; color = :royalblue, label = "")
+plot!(p, [Va, Va] .* 1e3, [isotherm(Va, Tc), isotherm(Va, Th)] ./ 1e3; color = :royalblue, label = "")
+plot!(p, [3Va, 3Va] .* 1e3, [isotherm(3Va, Tc), isotherm(3Va, Th)] ./ 1e3; color = :royalblue, label = "")
+p
 ```
 
 The Stirling engine, at 0.297, is below the Carnot 0.5. It shares the Carnot
@@ -915,14 +907,12 @@ println("chance that all N atoms are in one given half: 1 in 2^10 = ", 2^10, " f
 #| label: fig-expansion
 #| fig-cap: "Fraction of atoms in the left half of the box after a partition is removed, for 10 atoms (blue) and 1000 atoms (orange), over 152 ns. The dashed gray line is 1/2."
 #| fig-alt: "Fraction in the left half, from 0 to 1, against time from 0 to 152 nanoseconds. Both curves start at 1 and fall to near 0.5 within about 1 nanosecond. The blue 10-atom curve then jumps between steps of 0.1, mostly between 0.2 and 0.8, with excursions down to 0.0 and up to 0.9. The orange 1000-atom curve stays in a narrow band around the dashed gray line at 0.5, between about 0.46 and 0.55. The legend is at the upper right."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (ns)", ylabel = "fraction in the left half")
 tt = (0:720) .* dt_exp .* 1e9
-lines!(ax, tt, expand(10; seed = 3); linewidth = 1.5, label = "N = 10")
-lines!(ax, tt, expand(1000; seed = 3); linewidth = 1.5, label = "N = 1000")
-hlines!(ax, [0.5]; color = :gray, linestyle = :dash)
-axislegend(ax; position = :rt)
-fig
+p = plot(; xlabel = "t (ns)", ylabel = "fraction in the left half", legend = :topright)
+hline!(p, [0.5]; color = :gray, linestyle = :dash, linewidth = 1.5, label = "")
+plot!(p, tt, expand(10; seed = 3); linewidth = 1.5, label = "N = 10")
+plot!(p, tt, expand(1000; seed = 3); linewidth = 1.5, label = "N = 1000")
+p
 ```
 
 In @fig-expansion the fraction falls from 1 to about a half in about a nanosecond
