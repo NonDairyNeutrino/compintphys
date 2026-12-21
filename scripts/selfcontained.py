@@ -77,7 +77,7 @@ def manifest_versions(manifest_text):
 
 
 def _setup_source(plumbing_src, packages=(), versions=None):
-    names = ["CairoMakie"] + [p for p in packages if p != "CairoMakie"]
+    names = ["Plots"] + [p for p in packages if p != "Plots"]
     if versions is None:
         pkg_list = ", ".join(f'"{n}"' for n in names)
     else:
@@ -96,7 +96,7 @@ def _setup_source(plumbing_src, packages=(), versions=None):
         f"{body}\n"
         "\n"
         "using .Plumbing\n"
-        "using CairoMakie\n"
+        "using Plots\n"
         "set_physics_theme!()"
     )
     lines = text.split("\n")

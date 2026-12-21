@@ -73,7 +73,7 @@ jobs:
         run: scripts/export_notebooks.sh
 
       # The site render never runs the downloadable notebooks, so run one
-      # (chapter 15 uses both pinned packages, CairoMakie and FFTW) in a fresh
+      # (chapter 15 uses both pinned packages, Plots and FFTW) in a fresh
       # temporary Julia environment, exactly as a reader would. A failing cell fails
       # the build; the executed copy goes to a temp dir, not into notebooks/.
       - name: Smoke-test an exported notebook

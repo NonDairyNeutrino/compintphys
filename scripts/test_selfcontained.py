@@ -23,23 +23,23 @@ def nb_with(*cells):
 class TestSelfContained(unittest.TestCase):
     def test_replaces_setup_cell(self):
         setup = code_cell("#| label: setup", "#| echo: false",
-                          "using CairoMakie, Plumbing", "set_physics_theme!()")
+                          "using Plots, Plumbing", "set_physics_theme!()")
         other = code_cell("x = 1")
         nb = make_self_contained(nb_with(setup, other), PLUMBING)
         src = "".join(nb["cells"][0]["source"])
         self.assertIn("Pkg.activate(; temp = true)", src)
-        self.assertIn('Pkg.add(["CairoMakie"])', src)
+        self.assertIn('Pkg.add(["Plots"])', src)
         self.assertIn("module Plumbing", src)
         self.assertIn("using .Plumbing", src)
         self.assertIn("set_physics_theme!()", src)
-        self.assertNotIn("using CairoMakie, Plumbing", src)
+        self.assertNotIn("using Plots, Plumbing", src)
         self.assertNotIn("echo: false", src)
         # order: Pkg setup, then module, then using
         self.assertLess(src.index("Pkg.add"), src.index("module Plumbing"))
         self.assertLess(src.index("module Plumbing"), src.index("using .Plumbing"))
 
     def test_other_cells_untouched(self):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         other = code_cell("x = 1")
         md = {"cell_type": "markdown", "metadata": {}, "source": ["hello"]}
         original = nb_with(setup, md, other)
@@ -48,14 +48,14 @@ class TestSelfContained(unittest.TestCase):
         self.assertEqual(nb["cells"][2], original["cells"][2])
 
     def test_using_plumbing_rewritten_in_other_cells(self):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         a = code_cell("using Plumbing", "x = 1")
-        b = code_cell("using CairoMakie, Plumbing", "set_physics_theme!()")
+        b = code_cell("using Plots, Plumbing", "set_physics_theme!()")
         c = code_cell("# Plumbing is the book's module", 's = "using Plumbing"', "y = 2")
         nb = make_self_contained(nb_with(setup, a, b, c), PLUMBING)
         self.assertEqual(nb["cells"][1]["source"], ["using .Plumbing\n", "x = 1"])
         self.assertEqual(nb["cells"][2]["source"],
-                         ["using CairoMakie, .Plumbing\n", "set_physics_theme!()"])
+                         ["using Plots, .Plumbing\n", "set_physics_theme!()"])
         self.assertEqual(nb["cells"][3]["source"],
                          ["# Plumbing is the book's module\n", 's = "using Plumbing"\n', "y = 2"])
         setup_src = "".join(nb["cells"][0]["source"])
@@ -63,8 +63,8 @@ class TestSelfContained(unittest.TestCase):
         self.assertNotIn("using ..Plumbing", setup_src)
 
     def test_only_first_setup_cell(self):
-        a = code_cell("#| label: setup", "using CairoMakie, Plumbing")
-        b = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        a = code_cell("#| label: setup", "using Plots, Plumbing")
+        b = code_cell("#| label: setup", "using Plots, Plumbing")
         nb = make_self_contained(nb_with(a, b), PLUMBING)
         self.assertIn("Pkg.activate", "".join(nb["cells"][0]["source"]))
         self.assertNotIn("Pkg.activate", "".join(nb["cells"][1]["source"]))
@@ -74,24 +74,24 @@ class TestSelfContained(unittest.TestCase):
             make_self_contained(nb_with(code_cell("x = 1")), PLUMBING)
 
     def test_outputs_cleared(self):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         setup["outputs"] = [{"output_type": "stream", "name": "stdout", "text": ["hi"]}]
         nb = make_self_contained(nb_with(setup), PLUMBING)
         self.assertEqual(nb["cells"][0]["outputs"], [])
 
     def add_line(self, *cells):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         nb = make_self_contained(nb_with(setup, *cells), PLUMBING)
         src = "".join(nb["cells"][0]["source"])
         return next(l for l in src.split("\n") if l.startswith("Pkg.add("))
 
     def test_stdlib_only_adds_cairomakie_only(self):
         line = self.add_line(code_cell("using LinearAlgebra, Statistics", "import Random", "using Printf: @printf"))
-        self.assertEqual(line, 'Pkg.add(["CairoMakie"])')
+        self.assertEqual(line, 'Pkg.add(["Plots"])')
 
     def test_fftw_and_statistics(self):
         line = self.add_line(code_cell("using FFTW", "using Statistics"))
-        self.assertEqual(line, 'Pkg.add(["CairoMakie", "FFTW"])')
+        self.assertEqual(line, 'Pkg.add(["Plots", "FFTW"])')
 
     def test_import_with_names(self):
         self.assertEqual(detect_packages(nb_with(code_cell("import FFTW: fft"))), ["FFTW"])
@@ -109,8 +109,8 @@ class TestSelfContained(unittest.TestCase):
         self.assertEqual(detect_packages(nb), [])
 
     def test_setup_cell_lines_scanned_but_plumbing_excluded(self):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
-        self.assertEqual(detect_packages(nb_with(setup)), ["CairoMakie"])
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
+        self.assertEqual(detect_packages(nb_with(setup)), ["Plots"])
 
     def test_semicolon_separated_statements(self):
         nb = nb_with(code_cell("using A; using B", "import C;  import D.E; x = 1"))
@@ -143,7 +143,7 @@ class TestSelfContained(unittest.TestCase):
     def test_sorted_cairomakie_first(self):
         nb = nb_with(code_cell("using Zeta, Alpha", "using FFTW"))
         self.assertEqual(detect_packages(nb), ["Alpha", "FFTW", "Zeta"])
-        self.assertEqual(self.add_line(code_cell("using Zeta, Alpha")), 'Pkg.add(["CairoMakie", "Alpha", "Zeta"])')
+        self.assertEqual(self.add_line(code_cell("using Zeta, Alpha")), 'Pkg.add(["Plots", "Alpha", "Zeta"])')
 
     def test_import_and_colon_plumbing_rewritten(self):
         a = code_cell("import Plumbing", "using Plumbing: set_physics_theme!", "using Foo, Plumbing: x")
@@ -154,7 +154,7 @@ class TestSelfContained(unittest.TestCase):
     def test_plumbing_only_dotted_in_nonsetup_cells(self):
         bare = re.compile(r"(?<![.\w])Plumbing\b")
         cells = [code_cell("using Plumbing"), code_cell("import Plumbing", "x = 1"),
-                 code_cell("using CairoMakie, Plumbing"), code_cell("using Plumbing: a, b"),
+                 code_cell("using Plots, Plumbing"), code_cell("using Plumbing: a, b"),
                  code_cell("using .Plumbing", "# Plumbing note")]
         for c in cells:
             nb = make_self_contained(nb_with(code_cell("#| label: setup", "using Plumbing"), copy.deepcopy(c)), PLUMBING)
@@ -169,37 +169,37 @@ if __name__ == "__main__":
 
 class TestPinning(unittest.TestCase):
     MANIFEST = (
-        '[[deps.CairoMakie]]\nuuid = "x"\nversion = "0.15.17"\n\n'
+        '[[deps.Plots]]\nuuid = "x"\nversion = "0.15.17"\n\n'
         '[[deps.FFTW]]\nversion = "1.10.0"\n\n'
         '[[deps.Printf]]\nuuid = "y"\n'          # stdlib: no version
     )
 
     def setup_line(self, *cells, versions=None):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         nb = make_self_contained(nb_with(setup, *cells), PLUMBING, versions)
         src = "".join(nb["cells"][0]["source"])
         return next(l for l in src.split("\n") if l.startswith("Pkg.add("))
 
     def test_manifest_versions(self):
         v = manifest_versions(self.MANIFEST)
-        self.assertEqual(v, {"CairoMakie": "0.15.17", "FFTW": "1.10.0"})
+        self.assertEqual(v, {"Plots": "0.15.17", "FFTW": "1.10.0"})
 
     def test_pinned_add_line(self):
         v = manifest_versions(self.MANIFEST)
         line = self.setup_line(code_cell("using FFTW"), versions=v)
         self.assertEqual(
             line,
-            'Pkg.add([Pkg.PackageSpec(name = "CairoMakie", version = "0.15.17"), '
+            'Pkg.add([Pkg.PackageSpec(name = "Plots", version = "0.15.17"), '
             'Pkg.PackageSpec(name = "FFTW", version = "1.10.0")])')
 
     def test_missing_version_is_an_error(self):
         with self.assertRaises(ValueError):
-            self.setup_line(code_cell("using Zeta"), versions={"CairoMakie": "0.15.17"})
+            self.setup_line(code_cell("using Zeta"), versions={"Plots": "0.15.17"})
 
     def test_real_manifest_pins_the_book_packages(self):
         root = os.path.join(os.path.dirname(__file__), "..")
         v = manifest_versions(open(os.path.join(root, "Manifest.toml")).read())
-        for name in ("CairoMakie", "FFTW"):
+        for name in ("Plots", "FFTW"):
             self.assertRegex(v[name], r"^\d+\.\d+\.\d+")
 
 
@@ -209,7 +209,7 @@ class TestCollapsedCallouts(unittest.TestCase):
                 "source": [l + "\n" for l in lines[:-1]] + [lines[-1]]}
 
     def run_nb(self, cell):
-        setup = code_cell("#| label: setup", "using CairoMakie, Plumbing")
+        setup = code_cell("#| label: setup", "using Plots, Plumbing")
         nb = make_self_contained(nb_with(setup, cell), PLUMBING)
         return "".join(nb["cells"][1]["source"])
 

@@ -8,7 +8,7 @@ from localize_notebooks import localize
 
 SETUP = ("import Pkg\n"
          "Pkg.activate(; temp = true)\n"
-         'Pkg.add([Pkg.PackageSpec(name = "CairoMakie", version = "0.15.17")])\n'
+         'Pkg.add([Pkg.PackageSpec(name = "Plots", version = "0.15.17")])\n'
          "module Plumbing\nend\n")
 
 
