@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -245,12 +245,9 @@ println("log-log slope: dft ", round(loglog_slope(t_dft, Ns); digits = 2), ", ff
 #| label: fig-timing
 #| fig-cap: "Time to compute an N-point transform by the direct sum and by the FFT (best of 20 runs for the FFT; best of 20 for the direct sum at N up to 512, one run above)."
 #| fig-alt: "Log-log axes, number of samples from 2^7 to 2^13 on the horizontal axis and time in seconds on the vertical axis. The direct-sum line (blue) is almost straight and steep, rising from about 0.4 milliseconds at N = 128 to between 1 and 3 seconds at N = 8192 (timings vary from run to run). The FFT line (orange) lies far below, from about 1e-5 seconds at N = 128 to somewhere between 8e-5 and 3e-4 seconds at N = 8192; it is nearly flat at the left and bends upward at the right. The legend sits at the upper left, clear of both lines."
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xlabel = "number of samples N", ylabel = "time (s)", xscale = log2, yscale = log10)
-scatterlines!(ax, Ns, t_dft; label = "direct sum")
-scatterlines!(ax, Ns, t_fft; label = "FFT")
-axislegend(ax; position = :lt)
-fig
+plot(Ns, t_dft; xlabel = "number of samples N", ylabel = "time (s)", xscale = :log2, xticks = Ns, yscale = :log10,
+     marker = :circle, label = "direct sum", legend = :topleft)
+plot!(Ns, t_fft; marker = :circle, label = "FFT")
 ```
 
 The direct sum has a slope near 2 (@fig-timing): doubling $N$ quadruples the time. The FFT's slope is far below 2, but its line is not
@@ -393,16 +390,12 @@ println("maxima of the product formula differ from the FFT's by at most ", maxim
 #| label: fig-double
 #| fig-cap: "Top: two point sources; the dashed lines mark mλL/d. Bottom: two slits of width 0.1 mm computed with the FFT, inside the single-slit sinc² envelope (red dashed)."
 #| fig-alt: "Two stacked panels with a common horizontal range of minus 12 to 12 millimetres. Top, two point sources: 13 equally spaced bright fringes, every peak at height 1, each peak on a dashed vertical line, with a partial rise at each edge. Bottom, two slits of finite width: fringes with the same spacing but heights that fall along a dashed red envelope, about 1.0, 0.87, 0.57 and 0.26 for the central and next three fringes on each side, then a small fringe near 7.4 millimetres of height about 0.06, almost no light near 9.5 millimetres where the envelope reaches zero, and a small rise again beyond. The fringe peaks sit just inside the envelope."
-fig = Figure(size = (640, 560))
-ax1 = Axis(fig[1, 1]; ylabel = "intensity (relative)", title = "two point sources")
-lines!(ax1, 1e3 .* y, I_pts)
-vlines!(ax1, 1e3 .* (-6:6) .* λ * L / d; color = :gray, linestyle = :dash)
-ax2 = Axis(fig[2, 1]; xlabel = "position on screen (mm)", ylabel = "intensity (relative)", title = "two slits of width 0.1 mm")
-lines!(ax2, 1e3 .* y2[win], I2[win]; label = "FFT")
-lines!(ax2, 1e3 .* y2[win], sinc_pi.(a .* y2[win] ./ (λ * L)) .^ 2; color = :red, linestyle = :dash, label = "sinc² envelope")
-xlims!(ax1, -12, 12); xlims!(ax2, -12, 12)
-axislegend(ax2; position = :rt)
-fig
+p1 = plot(1e3 .* y, I_pts; ylabel = "intensity (relative)", title = "two point sources", xlims = (-12, 12), label = "")
+vline!(p1, 1e3 .* (-6:6) .* λ * L / d; color = :gray, linestyle = :dash, label = "")
+p2 = plot(1e3 .* y2[win], I2[win]; xlabel = "position on screen (mm)", ylabel = "intensity (relative)",
+          title = "two slits of width 0.1 mm", xlims = (-12, 12), label = "FFT", legend = :topright)
+plot!(p2, 1e3 .* y2[win], sinc_pi.(a .* y2[win] ./ (λ * L)) .^ 2; color = :red, linestyle = :dash, label = "sinc² envelope")
+plot(p1, p2; layout = (2, 1), size = (700, 700))
 ```
 
 The FFT agrees with the product formula to $2.4\times10^{-4}$. @fig-double shows the two patterns, and the table shows the *missing order*: the fifth bright fringe
@@ -529,16 +522,16 @@ println("40 slits, direct sum with exact distances: FWHM ", round(1e6 * fwhm_cen
 #| label: fig-grating
 #| fig-cap: "Three panels, 2, 5 and 20 slits of width 0.1 mm and spacing 0.5 mm, in the same window; each is divided by its own maximum."
 #| fig-alt: "Three stacked panels from minus 6 to 6 millimetres. With 2 slits the pattern is a set of broad fringes of heights 1, 0.87, 0.57 and 0.26 at 0, 1.9, 3.8 and 5.7 millimetres on each side. With 5 slits the principal peaks are at the same places and heights but narrower, with three small bumps between neighbouring ones. With 20 slits the principal peaks are needle-thin at the same places and heights, with only tiny ripples between them."
-fig = Figure(size = (640, 600))
+panels = []
 for (row, Nslit) in enumerate((2, 5, 20))
     yg, Eg = fraunhofer(grating(Nslit; d, a, x = xg, dx), dx; λ, L)
     Ig = abs2.(Eg) ./ maximum(abs2.(Eg))
-    axk = Axis(fig[row, 1]; ylabel = "intensity", title = "$Nslit slits", xlabel = row == 3 ? "position on screen (mm)" : "")
     sel = abs.(yg) .< 6e-3
-    lines!(axk, 1e3 .* yg[sel], Ig[sel])
-    xlims!(axk, -6, 6)
+    pk = plot(1e3 .* yg[sel], Ig[sel]; ylabel = "intensity", title = "$Nslit slits", xlims = (-6, 6), label = "",
+              xlabel = row == 3 ? "position on screen (mm)" : "")
+    push!(panels, pk)
 end
-fig
+plot(panels...; layout = (3, 1), size = (700, 800))
 ```
 
 The width times the slit count stays near 1683 $\mu$m, the large-$N$ value (the 5-slit grating is 1.7% high, the others better: 0.886 is a large-$N$ limit),
@@ -617,15 +610,11 @@ println("ratios of successive errors: ", round.(err[1:end-1] ./ err[2:end]; digi
 #| fig-cap: "One slit of width 0.1 mm sampled every 25 µm (blue) against the exact sinc² (red dashed), log scale. The error is the wrapping of the pattern beyond the screen edge, not a plotting effect."
 #| fig-alt: "Log-scale intensity against screen position from minus 19 to 19 millimetres, vertical axis cut at 1e-5. A solid blue curve and a dashed red curve agree closely in the central peak and both drop out of the plot at about 9.5 millimetres, where the first zeros are. In the side lobes beyond, the blue curve is lower than the red: its first side lobe peaks at about 0.016 against about 0.047 for the red, and the blue curve leaves the plot near 18.3 millimetres, the red near 18.9. A legend at the upper right names the curves."
 yc_, Ic_ = slit_pattern(25e-6, 2^10)
-fig = Figure(size = (640, 420))
 println("first side lobe at dx = 25 µm: ", round(maximum(Ic_[9.6e-3 .< yc_ .< 18e-3]); sigdigits = 2), "; exact: ", round(sinc_pi(1.43)^2; sigdigits = 2))
-ax = Axis(fig[1, 1]; xlabel = "position on screen (mm)", ylabel = "intensity (relative)", yscale = log10)
 sel = abs.(yc_) .< 19e-3
-lines!(ax, 1e3 .* yc_[sel], max.(Ic_[sel], 1e-6); label = "dx = 25 µm")
-lines!(ax, 1e3 .* yc_[sel], max.(sinc_pi.(a .* yc_[sel] ./ (λ * L)) .^ 2, 1e-6); color = :red, linestyle = :dash, label = "exact")
-ylims!(ax, 1e-5, 2)
-axislegend(ax; position = :rt)
-fig
+plot(1e3 .* yc_[sel], max.(Ic_[sel], 1e-6); xlabel = "position on screen (mm)", ylabel = "intensity (relative)",
+     yscale = :log10, ylims = (1e-5, 2), label = "dx = 25 µm", legend = :topright)
+plot!(1e3 .* yc_[sel], max.(sinc_pi.(a .* yc_[sel] ./ (λ * L)) .^ 2, 1e-6); color = :red, linestyle = :dash, label = "exact")
 ```
 
 The error falls by a factor close to 4 for each halving (the printed ratios), and the screen half-width doubles with it. At 2 $\mu$m, the spacing
@@ -702,20 +691,16 @@ println("largest |FFT - Airy formula| along a row for |y| < 12 mm: ", dev)
 Er = fraunhofer2(A_rect, dx2; λ, L)[2]
 Ir = abs2.(Er) ./ maximum(abs2.(Er))
 Ic2 = abs2.(Ec2) ./ maximum(abs2.(Ec2))
-fig = Figure(size = (900, 330))
 box_ = abs.(yy) .< 10e-3
-for (col, (I, name)) in enumerate(((Ic2, "circle, D = 0.5 mm"), (Ir, "rectangle, 0.4 × 0.2 mm")))
-    axk = Axis(fig[1, col]; title = name, xlabel = "x (mm)", ylabel = col == 1 ? "y (mm)" : "", aspect = DataAspect())
-    heatmap!(axk, 1e3 .* yy[box_], 1e3 .* yy[box_], I[box_, box_] .^ 0.25; colormap = :magma)
-end
-ax = Axis(fig[1, 3]; xlabel = "position along a row (mm)", ylabel = "intensity", yscale = log10)
+hm = [heatmap(1e3 .* yy[box_], 1e3 .* yy[box_], (I[box_, box_] .^ 0.25)'; title = name, xlabel = "x (mm)",
+              ylabel = col == 1 ? "y (mm)" : "", color = :magma, aspect_ratio = :equal, colorbar = false)
+      for (col, (I, name)) in enumerate(((Ic2, "circle, D = 0.5 mm"), (Ir, "rectangle, 0.4 × 0.2 mm")))]
 r = abs.(yy) .< 12e-3
-lines!(ax, 1e3 .* yy[r], max.(I_row[r], 1e-7); label = "FFT")
-lines!(ax, 1e3 .* yy[r], max.(airy.(abs.(yy[r])), 1e-7); color = :red, linestyle = :dash, label = "Airy")
-vlines!(ax, 1e3 .* [-1, 1] .* 1.22 * λ * L / D; color = :gray, linestyle = :dot)
-ylims!(ax, 1e-6, 2)
-axislegend(ax; position = :rt)
-fig
+p3 = plot(1e3 .* yy[r], max.(I_row[r], 1e-7); xlabel = "position along a row (mm)", ylabel = "intensity",
+          yscale = :log10, ylims = (1e-6, 2), label = "FFT", legend = :topright)
+plot!(p3, 1e3 .* yy[r], max.(airy.(abs.(yy[r])), 1e-7); color = :red, linestyle = :dash, label = "Airy")
+vline!(p3, 1e3 .* [-1, 1] .* 1.22 * λ * L / D; color = :gray, linestyle = :dot, label = "")
+plot(hm..., p3; layout = (1, 3), size = (1500, 440), bottom_margin = 6Plots.mm)
 ```
 
 The FFT and the Airy formula agree to $4\times10^{-5}$ over 12 mm, which includes six dark rings at 2.32, 4.24, 6.15, 8.05, 9.95 and 11.85 mm (@fig-2d, right). About 84% of the light
