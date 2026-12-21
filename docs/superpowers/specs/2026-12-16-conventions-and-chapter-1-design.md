@@ -14,7 +14,7 @@ before chapter 2.
 |---|---|
 | Physics exposition | Brief recap plus a pointer to the matching Knight chapter. About a page of "paper" per chapter, with the equations the code needs. |
 | Code style | Explicit loop first, then grow into functions. Chapter 1 starts with named scalars and a visible `for` loop filling preallocated arrays, then wraps it in a function. A vector state `u = [x, v]` appears only when a chapter needs several variables (chapter 2). |
-| Figures and animation | Static CairoMakie figures. Animations (orbits, waves, FDTD) are rendered at build time with Makie's `record` to mp4 or GIF and embedded. No live/interactive plots. |
+| Figures and animation | Static Plots.jl figures (GR backend). Animations (orbits, waves, FDTD) are rendered at build time with Plots' `@animate` and `mp4` and embedded. No live/interactive plots. |
 | Notebooks | Downloadable notebooks are self-contained: the first cell sets up its own temporary environment and defines the figure theme inline. No `Plumbing` import, no repo clone needed. |
 | Solutions | Selected solutions appear in the book in a per-chapter fold-out (all predict-then-run answers, plus a few worked code solutions). A fuller set for instructors is kept outside the public site; that decision can wait. |
 
@@ -69,8 +69,8 @@ before chapter 2.
 Recorded after drafting; where this differs from A1 to A3, this section wins.
 
 - **Plumbing exports** `physics_theme`, `set_physics_theme!` and `video_html`.
-- **Animation.** Build the figure with Observables, write it with Makie's
-  `record` to a temporary mp4, then show it with `video_html(path; alt = ...)`,
+- **Animation.** Build the frames with `@animate`, write them with `mp4`
+  to a temporary file, then show it with `video_html(path; alt = ...)`,
   which embeds the bytes as a base64 data-URI `<video>` (no autoplay, no
   separate file). `fig-alt` has no effect on a video, so the description goes
   in `alt=` and in a paragraph of prose. First used in Chapter 6; also Chapter
@@ -79,7 +79,7 @@ Recorded after drafting; where this differs from A1 to A3, this section wins.
   `Project.toml`, and are detected from the chapter's `using`/`import` lines by
   `scripts/selfcontained.py`, which generates the exported notebook's setup
   cell. The only addition so far is FFTW, for Chapter 15. Chapters otherwise
-  use the standard library and CairoMakie.
+  use the standard library and Plots.
 - **Ideas index.** `appendices/ideas-index.qmd` has one line per chapter, in
   order, in the form `N. **Idea name** (Chapter K): @nte-slug.`, optionally
   followed by a sentence. Each chapter has exactly one `{#nte-slug ...}` callout
