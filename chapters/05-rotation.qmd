@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -233,21 +233,19 @@ cumulative(f, h) = vcat(0.0, h .* cumsum((f[1:end-1] .+ f[2:end]) ./ 2))
 lam_shapes = (("hoop", r -> r >= R - w ? 2π * r : 0.0, 1.0),
               ("disk", r -> 2π * r, 1.0),
               ("sphere", r -> 4π * r^2, 2 / 3))
-fig = Figure(size = (700, 320))
-ax1 = Axis(fig[1, 1]; xlabel = "r / R", ylabel = "mass inside r (fraction)")
-ax2 = Axis(fig[1, 2]; xlabel = "r / R", ylabel = "moment of inertia inside r (fraction)")
+p1 = plot(; xlabel = "r / R", ylabel = "mass inside r (fraction)", legend = :topleft)
+p2 = plot(; xlabel = "r / R", ylabel = "moment of inertia inside r (fraction)", legend = false)
 for (name, lam, factor) in lam_shapes
     dm = lam.(r_grid)
     M_in = cumulative(dm, h_grid)
     I_in = factor .* cumulative(r_grid .^ 2 .* dm, h_grid)
-    lines!(ax1, r_grid ./ R, M_in ./ M_in[end]; label = name)
-    lines!(ax2, r_grid ./ R, I_in ./ I_in[end])
+    plot!(p1, r_grid ./ R, M_in ./ M_in[end]; label = name)
+    plot!(p2, r_grid ./ R, I_in ./ I_in[end])
     j = findfirst(r_grid .>= R / 2)
     println(rpad(name, 7), "inside r = R/2: ", round(M_in[j] / M_in[end]; digits = 3), " of the mass, ",
             round(I_in[j] / I_in[end]; digits = 3), " of the moment of inertia")
 end
-axislegend(ax1; position = :lt)
-fig
+plot(p1, p2; layout = (1, 2), size = (1100, 440), left_margin = 6Plots.mm)
 ```
 
 Here the inner half of a disk's radius holds a quarter of its mass but only 6
@@ -368,44 +366,41 @@ end
 The hoop is last, as on paper. @fig-race shows the race. In the lower
 panel the objects are drawn at $t = 1.5$ s, each with one spoke to show how far
 it has turned. A circle is the points $(x + R\cos s,\ y + R\sin s)$ for $s$
-from 0 to $2\pi$. The new plotting functions are `vlines!`, the vertical twin
-of `hlines!`, `text!` for a label at a point, and `hideydecorations!` to remove
-a vertical axis with no meaning here (the objects are drawn at different heights
-only so that they do not overlap).
+from 0 to $2\pi$. The new plotting functions are `vline!`, the vertical twin
+of `hline!`, `annotate!` for a label at a point, and `yticks = false` to remove
+the tick marks of a vertical axis with no meaning here (the objects are drawn at
+different heights only so that they do not overlap). Two plots are combined into
+one figure with `plot(p1, p2; layout = ...)`.
 
 ```{julia}
 #| label: fig-race
 #| fig-cap: "Top: distance down the slope against time for the three objects (constrained model, dt = 1 ms); the dashed line is the end of the 3 m ramp. Bottom: the same three objects at t = 1.5 s, each with one spoke showing how far it has turned."
 #| fig-alt: "Two stacked plots. The top plot shows distance down the slope in meters against time from 0 to 2.4 s, with a horizontal dashed gray line at 3 m. Three smooth curves start at the origin and curve upward. The sphere (green) is highest throughout, the disk (orange) lies just below it, and the hoop (blue) is clearly lowest. They cross the dashed line at about 1.82 s (sphere), 1.88 s (disk) and 2.16 s (hoop). The legend is in the lower right. The bottom plot has equal scales, no vertical axis, and a dashed vertical line at 3 m on the right. It shows three circles in separate rows labelled hoop (top), disk and sphere (bottom), each with one spoke, drawn at the full radius, from its centre to the rim. The hoop's center is at about 1.44 m, the disk's at about 1.90 m and the sphere's at about 2.04 m."
 cols = [:royalblue, :darkorange, :seagreen]
-fig = Figure(size = (700, 520))
-ax1 = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "distance down the slope (m)")
+p1 = plot(; xlabel = "t (s)", ylabel = "distance down the slope (m)",
+          xlims = (0, 2.4), ylims = (0, 3.4), legend = :bottomright)
 for (j, (name, k)) in enumerate(objects)
     t, u = runs[j]
-    lines!(ax1, t, u[1, :]; label = name)
+    plot!(p1, t, u[1, :]; label = name, color = cols[j])
 end
-hlines!(ax1, [L]; color = :gray, linestyle = :dash)
-xlims!(ax1, 0, 2.4)
-ylims!(ax1, 0, 3.4)
-axislegend(ax1; position = :rb)
+hline!(p1, [L]; color = :gray, linestyle = :dash, label = "")
 
 t_snap = 1.5
 i_snap = round(Int, t_snap / dt) + 1
-ax2 = Axis(fig[2, 1]; xlabel = "distance down the slope (m)", aspect = DataAspect())
-hideydecorations!(ax2)
+p2 = plot(; xlabel = "distance down the slope (m)", xlims = (0, 3.2), ylims = (0, 0.9),
+          aspect_ratio = :equal, yticks = false, legend = false)
 circle = range(0, 2π; length = 100)
 for (j, (name, k)) in enumerate(objects)
     t, u = runs[j]
     x, v, θ, ω = u[:, i_snap]
     yc = 0.3 * (3 - j) + 0.15
-    lines!(ax2, x .+ R .* cos.(circle), yc .+ R .* sin.(circle); color = cols[j])
-    lines!(ax2, [x, x + R * cos(-θ)], [yc, yc + R * sin(-θ)]; color = cols[j])
-    text!(ax2, 0.02, yc; text = name, align = (:left, :center))
+    plot!(p2, x .+ R .* cos.(circle), yc .+ R .* sin.(circle); color = cols[j])
+    plot!(p2, [x, x + R * cos(-θ)], [yc, yc + R * sin(-θ)]; color = cols[j])
+    annotate!(p2, 0.02, yc, text(name, 11, :left))
     println(rpad(name, 7), "at t = ", t_snap, " s: x = ", round(x; digits = 3), " m, θ = ", round(θ; digits = 2), " rad")
 end
-vlines!(ax2, [L]; color = :gray, linestyle = :dash)
-xlims!(ax2, 0, 3.2)
-fig
+vline!(p2, [L]; color = :gray, linestyle = :dash)
+plot(p1, p2; layout = grid(2, 1; heights = [0.65, 0.35]), size = (700, 760))
 ```
 
 This model contains the rolling condition and the closed form for $a$, so its
@@ -763,17 +758,15 @@ on the flat is it a conservation law.
 #| label: fig-spin
 #| fig-cap: "A solid disk set down with a spin of 30 rad/s on a flat floor. Solid lines are the speed v of the centre; dashed lines are the rim speed ωR. They meet and then stay together (rolling) at the same final speed, 1.0 m/s (dotted line), whether the friction coefficient is 0.1 or 0.4; only the time to get there changes."
 #| fig-alt: "A line plot of speed in meters per second against time from 0 to 2 s. Solid lines show the speed v of the centre, dashed lines show the rim speed ωR, blue for μ = 0.1 and orange for μ = 0.4. Each v line rises in a straight line from 0 and each ωR line falls in a straight line from 3 m/s, until they meet at 1 m/s. The orange pair meets at about 0.25 s and the blue pair at about 1.0 s. After that all four lines lie together on a flat dotted gray line at 1 m/s up to 2 s. The legend is in the upper right."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "speed (m/s)")
+p = plot(; xlabel = "t (s)", ylabel = "speed (m/s)", legend = :topright)
 cols_mu = [:royalblue, :darkorange]
 for (i, μ_floor) in enumerate((0.1, 0.4))
     t, u = roll(k_disk; μ = μ_floor, c = c_stiff, dt = dt_f, tmax = 2.0, incline = 0.0, ω0 = ω0)
-    lines!(ax, t, u[2, :]; color = cols_mu[i], label = "v, μ = $μ_floor")
-    lines!(ax, t, R .* u[4, :]; color = cols_mu[i], linestyle = :dash, label = "ωR, μ = $μ_floor")
+    plot!(p, t, u[2, :]; color = cols_mu[i], label = "v, μ = $μ_floor")
+    plot!(p, t, R .* u[4, :]; color = cols_mu[i], linestyle = :dash, label = "ωR, μ = $μ_floor")
 end
-hlines!(ax, [R * ω0 * k_disk / (1 + k_disk)]; color = :gray, linestyle = :dot)
-axislegend(ax; position = :rt)
-fig
+hline!(p, [R * ω0 * k_disk / (1 + k_disk)]; color = :gray, linestyle = :dot, label = "")
+p
 ```
 
 ::: {.callout-note title="Exercise 5.5"}
@@ -882,15 +875,13 @@ about 0.56 J lost to heat in the sliding, as the printout below the loop shows).
 #| label: fig-scan
 #| fig-cap: "Time to cover the ramp against the friction coefficient. Curves are the closed-form prediction (sliding below the critical μ, rolling above); dots are the simulation."
 #| fig-alt: "A plot of time to finish in seconds against friction coefficient μ from 0 to 0.2, with three curves (hoop blue, disk orange, sphere green) and dots on them from the simulation. At μ = 0 all three curves start together at about 1.54 s and rise along one curve, so that only the green one is visible. The sphere curve turns flat at about 1.82 s near μ = 0.077. The disk curve continues rising a little further and turns flat at about 1.88 s near μ = 0.089. The hoop curve continues rising to about 2.16 s near μ = 0.133 and then stays flat. The dots lie on the curves. The legend is in the lower right, where nothing is plotted."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "friction coefficient μ", ylabel = "time to finish (s)")
+p = plot(; xlabel = "friction coefficient μ", ylabel = "time to finish (s)", legend = :bottomright)
 μ_fine = 0:0.001:0.2
 for (j, (name, k)) in enumerate(objects)
-    lines!(ax, μ_fine, [t_predicted(k, μ_try) for μ_try in μ_fine]; label = name, color = cols[j])
-    scatter!(ax, μ_values[1:4:end], t_scan[j, 1:4:end]; color = cols[j], markersize = 7)
+    plot!(p, μ_fine, [t_predicted(k, μ_try) for μ_try in μ_fine]; label = name, color = cols[j])
+    scatter!(p, μ_values[1:4:end], t_scan[j, 1:4:end]; color = cols[j], markersize = 5, label = "")
 end
-axislegend(ax; position = :rb)
-fig
+p
 ```
 
 ### Different shapes, same race
