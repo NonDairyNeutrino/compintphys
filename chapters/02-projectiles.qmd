@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -338,18 +338,16 @@ fast the ball is going on landing.
 #| fig-cap: "Trajectories of the same 40 m/s, 45 degree launch with no drag, linear drag and quadratic drag, computed with the Euler method at dt = 0.001 s."
 #| fig-alt: "Three arcs on axes of x from 0 to about 165 meters and y from 0 to about 42 meters, all starting together at the origin. The blue no-drag arc is a symmetric parabola that peaks near x = 80, y = 41 and lands at about x = 163. The orange linear-drag arc peaks near x = 46, y = 27 and lands at about x = 77. The green quadratic-drag arc peaks near x = 50, y = 29 and lands at about x = 91. The two drag arcs begin close to the blue arc and then fall away from it, and each falls more steeply than it rises. The legend sits in the empty upper right corner."
 dt = 0.001
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)")
+p = plot(; xlabel = "x (m)", ylabel = "y (m)", legend = :topright, xlims = (0, 200))
 for (accel, name) in [(accel_free, "no drag"), (accel_lin, "linear drag"), (accel_quad, "quadratic drag")]
     t, u = launch(accel; speed = speed0, angle = angle0, dt = dt, tmax = 10.0)
     i, t_land, x_land = landing(t, u)
     println(name, ": lands at x = ", round(x_land; digits = 1), " m after ",
             round(t_land; digits = 2), " s, apex ", round(maximum(u[2, :]); digits = 1),
             " m, landing speed ", round(hypot(u[3, i], u[4, i]); digits = 1), " m/s")
-    lines!(ax, u[1, 1:i-1], u[2, 1:i-1]; label = name)
+    plot!(p, u[1, 1:i-1], u[2, 1:i-1]; label = name)
 end
-axislegend(ax; position = :rt)
-fig
+p
 ```
 
 Drag does what we expect. The apex drops from 40.8 m to 27.5 m (linear) or
@@ -489,14 +487,12 @@ i99 = findfirst(-u[4, :] .>= 0.99vt)
 i99l = findfirst(-ul[4, :] .>= 0.99vt)
 println("99% of terminal speed reached at t = ", round(t[i99]; digits = 2), " s (quadratic), ",
         round(t[i99l]; digits = 2), " s (linear)")
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "downward speed (m/s)")
-lines!(ax, t, -u[4, :]; label = "quadratic drag")
-lines!(ax, t, -ul[4, :]; label = "linear drag")
-lines!(ax, t, -v_exact; color = :black, linestyle = :dot, label = "tanh formula")
-hlines!(ax, [vt]; color = :gray, linestyle = :dash)
-axislegend(ax; position = :rb)
-fig
+p = plot(t, -u[4, :]; xlabel = "t (s)", ylabel = "downward speed (m/s)",
+         label = "quadratic drag", legend = :bottomright)
+plot!(p, t, -ul[4, :]; label = "linear drag")
+plot!(p, t, -v_exact; color = :black, linestyle = :dot, label = "tanh formula")
+hline!(p, [vt]; color = :gray, linestyle = :dash, label = "")
+p
 ```
 
 @fig-terminal shows the tanh formula lying on top of the blue
@@ -636,15 +632,14 @@ println("no drag: error ~ dt^", round(slope(errs_free); digits = 3))
 println("quadratic drag: error ~ dt^", round(slope(errs_quad); digits = 3))
 @assert abs(slope(errs_free) - 1) < 0.05
 @assert abs(slope(errs_quad) - 1) < 0.05
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|range error| (m)", xscale = log10, yscale = log10,
-          xticks = ([0.001, 0.01, 0.1], ["0.001", "0.01", "0.1"]),
-          yticks = ([0.01, 0.1, 1.0], ["0.01", "0.1", "1"]))
-scatterlines!(ax, dts, abs.(errs_free); label = "no drag (exact answer)")
-scatterlines!(ax, dts, abs.(errs_quad); label = "quadratic drag (reference run)")
-lines!(ax, dts, 2 * abs(errs_free[1]) .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
-axislegend(ax; position = :lt)
-fig
+p = plot(dts, abs.(errs_free); xlabel = "dt (s)", ylabel = "|range error| (m)",
+         xscale = :log10, yscale = :log10, marker = :circle,
+         xticks = ([0.001, 0.01, 0.1], ["0.001", "0.01", "0.1"]),
+         yticks = ([0.01, 0.1, 1.0], ["0.01", "0.1", "1"]),
+         label = "no drag (exact answer)", legend = :topleft)
+plot!(p, dts, abs.(errs_quad); marker = :circle, label = "quadratic drag (reference run)")
+plot!(p, dts, 2 * abs(errs_free[1]) .* dts ./ dts[1]; color = :gray, linestyle = :dash, label = "slope 1")
+p
 ```
 
 The slope is what Chapter 1 taught us to read: the exponent $p$ in error
@@ -731,7 +726,7 @@ the angle that gave it.
 ```{julia}
 #| label: fig-angle
 #| fig-cap: "Range against launch angle for a 40 m/s launch, with no drag, linear drag and quadratic drag (dt = 0.001 s)."
-#| fig-alt: "Range in meters against launch angle from 5 to 85 degrees, with three arch-shaped curves. The blue no-drag arch is the highest and is symmetric about 45 degrees, peaking at about 163 meters. The green quadratic-drag arch peaks at about 91 meters near 40 degrees and is much flatter. The orange linear-drag arch peaks at about 81 meters near 35 degrees and lies below the green one, except at the smallest angles where the two curves almost coincide. Both drag arches fall off more steeply on the left of their peaks than on the right. The legend sits in the empty upper left corner."
+#| fig-alt: "Range in meters against launch angle from 5 to 85 degrees, with three arch-shaped curves. The blue no-drag arch is the highest and is symmetric about 45 degrees, peaking at about 163 meters. The green quadratic-drag arch peaks at about 91 meters near 40 degrees and is much flatter. The orange linear-drag arch peaks at about 81 meters near 35 degrees and lies below the green one, except at the smallest angles where the two curves almost coincide. Both drag arches fall off more steeply on the left of their peaks than on the right. The legend sits in the empty lower middle."
 function range_at(accel, angle; speed = speed0, dt = 0.001)
     t, u = launch(accel; speed = speed, angle = angle, dt = dt, tmax = 20.0)
     return landing(t, u)[3]
@@ -748,13 +743,11 @@ for a in [30.0, 35.0, 40.0, 45.0, 50.0]
     t, u = launch(accel_quad; speed = speed0, angle = a, dt = 0.001, tmax = 20.0)
     println("quadratic drag, ", a, " degrees: flight time ", round(landing(t, u)[2]; digits = 2), " s")
 end
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "launch angle (degrees)", ylabel = "range (m)")
-lines!(ax, angles, R_free_a; label = "no drag")
-lines!(ax, angles, R_lin_a; label = "linear drag")
-lines!(ax, angles, R_quad_a; label = "quadratic drag")
-axislegend(ax; position = :lt)
-fig
+p = plot(angles, R_free_a; xlabel = "launch angle (degrees)", ylabel = "range (m)",
+         label = "no drag", legend = :bottom)
+plot!(p, angles, R_lin_a; label = "linear drag")
+plot!(p, angles, R_quad_a; label = "quadratic drag")
+p
 ```
 
 Without drag the best angle is 45 degrees, as the formula says. With drag it
@@ -812,12 +805,10 @@ println("best angle from the first point below the ground: ", fine[argmax(R_raw)
 println("best angle from the interpolated landing point:   ", fine[argmax(R_int)], " degrees")
 turns(R) = count(differences(R)[1:end-1] .* differences(R)[2:end] .< 0)
 println("direction changes along the curve: raw ", turns(R_raw), ", interpolated ", turns(R_int))
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "launch angle (degrees)", ylabel = "range (m)")
-scatterlines!(ax, fine, R_raw; label = "first point below the ground")
-scatterlines!(ax, fine, R_int; label = "interpolated")
-axislegend(ax; position = :lb)
-fig
+p = plot(fine, R_raw; xlabel = "launch angle (degrees)", ylabel = "range (m)", marker = :circle,
+         label = "first point below the ground", legend = :bottomleft)
+plot!(p, fine, R_int; marker = :circle, label = "interpolated")
+p
 ```
 
 The ragged blue curve in @fig-jagged is the first-point-below-the-ground
