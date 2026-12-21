@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -310,17 +310,12 @@ function cn_norms_run(F, B, psi; nsteps, dx)
 end
 cn_norms = cn_norms_run(F, B, psi; nsteps = 40, dx)
 println("CN norm^2 over 40 steps: min ", minimum(cn_norms), ", max ", maximum(cn_norms))
-fig = Figure(size = (900, 380))
-ax1 = Axis(fig[1, 1]; xlabel = "step number", ylabel = "norm squared", yscale = log10, title = "norm, dt = 0.1 fs")
-lines!(ax1, 1:40, Eu; label = "explicit Euler")
-lines!(ax1, 1:40, cn_norms; label = "Crank-Nicolson")
-axislegend(ax1; position = :lt)
-ax2 = Axis(fig[1, 2]; xlabel = "t (fs)", ylabel = "width sigma (nm)", title = "free packet, sigma0 = 1 nm")
+p1 = plot(1:40, Eu; xlabel = "step number", ylabel = "norm squared", yscale = :log10, title = "norm, dt = 0.1 fs", label = "explicit Euler", legend = :topleft)
+plot!(p1, 1:40, cn_norms; label = "Crank-Nicolson")
 tt = 0:0.5:25
-lines!(ax2, tt, sigma_exact.(tt; sigma0 = 1.0); label = "spreading law")
-scatter!(ax2, ts, w_sim; color = :darkorange, label = "simulation")
-axislegend(ax2; position = :lt)
-fig
+p2 = plot(tt, sigma_exact.(tt; sigma0 = 1.0); xlabel = "t (fs)", ylabel = "width sigma (nm)", title = "free packet, sigma0 = 1 nm", label = "spreading law", legend = :topleft)
+scatter!(p2, ts, w_sim; color = :darkorange, label = "simulation")
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 ::: {.callout-note title="Exercise 19.4"}
@@ -374,13 +369,10 @@ An error that quarters when the step halves has slope 2. The $\mathrm{d}x$ ratio
 #| label: fig-conv
 #| fig-cap: "Error of the simulated free packet against the exact solution (L2 norm) against the time step (dx = 0.01 nm) and the grid spacing (dt = 0.01 fs), on logarithmic axes. The dashed line has slope 2 and is anchored at the smallest dx point."
 #| fig-alt: "Log-log axes, error against step. Two lines slope up to the right. The orange dx line runs from about 0.016 at dx = 0.02 nm to about 0.89 at 0.16 nm, and lies on a dashed gray slope-2 guide at its three smallest points, with the largest-dx point (0.89) slightly below the guide. The blue dt line lies lower and to the right, from about 0.013 at dt = 0.05 fs to about 0.56 at 0.4 fs, with a slightly shallower slope between its two smallest points. The legend sits at the upper left."
-fig = Figure(size = (560, 400))
-ax = Axis(fig[1, 1]; xscale = log10, yscale = log10, xlabel = "step (dt in fs, dx in nm)", ylabel = "error against exact packet")
-scatterlines!(ax, dts, errs_dt; label = "dt (dx = 0.01 nm)")
-scatterlines!(ax, dxs, errs_dx; label = "dx (dt = 0.01 fs)")
-lines!(ax, [0.02, 0.4], errs_dx[end] .* ([0.02, 0.4] ./ 0.02) .^ 2; color = :gray, linestyle = :dash, label = "slope 2")
-axislegend(ax; position = :lt)
-fig
+p = plot(dts, errs_dt; xscale = :log10, yscale = :log10, xlabel = "step (dt in fs, dx in nm)", ylabel = "error against exact packet", marker = :circle, label = "dt (dx = 0.01 nm)", legend = :topleft)
+plot!(p, dxs, errs_dx; marker = :circle, label = "dx (dt = 0.01 fs)")
+plot!(p, [0.02, 0.4], errs_dx[end] .* ([0.02, 0.4] ./ 0.02) .^ 2; color = :gray, linestyle = :dash, label = "slope 2")
+p
 ```
 
 ::: {.callout-note title="Exercise 19.5"}
@@ -500,14 +492,15 @@ function snapshots(F, B, psi, times; dt)
 end
 snaps = snapshots(Fs, Bs, gaussian_packet(xs; x0 = -40.0, k0 = k_of_E(E_snap), sigma = 6.0, dx = dx_s), snap_times; dt = dt_s)
 println("snapshot times (fs): ", round.(snap_times; digits = 1), "; probability right of the barrier at the last: ", round(sum(snaps[end][xs .> 0]) * dx_s; digits = 4), "; left: ", round(sum(snaps[end][xs .< 0]) * dx_s; digits = 4))
-fig = Figure(size = (800, 640))
+panels = []
 for (i, tsn) in enumerate(snap_times)
-    ax = Axis(fig[i, 1]; ylabel = "|psi|^2 (1/nm)", title = "t = " * string(round(tsn; digits = 0)) * " fs", xlabel = i == 3 ? "x (nm)" : "")
-    i == 2 ? xlims!(ax, -15, 5) : xlims!(ax, -70, 70)
-    vspan!(ax, -barrier_a / 2, barrier_a / 2; color = (:gray, 0.6))
-    lines!(ax, xs, snaps[i])
+    xr = i == 2 ? (-15, 5) : (-70, 70)
+    pi_ = plot(; ylabel = "|psi|^2 (1/nm)", title = "t = " * string(round(tsn; digits = 0)) * " fs", xlabel = i == 3 ? "x (nm)" : "", xlims = xr, legend = false)
+    vspan!(pi_, [-barrier_a / 2, barrier_a / 2]; color = :gray, alpha = 0.6)
+    plot!(pi_, xs, snaps[i]; color = :royalblue)
+    push!(panels, pi_)
 end
-fig
+plot(panels...; layout = (3, 1), size = (700, 900))
 ```
 
 ### Tunneling against width
@@ -538,19 +531,14 @@ $T$ falls from 0.40 at 0.2 nm to $1.9\times10^{-5}$ at 1.2 nm, a factor of about
 #| label: fig-transmission
 #| fig-cap: "Transmission probability from the simulation (orange dots) and the exact plane-wave formula (blue line) on logarithmic axes. Left: against energy for a 0.5 nm, 2 eV barrier. Right: against barrier width at 1 eV; the dashed gray line is the large-a asymptote with slope -2 kappa, anchored at the last point."
 #| fig-alt: "Two panels with logarithmic vertical axes. Left: a blue curve of T against E from 0.2 to 4 eV, rising from about 0.002 at the left to about 1 near 3.5 eV and dipping slightly to about 0.97 at 4 eV; thirteen orange dots lie on it; legend at the lower right. Right: T against barrier width from 0.1 to 1.3 nm, falling from about 0.78 to about 0.00002, nearly straight on this axis beyond 0.5 nm; six orange dots lie on the curve, and a dashed gray line of the asymptote overlaps the curve at large width and lies above it at the smallest widths; legend at the upper right."
-fig = Figure(size = (900, 380))
-axT = Axis(fig[1, 1]; xlabel = "E (eV)", ylabel = "T", yscale = log10, title = "a = 0.5 nm, V0 = 2 eV")
 Efine = range(0.2, 4.0, length = 400)
-lines!(axT, Efine, [T_exact(E; V0, a = barrier_a) for E in Efine]; label = "plane wave, exact")
-scatter!(axT, Es, T_sim; color = :darkorange, label = "packet, simulated")
-axislegend(axT; position = :rb)
-axW = Axis(fig[1, 2]; xlabel = "barrier width a (nm)", ylabel = "T", yscale = log10, title = "E0 = 1 eV")
+pT = plot(Efine, [T_exact(E; V0, a = barrier_a) for E in Efine]; xlabel = "E (eV)", ylabel = "T", yscale = :log10, title = "a = 0.5 nm, V0 = 2 eV", label = "plane wave, exact", legend = :bottomright)
+scatter!(pT, Es, T_sim; color = :darkorange, label = "packet, simulated")
 afine = range(0.1, 1.3, length = 100)
-lines!(axW, afine, [T_exact(1.0; V0, a) for a in afine]; label = "plane wave, exact")
-lines!(axW, afine, Tw_plane[end] .* exp.(-2kappa1 .* (afine .- widths[end])); color = :gray, linestyle = :dash, label = "slope -2 kappa")
-scatter!(axW, widths, Tw_sim; color = :darkorange, label = "packet, simulated")
-axislegend(axW; position = :rt)
-fig
+pW = plot(afine, [T_exact(1.0; V0, a) for a in afine]; xlabel = "barrier width a (nm)", ylabel = "T", yscale = :log10, title = "E0 = 1 eV", label = "plane wave, exact", legend = :topright)
+plot!(pW, afine, Tw_plane[end] .* exp.(-2kappa1 .* (afine .- widths[end])); color = :gray, linestyle = :dash, label = "slope -2 kappa")
+scatter!(pW, widths, Tw_sim; color = :darkorange, label = "packet, simulated")
+plot(pT, pW; layout = (1, 2), size = (1100, 440))
 ```
 
 ### A narrow packet
