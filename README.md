@@ -105,7 +105,7 @@ Downloaded notebooks are self-contained: their first cell creates a
 temporary Julia environment, so no repo clone is needed. You need Julia and a
 Jupyter front end with the Julia kernel (IJulia, or VS Code with the Julia
 extension). The first run takes several minutes, because the first cell
-installs and precompiles CairoMakie. Each package is pinned to the exact
+installs and precompiles Plots. Each package is pinned to the exact
 version in `Manifest.toml` (by `scripts/export_notebooks.sh`), so a later
 release cannot change a notebook's behaviour; when you update the book's
 dependencies, re-export the notebooks. The notebooks use the `julia-1.13`

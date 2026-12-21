@@ -33,11 +33,11 @@ RUN python3 -m venv /home/physics/venv \
 
 # The book's pinned Julia environment, installed and precompiled. The exported
 # notebooks create a temporary environment with exactly these versions, so they
-# reuse this precompiled cache instead of rebuilding CairoMakie on first run.
+# reuse this precompiled cache instead of rebuilding Plots on first run.
 COPY --chown=physics Project.toml Manifest.toml /home/physics/compintphys/
 COPY --chown=physics src/ /home/physics/compintphys/src/
 RUN julia --project=/home/physics/compintphys -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()' \
- && julia --project=/home/physics/compintphys -e 'using CairoMakie, FFTW'
+ && julia --project=/home/physics/compintphys -e 'using Plots, FFTW'
 
 # The Julia kernel for JupyterLab (named julia-1.13, as the notebooks expect).
 RUN julia -e 'using Pkg; Pkg.add("IJulia"); using IJulia; installkernel("Julia")'

@@ -1,28 +1,35 @@
 using Test
-using CairoMakie
+using Plots
 using Plumbing
 
 @testset "Plumbing" begin
     @testset "theme" begin
-        @test physics_theme() isa Makie.Attributes
+        @test physics_theme() isa NamedTuple
     end
 
     @testset "theme renders a figure" begin
-        fig = with_theme(physics_theme()) do
-            f = Figure()
-            ax = Axis(f[1, 1]; xlabel = "t (s)", ylabel = "x (m)")
-            lines!(ax, 0:0.1:1, sin.(0:0.1:1))
-            f
-        end
+        set_physics_theme!()
+        p = plot(0:0.1:1, sin.(0:0.1:1); xlabel = "t (s)", ylabel = "x (m)")
         path = joinpath(mktempdir(), "test.png")
-        save(path, fig)
+        savefig(p, path)
         @test isfile(path)
+        @test filesize(path) > 0
+        default(; size = (600, 400), dpi = 100)  # restore a plain default
+    end
+
+    @testset "field_arrows draws and colours" begin
+        x = repeat(-1:1.0, 3); y = repeat(-1:1.0, inner = 3)
+        p = field_arrows(x, y, -y, x; scale = 0.3, color = hypot.(x, y), colorbar_title = "|F|")
+        @test p isa Plots.Plot
+        @test field_arrows(x, y, -y, x; scale = 0.3) isa Plots.Plot
+        path = joinpath(mktempdir(), "arrows.png")
+        savefig(p, path)
         @test filesize(path) > 0
     end
 
     @testset "set_physics_theme! runs" begin
         @test set_physics_theme!() === nothing
-        set_theme!()  # restore defaults
+        default(; size = (600, 400), dpi = 100)
     end
 
     @testset "video_html embeds the file" begin
