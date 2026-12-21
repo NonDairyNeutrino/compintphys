@@ -2,7 +2,7 @@
 
 ```{julia}
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -67,10 +67,7 @@ Here is the style of figure used throughout the book:
 
 ```{julia}
 t = 0:0.05:2π
-fig = Figure()
-ax = Axis(fig[1, 1]; xlabel = "t (s)", ylabel = "x (m)")
-lines!(ax, t, sin.(t))
-fig
+plot(t, sin.(t); xlabel = "t (s)", ylabel = "x (m)", label = "")
 ```
 
 The book is released under CC0: copy, adapt, and share freely.
