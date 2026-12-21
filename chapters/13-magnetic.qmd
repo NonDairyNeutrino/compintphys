@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -248,21 +248,18 @@ as we will see), not that the orbit is right. The honest tests come below.
 ```{julia}
 #| label: fig-gyro-spiral
 #| fig-cap: "Euler's method and the Boris method for an electron circling in a 1 mT field, five gyrations at ω dt = 0.1. Left: the paths in the xy plane against the exact circle (dashed gray). Right: kinetic energy relative to its starting value on a logarithmic axis; the black dots are (1 + (ω dt)²)ⁿ."
-#| fig-alt: "Left panel, equal-scale axes in millimetres from about minus 25 to 27. A blue spiral starts on a dashed gray circle of radius 5.7 millimetres at the centre and winds outward through five turns to a radius of about 27 millimetres. An orange circle lies on the dashed circle and stays there; the gray shows as dashes on either side of the orange line. Right panel, kinetic energy over initial on a logarithmic axis with ticks at 1, 2, 5, 10 and 20, against time in gyrations from 0 to 5. A blue line rises in a straight line from 1 to about 22.7 and black dots lie on it. An orange line stays at 1. Each panel has its legend below it."
+#| fig-alt: "Left panel, equal-scale axes in millimetres from about minus 25 to 27. A blue spiral starts on a dashed gray circle of radius 5.7 millimetres at the centre and winds outward through five turns to a radius of about 27 millimetres. An orange circle lies on the dashed circle and stays there; the gray shows as dashes on either side of the orange line. Right panel, kinetic energy over initial on a logarithmic axis with ticks at 1, 2, 5, 10 and 20, against time in gyrations from 0 to 5. A blue line rises in a straight line from 1 to about 22.7 and black dots lie on it. An orange line stays at 1. Each panel has a legend inside it."
 tt = (0:nsteps) * dt / T_g
-fig = Figure(size = (760, 380))
-ax1 = Axis(fig[1, 1]; xlabel = "x (mm)", ylabel = "y (mm)", aspect = DataAspect())
 θc = range(0, 2π, length = 200)
-lines!(ax1, r_g * cos.(θc) * 1e3, r_g * sin.(θc) * 1e3; color = :gray, linestyle = :dash, linewidth = 6, label = "exact circle")
-lines!(ax1, Xe[1, :] * 1e3, Xe[2, :] * 1e3; label = "Euler")
-lines!(ax1, Xb[1, :] * 1e3, Xb[2, :] * 1e3; label = "Boris", linewidth = 2, color = :orange)
-Legend(fig[2, 1], ax1; orientation = :horizontal)
-ax2 = Axis(fig[1, 2]; xlabel = "t / T", ylabel = "kinetic energy / initial", yscale = log10, yticks = [1, 2, 5, 10, 20])
-lines!(ax2, tt, (speeds(Ve) ./ speed) .^ 2; label = "Euler")
-lines!(ax2, tt, (speeds(Vb) ./ speed) .^ 2; label = "Boris", color = :orange)
-scatter!(ax2, tt[1:20:end], (1 + (ω * dt)^2) .^ (0:20:nsteps); color = :black, markersize = 6, label = "(1 + (ω dt)²)ⁿ")
-Legend(fig[2, 2], ax2; orientation = :horizontal)
-fig
+p1 = plot(r_g * cos.(θc) * 1e3, r_g * sin.(θc) * 1e3; color = :gray, linestyle = :dash, linewidth = 6, label = "exact circle",
+          xlabel = "x (mm)", ylabel = "y (mm)", aspect_ratio = :equal, legend = :topright)
+plot!(p1, Xe[1, :] * 1e3, Xe[2, :] * 1e3; label = "Euler", color = :royalblue)
+plot!(p1, Xb[1, :] * 1e3, Xb[2, :] * 1e3; label = "Boris", linewidth = 2, color = :darkorange)
+p2 = plot(tt, (speeds(Ve) ./ speed) .^ 2; label = "Euler", xlabel = "t / T", ylabel = "kinetic energy / initial",
+          yscale = :log10, yticks = ([1, 2, 5, 10, 20], ["1", "2", "5", "10", "20"]), legend = :topleft)
+plot!(p2, tt, (speeds(Vb) ./ speed) .^ 2; label = "Boris", color = :darkorange)
+scatter!(p2, tt[1:20:end], (1 + (ω * dt)^2) .^ (0:20:nsteps); color = :black, markersize = 4, label = "(1 + (ω dt)²)ⁿ")
+plot(p1, p2; layout = (1, 2), size = (1100, 480))
 ```
 
 @fig-gyro-spiral shows it. Euler's electron starts on the circle and spirals out for
@@ -465,19 +462,14 @@ end
 ```{julia}
 #| label: fig-gyro-longrun
 #| fig-cap: "A thousand gyrations at 20 steps per gyration. Left: kinetic energy for RK4 and Boris relative to the start. Right: how far each method's position lags the true orbit, in gyrations."
-#| fig-alt: "Left panel, kinetic energy over initial against gyrations from 0 to 1000, vertical range 0.7 to 1.05. A blue line for RK4 falls smoothly, bending slightly, from 1.0 to about 0.77 at 1000 gyrations. An orange line for Boris is flat at 1.0. Right panel, phase error in gyrations against gyrations. The orange Boris line falls in a straight line from 0 to about minus 8.1 at 1000 gyrations. The blue RK4 line stays near 0 on this scale and ends at about minus 0.08. Each panel has its legend below it."
+#| fig-alt: "Left panel, kinetic energy over initial against gyrations from 0 to 1000, vertical range 0.7 to 1.05. A blue line for RK4 falls smoothly, bending slightly, from 1.0 to about 0.77 at 1000 gyrations. An orange line for Boris is flat at 1.0. Right panel, phase error in gyrations against gyrations. The orange Boris line falls in a straight line from 0 to about minus 8.1 at 1000 gyrations. The blue RK4 line stays near 0 on this scale and ends at about minus 0.08. Each panel has a legend inside it."
 tg = (0:n) * dt / T_g
-fig = Figure(size = (760, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "gyrations", ylabel = "kinetic energy / initial")
-lines!(ax1, tg, (speeds(Vr) ./ speed) .^ 2; label = "RK4")
-lines!(ax1, tg, (speeds(Vq) ./ speed) .^ 2; label = "Boris", color = :orange)
-ylims!(ax1, 0.7, 1.05)
-Legend(fig[2, 1], ax1; orientation = :horizontal)
-ax2 = Axis(fig[1, 2]; xlabel = "gyrations", ylabel = "phase error (gyrations)")
-lines!(ax2, tg, phase_error(Xr, dt) / 2π; label = "RK4")
-lines!(ax2, tg, phase_error(Xq, dt) / 2π; label = "Boris", color = :orange)
-Legend(fig[2, 2], ax2; orientation = :horizontal)
-fig
+p1 = plot(tg, (speeds(Vr) ./ speed) .^ 2; label = "RK4", xlabel = "gyrations", ylabel = "kinetic energy / initial",
+          ylims = (0.7, 1.05), legend = :bottomleft)
+plot!(p1, tg, (speeds(Vq) ./ speed) .^ 2; label = "Boris", color = :darkorange)
+p2 = plot(tg, phase_error(Xr, dt) / 2π; label = "RK4", xlabel = "gyrations", ylabel = "phase error (gyrations)", legend = :bottomleft)
+plot!(p2, tg, phase_error(Xq, dt) / 2π; label = "Boris", color = :darkorange)
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 @fig-gyro-longrun is a trade-off, and neither method is better. RK4 loses energy
@@ -582,18 +574,17 @@ println("largest deviation from the exact cycloid over 3 gyrations: ", round(dev
 #| label: fig-exb-drift
 #| fig-cap: "Cycloids of a proton and an electron released from rest in perpendicular E and B fields, with lengths in units of each particle's drift gyroradius r_c = E/(Bω). The dashed gray curve is the exact cycloid for the proton."
 #| fig-alt: "Wide, thin plot with equal-scale axes, x from 0 to about 19 and y from minus 2 to 2, with its legend to the right. The proton's blue path makes three arches above the x axis, each 2 high and 6.3 wide, touching the axis at cusps at x = 0, 6.3, 12.6 and 18.8. The electron's orange path makes three arches below the axis, 2 deep, with cusps at the same places. Both advance to the right. A dashed gray curve, the exact cycloid, lies on the proton's path."
-fig = Figure(size = (760, 300))
-ax = Axis(fig[1, 1]; xlabel = "x / r_c", ylabel = "y / r_c", aspect = DataAspect())
-for (name, col) in (("proton", :blue), ("electron", :orange))
+p = plot(; xlabel = "x / r_c", ylabel = "y / r_c", aspect_ratio = :equal, size = (1000, 280),
+         legend = :outerright, right_margin = 2Plots.mm)
+for (name, col) in (("proton", :royalblue), ("electron", :darkorange))
     X, ω_c = res[name]
     r_cyc = v_drift / ω_c
     npts = 3 * 100 + 1
-    lines!(ax, X[1, 1:npts] / r_cyc, X[2, 1:npts] / r_cyc; label = name, color = col)
+    plot!(p, X[1, 1:npts] / r_cyc, X[2, 1:npts] / r_cyc; label = name, color = col)
 end
 tc = range(0, 3 * 2π, length = 300)
-lines!(ax, tc .- sin.(tc), 1 .- cos.(tc); color = :gray, linestyle = :dash, linewidth = 2, label = "exact cycloid (proton)")
-Legend(fig[1, 2], ax)
-fig
+plot!(p, tc .- sin.(tc), 1 .- cos.(tc); color = :gray, linestyle = :dash, linewidth = 2, label = "exact cycloid (proton)")
+p
 ```
 
 Both particles drift along $+x$ at $E/B$ and the proton follows the cycloid of @fig-exb-drift to within 0.006 $r_c$. That is the phase lag of the rotation over three gyrations, $3\times2\pi\,(\omega\,\mathrm{dt})^2/12$ = 0.0062 rad as the cell prints. We assert 0.01 $r_c$; a wrong sign or a missing electric kick gives a deviation of order $r_c$, so this tests the sign handling and the electric kicks, which the speed check could not. The electron's drift error equals the proton's (the printed relative difference, about $10^{-11}$, is rounding). That is **true by construction**: scale lengths by $E/(B\omega)$ and times by $1/\omega$ and the two problems are the same, so the electron adds no information about accuracy, only about signs. The tolerance $10^{-3}$ is three times the observed error at 100 steps; at 50 steps the error is $1.3\times10^{-3}$ and the assertion would fail.
@@ -668,19 +659,15 @@ with the law $d\vec B = \cdots$ itself, which we take from the paper.
 ```{julia}
 #| label: fig-biot-savart
 #| fig-cap: "Biot-Savart sums for a loop of radius 5 cm carrying 2 A. Left: B_z along the axis from a 32-sided polygon (dots) against the closed form (line). Right: relative error of B_z at the centre against the number of sides, on logarithmic axes, with a slope of minus 2 for reference (dashed)."
-#| fig-alt: "Left panel, B_z in microtesla against z from minus 15 to 15 centimetres: a bell-shaped blue curve peaks at about 25 at z = 0 and falls to about 0.8 at both ends. Orange dots, 31 of them, lie on the curve everywhere. Right panel, both axes logarithmic: relative error at the centre against the number of sides N from 8 to 128. Blue points fall from about 0.14 at N = 8 to about 5e-4 at N = 128 in a nearly straight line, and a dashed gray line of slope minus 2 through the first point runs just above and parallel to them. Each panel has its legend below it."
+#| fig-alt: "Left panel, B_z in microtesla against z from minus 15 to 15 centimetres: a bell-shaped blue curve peaks at about 25 at z = 0 and falls to about 0.8 at both ends. Orange dots, 31 of them, lie on the curve everywhere. Right panel, both axes logarithmic: relative error at the centre against the number of sides N from 8 to 128. Blue points fall from about 0.14 at N = 8 to about 5e-4 at N = 128 in a nearly straight line, and a dashed gray line of slope minus 2 through the first point runs just above and parallel to them. Each panel has a legend inside it."
 zz = range(-0.15, 0.15, length = 121)
 z_pts = range(-0.15, 0.15, length = 31)
-fig = Figure(size = (760, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "z (cm)", ylabel = "B_z (μT)")
-lines!(ax1, zz * 100, Bz_exact.(zz) * 1e6; label = "closed form")
-scatter!(ax1, z_pts * 100, [biot_savart([0.0, 0.0, z], loop_points(R_loop, 32), I_loop)[3] for z in z_pts] * 1e6; color = :orange, markersize = 8, label = "sum, N = 32")
-Legend(fig[2, 1], ax1; orientation = :horizontal)
-ax2 = Axis(fig[1, 2]; xlabel = "segments N", ylabel = "relative error of B_z at the centre", xscale = log10, yscale = log10)
-scatterlines!(ax2, Ns, errs0; label = "loop")
-lines!(ax2, Ns, errs0[1] .* (Ns[1] ./ Ns) .^ 2; color = :gray, linestyle = :dash, label = "slope -2")
-Legend(fig[2, 2], ax2; orientation = :horizontal)
-fig
+p1 = plot(zz * 100, Bz_exact.(zz) * 1e6; label = "closed form", xlabel = "z (cm)", ylabel = "B_z (μT)")
+scatter!(p1, z_pts * 100, [biot_savart([0.0, 0.0, z], loop_points(R_loop, 32), I_loop)[3] for z in z_pts] * 1e6; color = :darkorange, markersize = 5, label = "sum, N = 32")
+p2 = plot(Ns, errs0; marker = :circle, label = "loop", xlabel = "segments N", ylabel = "relative error of B_z at the centre",
+          xscale = :log10, yscale = :log10, xticks = ([8, 16, 32, 64, 128], ["8", "16", "32", "64", "128"]), legend = :topright)
+plot!(p2, Ns, errs0[1] .* (Ns[1] ./ Ns) .^ 2; color = :gray, linestyle = :dash, label = "slope -2")
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 @fig-biot-savart shows both comparisons: the polygon sum on the axis against the closed form on the left, and the error at the centre falling as $1/N^2$ on the right.
@@ -788,23 +775,18 @@ println("bounce period ", round.(diff(cz) * 1e6; digits = 4), " μs; largest rel
 ```{julia}
 #| label: fig-magnetic-bottle
 #| fig-cap: "An electron in a two-coil magnetic bottle. Top left: the field on the axis (blue); the dashed orange line is B_mid / sin²(60°) and the dotted verticals mark where the field first reaches it. Top right: z against time for a 60 degree electron (trapped, orange) and a 20 degree electron (escapes, gray); dashed black lines mark the coil planes. Bottom: μ = m v_perp² / 2B relative to its starting value."
-#| fig-alt: "Top left panel, field on the axis in millitesla against z from minus 25 to 25 centimetres. The blue curve has two maxima of about 13 millitesla at z = plus and minus 15 centimetres and a minimum of about 4.3 at z = 0, and reaches about 4.6 at the ends. A dashed orange horizontal line at about 5.7 meets the curve near z = plus and minus 5 centimetres and also near plus and minus 24 centimetres. Dotted orange vertical lines stand at about plus and minus 5.3 centimetres. Top right panel, z in centimetres against time in microseconds from 0 to 1.8. An orange curve oscillates between about plus and minus 5.3 centimetres with a period of about 0.65 microseconds, close to a sine wave. A gray line rises steadily from the start, crosses the upper dashed coil line at 15 centimetres near 0.17 microseconds and leaves the plot at 20 centimetres. The legend sits in the lower right and covers the right end of the lower dashed line. Bottom panel, full width: mu over its starting value against time, a filled band between 1.0000 and 1.0005 that is widest near t = 0, 0.33, 0.66, 0.98, 1.31 and 1.64 microseconds and narrowest between them."
+#| fig-alt: "Top left panel, field on the axis in millitesla against z from minus 25 to 25 centimetres. The blue curve has two maxima of about 13 millitesla at z = plus and minus 15 centimetres and a minimum of about 4.3 at z = 0, and reaches about 4.6 at the ends. A dashed orange horizontal line at about 5.7 meets the curve near z = plus and minus 5 centimetres and also near plus and minus 24 centimetres. Dotted orange vertical lines stand at about plus and minus 5.3 centimetres. Top right panel, z in centimetres against time in microseconds from 0 to 1.8. An orange curve oscillates between about plus and minus 5.3 centimetres with a period of about 0.65 microseconds, close to a sine wave. A gray line rises steadily from the start, crosses the upper dashed coil line at 15 centimetres near 0.17 microseconds and continues upward to 30 centimetres. The legend sits in the upper right, above the upper dashed line. Bottom panel, full width: mu over its starting value against time, a rapidly oscillating curve that fills a band between 1.0000 and 1.0005 that is widest near t = 0, 0.33, 0.66, 0.98, 1.31 and 1.64 microseconds and narrowest between them."
 tb = (0:nb) * dt * 1e6
-fig = Figure(size = (760, 600))
-ax1 = Axis(fig[1, 1]; xlabel = "z (cm)", ylabel = "B on the axis (mT)")
 z_plot = range(-0.25, 0.25, length = 400)
-lines!(ax1, z_plot * 100, Baxis.(z_plot) * 1e3)
-hlines!(ax1, [B_mid / sin(pitch)^2 * 1e3]; color = :orange, linestyle = :dash)
-vlines!(ax1, [-z_pred, z_pred] * 100; color = :orange, linestyle = :dot)
-ax2 = Axis(fig[1, 2]; xlabel = "t (μs)", ylabel = "z (cm)")
-lines!(ax2, tb, Xs[3, :] * 100; color = :gray, label = "20° (escapes)")
-lines!(ax2, tb, Xt[3, :] * 100; color = :orange, label = "60° (trapped)")
-hlines!(ax2, [-z_coil, z_coil] * 100; color = :black, linestyle = :dash)
-ylims!(ax2, -20, 20)
-axislegend(ax2; position = :rb)
-ax3 = Axis(fig[2, 1:2]; xlabel = "t (μs)", ylabel = "μ / μ(0)")
-lines!(ax3, tb, mu_t ./ mu_t[1])
-fig
+p1 = plot(z_plot * 100, Baxis.(z_plot) * 1e3; xlabel = "z (cm)", ylabel = "B on the axis (mT)", label = "")
+hline!(p1, [B_mid / sin(pitch)^2 * 1e3]; color = :darkorange, linestyle = :dash, label = "")
+vline!(p1, [-z_pred, z_pred] * 100; color = :darkorange, linestyle = :dot, label = "")
+p2 = plot(tb, Xs[3, :] * 100; color = :gray, label = "20° (escapes)", xlabel = "t (μs)", ylabel = "z (cm)",
+          ylims = (-20, 30), legend = :topright)
+plot!(p2, tb, Xt[3, :] * 100; color = :darkorange, label = "60° (trapped)")
+hline!(p2, [-z_coil, z_coil] * 100; color = :black, linestyle = :dash, label = "")
+p3 = plot(tb, mu_t ./ mu_t[1]; xlabel = "t (μs)", ylabel = "μ / μ(0)", label = "")
+plot(p1, p2, p3; layout = @layout([a b; c]), size = (1100, 800))
 ```
 
 @fig-magnetic-bottle shows the result. The 60 degree electron bounces between
