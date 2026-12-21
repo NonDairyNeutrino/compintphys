@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -244,18 +244,15 @@ for (name, uu) in [("Euler", uE), ("Verlet", uV)]
             " AU, energy changed by ", round(100 * (E[end] - E[1]) / abs(E[1]); sigdigits = 2),
             " percent of its starting size")
 end
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "x (AU)", ylabel = "y (AU)", aspect = DataAspect())
-lines!(ax, uE[1, :] / AU, uE[2, :] / AU; label = "Euler")
-lines!(ax, uV[1, :] / AU, uV[2, :] / AU; label = "Verlet")
-scatter!(ax, [0.0], [0.0]; color = :goldenrod, markersize = 16, label = "Sun")
-Legend(fig[1, 2], ax)
-fig
+plot(uE[1, :] / AU, uE[2, :] / AU; xlabel = "x (AU)", ylabel = "y (AU)", label = "Euler",
+     aspect_ratio = :equal, legend = :outerright, size = (800, 520))
+plot!(uV[1, :] / AU, uV[2, :] / AU; label = "Verlet")
+scatter!([0.0], [0.0]; color = :goldenrod, markersize = 8, label = "Sun")
 ```
 
 In @fig-spiral Euler's planet spirals out, and Verlet's orbit stays on the
 circle. (The Verlet path is drawn over the Euler one, so the first part of the
-blue path is hidden under it.) `Legend(fig[1, 2], ax)` places the legend in its own cell to the
+blue path is hidden under it.) `legend = :outerright` places the legend to the
 right of the plot instead of inside it. Verlet's energy changed by $1.8\times10^{-11}$
 percent, Euler's by 38 percent. The energy of a bound orbit is negative, and Euler's moved
 toward zero.
@@ -430,14 +427,10 @@ println("Verlet, orbits 1-100 / 901-1000:       ", round(maximum(worst_V[1:100])
 @assert maximum(worst_V[901:1000]) < 1.01 * maximum(worst_V[1:100])
 @assert maximum(worst_C[901:1000]) < 1.01 * maximum(worst_C[1:100])
 
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "orbit number", ylabel = "worst relative energy error in that orbit",
-          yscale = log10, xscale = log10)
-lines!(ax, 1:10, worst_E; label = "Euler")
-lines!(ax, 1:1000, worst_C; label = "Euler-Cromer")
-lines!(ax, 1:1000, worst_V; label = "Verlet")
-axislegend(ax; position = :rt)
-fig
+plot(1:10, worst_E; xlabel = "orbit number", ylabel = "worst relative energy error",
+     xscale = :log10, yscale = :log10, label = "Euler", legend = :topright, size = (700, 440))
+plot!(1:1000, worst_C; label = "Euler-Cromer")
+plot!(1:1000, worst_V; label = "Verlet")
 ```
 
 @fig-energy tells the story. Euler's error is already large in the first orbit
@@ -582,19 +575,17 @@ println("T grows like a^", round(slope3; digits = 4))
 @assert all(abs.(ratio .- 1) .< 1e-3)
 @assert abs(slope3 - 1.5) < 1e-3
 
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "semi-major axis a (AU)", ylabel = "period T (years)",
-          xscale = log10, yscale = log10,
-          xticks = ([0.4, 1, 2, 5], ["0.4", "1", "2", "5"]),
-          yticks = ([0.25, 0.5, 1, 2, 5, 10], ["0.25", "0.5", "1", "2", "5", "10"]))
 a_line = [0.3, 6.0]
-lines!(ax, a_line, a_line .^ 1.5; color = :gray, linestyle = :dash, label = "slope 3/2")
-scatter!(ax, a_sim ./ AU, T_sim ./ yr; markersize = 12, label = "simulated planets")
+p = plot(a_line, a_line .^ 1.5; xlabel = "semi-major axis a (AU)", ylabel = "period T (years)",
+         xscale = :log10, yscale = :log10, xlims = (0.3, 7),
+         xticks = ([0.4, 1, 2, 5], ["0.4", "1", "2", "5"]),
+         yticks = ([0.25, 0.5, 1, 2, 5, 10], ["0.25", "0.5", "1", "2", "5", "10"]),
+         color = :gray, linestyle = :dash, label = "slope 3/2", legend = :topleft)
+scatter!(p, a_sim ./ AU, T_sim ./ yr; markersize = 7, label = "simulated planets")
 for (k, (name, a_AU, e)) in enumerate(planets)
-    text!(ax, a_sim[k] / AU, T_sim[k] / yr; text = " " * name, align = (:left, :top))
+    annotate!(p, a_sim[k] / AU * 1.08, T_sim[k] / yr * 0.8, text(name, 11, :left))
 end
-axislegend(ax; position = :lt)
-fig
+p
 ```
 
 @fig-kepler3 shows the same numbers: the five measured points fall on the dashed line of slope $3/2$.
@@ -673,20 +664,18 @@ We draw the orbit, the Sun, the planet, and a shaded wedge between the Sun and
 the last 55 days of the planet's path, and compute the wedge's area with the
 shoelace formula (the area of a polygon from its corner coordinates).
 
-Makie makes movies from figures that change. An `Observable` is a value the plot
-watches: after `wedge[] = ...` assigns a new value, the plot redraws. The call
-`record(fig, path, 1:nframes; framerate = 30) do f ... end` runs the body once
-per frame, with `f` the frame number; the body updates the observables and
-Makie writes a movie of the result. `tempname() * ".mp4"` makes a throwaway
-file name. With `space = :relative`, `text!` places text by fractions of the
-axis, not data units. The `÷` operator is whole-number division. Finally
-`video_html` (a presentation helper from `Plumbing`) wraps the movie file in a
-`<video>` element so that the page can show it. Each frame advances the planet
-by an equal amount of time, so it visibly lunges at perihelion. Two small
-constructs appear in the frame code: `[0.0; v]` stacks a number on top of a
-vector, making a new vector that starts with `0.0` (the Sun's corner), and
-`Point2f.(xs, ys)` turns two lists into a list of (x, y) points, which is what
-`poly!` wants. We choose `dt` so that exactly 150 frames of 14 steps make one
+Plots.jl makes movies from a loop that draws one plot per frame.
+`anim = @animate for f in 1:nframes ... end` runs the body once per frame, with
+`f` the frame number, and collects the plot the body ends with as that frame.
+`mp4(anim, path; fps = 30)` writes the frames as a movie, and
+`tempname() * ".mp4"` makes a throwaway file name. `Shape(xs, ys)` is the filled
+polygon with those corners, and `title` puts the note above the axes. The `÷`
+operator is whole-number division. Finally `video_html` (a presentation helper
+from `Plumbing`) wraps the movie file in a `<video>` element so that the page
+can show it. Each frame advances the planet by an equal amount of time, so it
+visibly lunges at perihelion. One small construct appears in the frame code:
+`[0.0; v]` stacks a number on top of a vector, making a new vector that starts
+with `0.0` (the Sun's corner). We choose `dt` so that exactly 150 frames of 14 steps make one
 period, so the looping video closes without a jump.
 
 ```{julia}
@@ -711,30 +700,22 @@ function shoelace(xs, ys)                    # area of the polygon (in the units
     return abs(s) / 2
 end
 
-fig = Figure(size = (600, 380))
-ax = Axis(fig[1, 1]; aspect = DataAspect(), xlabel = "x (AU)", ylabel = "y (AU)")
-lines!(ax, uu[1, :] / AU, uu[2, :] / AU; color = :gray, linewidth = 1)
-scatter!(ax, [0.0], [0.0]; color = :goldenrod, markersize = 16)
-wedge = Observable(Point2f[(0, 0), (0, 0), (0, 0)])    # the shaded wedge
-planet = Observable(Point2f(0, 0))
-note = Observable("")
-poly!(ax, wedge; color = (:royalblue, 0.35))
-scatter!(ax, planet; color = :royalblue, markersize = 12)
-text!(ax, 0.02, 0.97; text = note, space = :relative, align = (:left, :top))
-xlims!(ax, -3.5, 1.3)
-ylims!(ax, -1.8, 2.3)
-
 areas = zeros(nframes)
-path = tempname() * ".mp4"
-record(fig, path, 1:nframes; framerate = 30) do f
+anim = @animate for f in 1:nframes
     i = window + 1 + (f - 1) * every          # index of the planet's state in this frame
     xs = [0.0; uu[1, i-window:i] / AU]        # the Sun, then the last 55 days of path
     ys = [0.0; uu[2, i-window:i] / AU]
-    wedge[] = Point2f.(xs, ys)
-    planet[] = Point2f(xs[end], ys[end])
     areas[f] = shoelace(xs, ys)
-    note[] = "swept in the last 55 days: " * string(round(areas[f]; digits = 3)) * " AU²"
+    note = "swept in the last 55 days: " * string(round(areas[f]; digits = 3)) * " AU²"
+    plot(uu[1, :] / AU, uu[2, :] / AU; color = :gray, linewidth = 1, label = "",
+         xlabel = "x (AU)", ylabel = "y (AU)", title = note,
+         aspect_ratio = :equal, xlims = (-3.5, 1.3), ylims = (-1.8, 2.3), size = (700, 440))
+    plot!(Shape(xs, ys); fillcolor = :royalblue, fillalpha = 0.35, linewidth = 0, label = "")
+    scatter!([0.0], [0.0]; color = :goldenrod, markersize = 8, label = "")
+    scatter!([xs[end]], [ys[end]]; color = :royalblue, markersize = 6, label = "")
 end
+path = tempname() * ".mp4"
+mp4(anim, path; fps = 30)
 println("area swept in ", round(window * dt / day; digits = 1), " days: smallest ", round(minimum(areas); digits = 6),
         ", largest ", round(maximum(areas); digits = 6), " AU^2")
 expected = angmom(uu)[1] / 2 * window * dt / AU^2     # AU^2, from L = x vy - y vx, which we have not used here
@@ -747,7 +728,7 @@ video_html(path; alt = "A blue planet circles a gold Sun on an eccentric orbit, 
 understood.) In @fig-areas the gray outline is the elliptical orbit, with the Sun at the
 focus on the right and the orbit stretching to about 3.2 AU to the left of it.
 The planet runs counter-clockwise. Near the Sun the wedge is short and wide; far
-from the Sun it is long and thin. The text in the corner of every frame reads
+from the Sun it is long and thin. The title of every frame reads
 0.536 AU². The cell's output confirms it: the smallest and largest areas over all 150
 frames agree to six digits, 0.536165 AU². As with $L$ above, this is guaranteed
 rather than discovered. The cell's `@assert` compares every area with
@@ -800,23 +781,20 @@ steps.
 #| label: fig-comet
 #| fig-cap: "A comet like Halley's (perihelion 0.59 AU, aphelion 35 AU) computed with velocity Verlet at dt = 1 day and 5 days. Left: the paths. Right: the relative energy error against time over 150 years, two periods of the true orbit."
 #| fig-alt: "Two side-by-side plots. Left: two ellipses that share the Sun, a gold dot at the right edge, as a focus. The blue ellipse (dt = 1 day) reaches about 35 AU to the left of the Sun. The orange ellipse (dt = 5 days) is larger and reaches about 48 AU, and its path stops at about 40 AU on the upper side without closing a second time, because 150 years is only 1.24 of its own periods. Right: relative energy error against time in years, from 0 to 150. Both lines start at 0 and jump at once. The blue line goes to about 0.011 and stays flat, with a brief dip to zero near 76 years. The orange line spikes to about 0.29, settles to about 0.27, and shows a dip and a spike back up to about 0.29 near 121 years. The legend is in the lower left of the left plot."
-fig = Figure(size = (720, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "x (AU)", ylabel = "y (AU)", aspect = DataAspect())
-ax2 = Axis(fig[1, 2]; xlabel = "time (years)", ylabel = "relative energy error")
+p1 = plot(; xlabel = "x (AU)", ylabel = "y (AU)", xlims = (-52, 8), ylims = (-20, 20),
+          aspect_ratio = :equal, legend = :bottomleft)
+p2 = plot(; xlabel = "time (years)", ylabel = "relative energy error", legend = (0.4, 0.6))
 for (dt, name) in [(1.0 * day, "dt = 1 day"), (5.0 * day, "dt = 5 days")]
     tt, uu = orbit(verlet_step, state_C; dt = dt, nsteps = round(Int, 2T_C / dt))
     E = energy(uu)
-    lines!(ax1, uu[1, :] / AU, uu[2, :] / AU; label = name)
-    lines!(ax2, tt / yr, (E .- E[1]) ./ abs(E[1]); label = name)
+    plot!(p1, uu[1, :] / AU, uu[2, :] / AU; label = name)
+    plot!(p2, tt / yr, (E .- E[1]) ./ abs(E[1]); label = name)
     T_run = upward_crossings(tt, uu[2, :])[1]       # time of the first return to perihelion: the period
     println(name, ": period ", round(T_run / yr; digits = 1), " years, the 150-year run is ",
             round(tt[end] / T_run; digits = 2), " periods")
 end
-scatter!(ax1, [0.0], [0.0]; color = :goldenrod, markersize = 14)
-xlims!(ax1, -52, 8)
-ylims!(ax1, -20, 20)
-axislegend(ax1; position = :lb)
-fig
+scatter!(p1, [0.0], [0.0]; color = :goldenrod, markersize = 7, label = "")
+plot(p1, p2; layout = (1, 2), size = (1300, 440))
 ```
 
 The symplectic guarantee still holds, in the sense that there is no drift. But
