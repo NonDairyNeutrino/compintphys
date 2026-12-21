@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -278,16 +278,14 @@ end
 #| label: fig-methods
 #| fig-cap: "Phase-plane orbits (θ against ω/ω₀) of a small-angle oscillator over five periods at dt = 0.05 s, for four methods. The black dot is the starting state."
 #| fig-alt: "Four square panels in two rows, titled Euler, Euler-Cromer, velocity Verlet and RK4, all with the same axis limits. In the Euler panel a blue spiral starts at a black dot at theta = 0.1 on the horizontal axis and winds outward through about five turns to a radius of about 0.48. In each of the other three panels a single circle of radius 0.1 passes through the dot."
-fig = Figure(size = (640, 640))
+panels = []
 for (j, u) in enumerate(runs)
-    ax = Axis(fig[div(j - 1, 2) + 1, mod(j - 1, 2) + 1]; title = names[j], xlabel = "θ (rad)",
-              ylabel = "ω/ω₀ (rad)", aspect = DataAspect())
-    lines!(ax, u[1, :], u[2, :] ./ ω0)
-    scatter!(ax, [θ0], [0.0]; color = :black, markersize = 8)
-    xlims!(ax, -0.55, 0.55)
-    ylims!(ax, -0.55, 0.55)
+    p = plot(u[1, :], u[2, :] ./ ω0; title = names[j], xlabel = "θ (rad)", ylabel = "ω/ω₀ (rad)",
+             xlims = (-0.55, 0.55), ylims = (-0.55, 0.55), aspect_ratio = :equal, label = "")
+    scatter!(p, [θ0], [0.0]; color = :black, markersize = 6, label = "")
+    push!(panels, p)
 end
-fig
+plot(panels...; layout = (2, 2), size = (1000, 900))
 ```
 
 In @fig-methods Euler's orbit spirals out: its amplitude is multiplied by exactly
@@ -313,8 +311,8 @@ energy_shm(u) = @. u[2, :]^2 / 2 + ω0^2 * u[1, :]^2 / 2     # rad^2/s^2, energy
 @assert energy_shm(reshape([θ0, 0.0], 2, 1))[1] ≈ 0.5 * ω0^2 * θ0^2     # E at the start is 0.01 rad²/s²
 dt = 0.1                 # s
 tmax = 1000 * T0         # s, a thousand periods
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "time (periods)", ylabel = "largest |E - E₀|/E₀ so far", yscale = log10)
+p = plot(; xlabel = "time (periods)", ylabel = "largest |E - E₀|/E₀ so far", yscale = :log10,
+         yticks = 10.0 .^ (-6:-1), legend = :bottomright)
 worst_all = []
 for j in 2:4
     t, u = solve(steps[j], a_shm, [θ0, 0.0]; dt = dt, tmax = tmax)
@@ -323,12 +321,11 @@ for j in 2:4
     push!(worst_all, worst)
     println(rpad(names[j], 16), "largest energy error: ", round(100 * worst[end]; digits = 2),
             " percent;  within the first 100 periods: ", round(100 * worst[round(Int, 100 * T0 / dt)]; digits = 2), " percent")
-    lines!(ax, t[2:end] ./ T0, worst[2:end]; label = names[j])
+    plot!(p, t[2:end] ./ T0, worst[2:end]; label = names[j])
 end
-axislegend(ax; position = :rb)
 crossing = findfirst(worst_all[3] .> worst_all[2])        # first step at which RK4's worst error exceeds Verlet's
 println("RK4's worst error passes Verlet's after ", round(Int, (crossing - 1) * dt / T0), " periods")
-fig
+p
 ```
 
 @fig-energy tells two stories. Euler-Cromer and Verlet have *bounded* energy
@@ -467,19 +464,18 @@ the floor.
 #| label: fig-convergence
 #| fig-cap: "Error in θ at t = 10 s against dt for four methods, on logarithmic axes. The dashed gray lines have slopes 1, 2 and 4 and sit a factor of 3 above the first point of the Euler, Verlet and RK4 curves."
 #| fig-alt: "A log-log plot of the error against dt, with four marked lines descending toward smaller dt on the left. Euler is highest and Euler-Cromer lies below it, by a factor of 9 to 33 depending on dt, and runs nearly parallel to it at small dt. Velocity Verlet is steeper and RK4 steepest, from about 2e-5 at dt = 0.1 to about 1e-14 at dt = 5e-4. Below that the RK4 curve flattens, falls to about 6e-17 at dt = 1e-4 and then rises to about 1.6e-15 at dt = 5e-5. Euler, velocity Verlet and RK4 each run parallel to a dashed gray line. The legend is at the lower right."
-fig = Figure(size = (640, 440))
-ax = Axis(fig[1, 1]; xlabel = "dt (s)", ylabel = "|θ(10 s) error| (rad)", xscale = log10, yscale = log10)
+p = plot(; xlabel = "dt (s)", ylabel = "|θ(10 s) error| (rad)", xscale = :log10, yscale = :log10,
+         ylims = (1e-17, 3),
+         yticks = 10.0 .^ (-16:3:0), legend = :bottomright)
 for j in 1:4
-    scatterlines!(ax, dts, conv[j, :]; label = names[j])
+    plot!(p, dts, conv[j, :]; marker = :circle, markersize = 4, label = names[j])
 end
 orders = [1, 2, 4]       # slopes of the three dashed guide lines
 guide_for = [1, 3, 4]    # the method each guide sits above: Euler, Verlet, RK4
 for n in 1:3
-    lines!(ax, dts, 3 * conv[guide_for[n], 1] .* (dts ./ dts[1]) .^ orders[n]; color = :gray, linestyle = :dash)
+    plot!(p, dts, 3 * conv[guide_for[n], 1] .* (dts ./ dts[1]) .^ orders[n]; color = :gray, linestyle = :dash, label = "")
 end
-ylims!(ax, 1e-17, 3)
-axislegend(ax; position = :rb)
-fig
+p
 ```
 
 What does the order buy? To get below $10^{-6}$ rad at $T = 10$ s the table's
@@ -567,13 +563,11 @@ prove the shift from 2. The shift is larger for heavier damping (Predict problem
 #| fig-cap: "Steady-state amplitude against drive frequency for γ = 0.4 1/s and f₀ = 0.2 rad/s²: the formula (line) and RK4 simulations (dots). The dashed vertical line marks ω₀ = 2 rad/s."
 #| fig-alt: "A plot of amplitude in radians against drive frequency from 0.5 to 3.5 rad/s. A blue curve starts near 0.05, rises to a sharp peak of about 0.25 at 2 rad/s, very slightly to the left of a dashed vertical gray line at 2, and falls to about 0.02 at 3.5. Thirteen orange dots lie on the curve. The legend is at the upper right."
 Ω_fine = 0.5:0.02:3.5
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "drive frequency Ω (rad/s)", ylabel = "steady amplitude (rad)")
-lines!(ax, Ω_fine, A_steady.(Ω_fine); label = "formula")
-scatter!(ax, Ωs, A_sim; color = :darkorange, label = "RK4 simulation")
-vlines!(ax, [ω0]; color = :gray, linestyle = :dash)
-axislegend(ax; position = :rt)
-fig
+p = plot(Ω_fine, A_steady.(Ω_fine); xlabel = "drive frequency Ω (rad/s)", ylabel = "steady amplitude (rad)",
+         label = "formula", legend = :topright)
+scatter!(p, Ωs, A_sim; color = :darkorange, label = "RK4 simulation")
+vline!(p, [ω0]; color = :gray, linestyle = :dash, label = "")
+p
 ```
 
 The amplitude check could pass even if the drive were evaluated at the wrong time
@@ -694,24 +688,21 @@ reaches the top.
 #| label: fig-phase-pendulum
 #| fig-cap: "Phase portrait of the undamped pendulum. Blue: swinging orbits that start at rest at 0.5, 1.5, 2.5 and 3.0 rad. Orange: orbits that go over the top. Dashed black: the separatrix ω/ω₀ = ±2 cos(θ/2)."
 #| fig-alt: "A plot of omega over omega-zero against theta from minus pi to pi. Four nested closed blue loops surround the origin, round for the smallest and increasingly pointed at the ends for the larger ones. The outermost loop nearly lies on a dashed black lens-shaped curve, the separatrix, which reaches 2 and minus 2 at theta = 0 and meets the horizontal axis at plus and minus pi. Six orange curves run across the whole width, three above the lens and three mirror images below it."
-fig = Figure(size = (640, 440))
-ax = Axis(fig[1, 1]; xlabel = "θ (rad)", ylabel = "ω/ω₀ (rad)")
+p = plot(; xlabel = "θ (rad)", ylabel = "ω/ω₀ (rad)", xlims = (-π, π), ylims = (-3.0, 3.0), legend = false)
 for θ_start in [0.5, 1.5, 2.5, 3.0]
     t, u = solve(rk4_step, a_pend, [θ_start, 0.0]; dt = 0.01, tmax = 12.0)
-    lines!(ax, u[1, :], u[2, :] ./ ω0; color = :royalblue)
+    plot!(p, u[1, :], u[2, :] ./ ω0; color = :royalblue)
 end
 for ω_top in [0.5, 1.0, 1.5]
     for direction in (1, -1)           # start at the top and let it go around either way
         t, u = solve(rk4_step, a_pend, [-direction * π, direction * ω_top * ω0]; dt = 0.01, tmax = 12.0)
-        lines!(ax, u[1, :], u[2, :] ./ ω0; color = :darkorange)
+        plot!(p, u[1, :], u[2, :] ./ ω0; color = :darkorange)
     end
 end
 θ_curve = range(-π, π, length = 200)
-lines!(ax, θ_curve, 2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
-lines!(ax, θ_curve, -2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
-xlims!(ax, -π, π)
-ylims!(ax, -3.0, 3.0)
-fig
+plot!(p, θ_curve, 2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
+plot!(p, θ_curve, -2 .* cos.(θ_curve ./ 2); color = :black, linestyle = :dash)
+p
 ```
 
 @fig-phase-pendulum also explains why the period grows with amplitude. Orbits
@@ -765,15 +756,12 @@ $\theta_0 \to \pi$ (@fig-period).
 #| label: fig-period
 #| fig-cap: "Period of the pendulum in units of the small-angle period against starting angle. Line: the elliptic-integral formula by quadrature. Dots: RK4 simulation. Dashed: the series 1 + θ₀²/16 + 11θ₀⁴/3072."
 #| fig-alt: "A plot of T over T0 against starting angle from 5 to 175 degrees. A blue curve rises slowly from 1 near 0 degrees to about 1.18 at 90 degrees, then steeply to about 2.9 at 175 degrees. Orange dots lie on it everywhere. A green dashed curve follows it up to about 90 degrees, then stays well below it, rising only to about 1.9 at 175 degrees. The legend is at the upper left."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "starting angle (degrees)", ylabel = "T / T₀")
-lines!(ax, angles, T_ex_all ./ T0; label = "elliptic integral")
-scatter!(ax, angles, T_sim_all ./ T0; color = :darkorange, label = "RK4 simulation")
-lines!(ax, angles, T_ser_all ./ T0; color = :seagreen, linestyle = :dash, label = "series to θ₀⁴")
-hlines!(ax, [1.0]; color = :gray, linestyle = :dot)
-ylims!(ax, 0.9, 3.2)
-axislegend(ax; position = :lt)
-fig
+p = plot(angles, T_ex_all ./ T0; xlabel = "starting angle (degrees)", ylabel = "T / T₀",
+         ylims = (0.9, 3.2), label = "elliptic integral", legend = :topleft)
+scatter!(p, angles, T_sim_all ./ T0; color = :darkorange, label = "RK4 simulation")
+plot!(p, angles, T_ser_all ./ T0; color = :seagreen, linestyle = :dash, label = "series to θ₀⁴")
+hline!(p, [1.0]; color = :gray, linestyle = :dot, label = "")
+p
 ```
 
 ::: {.callout-note title="Exercise 7.6"}
@@ -883,16 +871,17 @@ from where it began at 0.2.
 #| label: fig-poincare
 #| fig-cap: "Phase-space orbit (gray, 20 drive periods after the transient) and stroboscopic section (red, one point per drive period, 1451 points) for F_D = 0.5 (left) and F_D = 1.2 (right). θ is wrapped to [−π, π]."
 #| fig-alt: "Two panels of omega against theta. Left, F_D = 0.5: a thin tall closed gray ellipse, theta from about minus 0.9 to 0.9 and omega from minus 0.6 to 0.6, with a single red dot on it at upper left. Right, F_D = 1.2: a gray cloud of dots and loops filling theta from minus pi to pi and omega from about minus 2.4 to 2.4. The red points form a few thin curved bands: a long shallow curve along the bottom, a hairpin fold at the upper left, and tight folded strands at the lower right."
-fig = Figure(size = (720, 380))
+panels = []
 for (col, F_D) in enumerate((0.5, 1.2))
     θs, ωs, t, u = strobe_θ[col], strobe_ω[col], orbit_t[col], orbit_u[col]
-    ax = Axis(fig[1, col]; xlabel = "θ (rad)", ylabel = col == 1 ? "ω" : "", title = "F_D = $F_D")
     j = findall((t .>= transient * T_D) .& (t .<= (transient + 20) * T_D))
-    scatter!(ax, wrap.(u[1, j]), u[2, j]; color = (:gray, 0.5), markersize = 2)
-    scatter!(ax, θs, ωs; color = :crimson, markersize = 4)
-    xlims!(ax, -π, π)
+    p = scatter(wrap.(u[1, j]), u[2, j]; xlabel = "θ (rad)", ylabel = "ω", title = "F_D = $F_D",
+                color = :gray, markeralpha = 0.5, markersize = 2, markerstrokewidth = 0,
+                xlims = (-π, π), label = "")
+    scatter!(p, θs, ωs; color = :crimson, markersize = 3, markerstrokewidth = 0, label = "")
+    push!(panels, p)
 end
-fig
+plot(panels...; layout = (1, 2), size = (1100, 440))
 ```
 
 @fig-poincare shows the difference. The gray orbit for $F_D = 0.5$ is a closed
@@ -943,14 +932,12 @@ println("F_D = 0.5: the separation is exactly zero from t = ", round(t_s[zero_at
 #| label: fig-divergence
 #| fig-cap: "Distance in phase space between two pendulums whose starting angles differ by 10⁻⁸ rad, on a logarithmic axis. Blue: F_D = 1.2. Orange: F_D = 0.5, where the distance is exactly zero after a time and is drawn at the 10⁻¹⁶ floor of the plot, since zero cannot be drawn on a logarithmic axis. The dashed line is exp(λt) with the fitted λ over the window used."
 #| fig-alt: "A plot of separation on a logarithmic axis against time. The blue curve climbs, with wiggles, from 1e-8 to about 1 by a time of about 115 and then fluctuates around 1 until the end at about 565. A dashed black line, between times of about 34 and 92, lies along the climb. The orange curve falls from 1e-8 to the 1e-16 bottom edge of the plot by about 70 and stays there. The legend is at the right."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "t (units of 1/ω₀)", ylabel = "separation in phase space", yscale = log10)
-lines!(ax, t_s, max.(d_chaos, 1e-16); label = "F_D = 1.2")
-lines!(ax, t_s, max.(d_period, 1e-16); label = "F_D = 0.5")
-lines!(ax, t_s[i1:i2], exp.(log(d_chaos[i1]) .+ λ .* (t_s[i1:i2] .- t_s[i1])); color = :black, linestyle = :dash, label = "exp(λt)")
-ylims!(ax, 1e-16, 10)
-axislegend(ax; position = :rc)
-fig
+p = plot(t_s, max.(d_chaos, 1e-16); xlabel = "t (units of 1/ω₀)", ylabel = "separation in phase space",
+         yscale = :log10, ylims = (1e-16, 10),
+         yticks = 10.0 .^ (-16:4:0), label = "F_D = 1.2", legend = :right)
+plot!(p, t_s, max.(d_period, 1e-16); label = "F_D = 0.5")
+plot!(p, t_s[i1:i2], exp.(log(d_chaos[i1]) .+ λ .* (t_s[i1:i2] .- t_s[i1])); color = :black, linestyle = :dash, label = "exp(λt)")
+p
 ```
 
 For $F_D = 1.2$ the distance grows from $10^{-8}$ to about 1 in @fig-divergence,
