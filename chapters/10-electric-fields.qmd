@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -190,10 +190,11 @@ The design choice that matters is the arrow length. The field varies by a factor
 about 100 over the picture (the cell prints the range), and arrows with length proportional to strength would
 blow up near the charges and vanish elsewhere. So every arrow has the same length,
 2 cm, and its *colour* carries the strength, on a logarithmic scale. The new
-plotting calls are `arrows2d!(ax, px, py, ux, uy; color = ..., align = :center)`,
-which draws an arrow with components `ux, uy` at each point (`align = :center`
-puts the grid point in the middle of the arrow), and `Colorbar(fig[1, 2], plot)`,
-which adds the colour scale beside the axes.
+plotting call is `field_arrows(x, y, u, v; scale, color, colorbar_title)`, a helper from
+`Plumbing` that draws an arrow with components `scale * u, scale * v` starting at each
+point `(x, y)`, colours it by the numbers in `color`, and adds the colour scale beside
+the axes. We start each arrow half a length behind its grid point so that the grid
+point is in the middle of the arrow.
 
 ```{julia}
 #| label: grid
@@ -221,12 +222,12 @@ println(length(px), " arrows; field strength from ", round(10^minimum(logE); sig
 #| fig-cap: "The electric field of a +1 nC charge (red dot, right) and a -1 nC charge (blue dot, left), 10 cm apart, in the plane that contains both. Every arrow has the same length and points along the field; its colour is log10 of the field strength in N/C. No arrow is drawn at the charges."
 #| fig-alt: "Equal-scale grid of 163 short arrows of one length, 15 columns by 11 rows, for x from about minus 0.175 to 0.175 metres and y from minus 0.125 to 0.125 metres, with a colour bar from dark purple at about 2.2 to yellow at about 4.2. A red dot at x = 0.05 and a blue dot at x = minus 0.05 sit on the line y = 0, where two grid points have no arrow. Between the dots the arrows point left, from red towards blue. Beside the red dot they point away from it, and beside the blue dot towards it. On the axis outside the dots the arrows point right on both sides. Higher up, the arrows turn from pointing left in the middle to pointing up on the red side and down on the blue side, and the lower half mirrors the upper. The brightest yellow arrows are next to the two dots and the darkest purple ones are in the corners."
 arrow_len = 0.02   # m, every arrow is drawn this long
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
-pl = arrows2d!(ax, px, py, arrow_len .* ux, arrow_len .* uy; color = logE, align = :center)
-Colorbar(fig[1, 2], pl; label = "log10 of E in N/C")
-scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
-fig
+pl_arrows = field_arrows(px .- arrow_len / 2 .* ux, py .- arrow_len / 2 .* uy, ux, uy;
+                 scale = arrow_len, color = logE, colorbar_title = "\nlog10 of E in N/C",
+                 xlabel = "x (m)", ylabel = "y (m)", aspect_ratio = :equal, size = (820, 440), right_margin = 18Plots.mm)
+scatter!(pl_arrows, [a], [0.0]; color = :crimson, markersize = 8, label = "")
+scatter!(pl_arrows, [-a], [0.0]; color = :royalblue, markersize = 8, label = "")
+pl_arrows
 ```
 
 @fig-arrows shows the pattern: arrows leave the red charge, enter the blue one,
@@ -340,26 +341,26 @@ println("start angles (degrees) of the lines that leave: ", left_box)
 #| label: fig-lines
 #| fig-cap: "Sixteen field lines of the dipole, started evenly in angle on a small circle around the positive charge (red). Eleven end on the negative charge (blue). The other five leave the picture; the two we follow farther in the checks come back and end on the negative charge."
 #| fig-alt: "Equal-scale axes from minus 0.2 to 0.2 metres both ways, with a red dot at x = 0.05 and a blue dot at x = minus 0.05 on y = 0. Black curves leave the red dot. One straight line runs along the axis from the red dot to the blue dot. Five nested arcs above the axis and five mirror-image arcs below run from the red dot to the blue dot; their tops are at about y = 0.015, 0.03, 0.05, 0.09 and 0.155 metres, and the outermost pair bulge a little beyond the dots, to x of about minus 0.07 and 0.07. Five more lines leave the red dot towards the right and exit the frame: one straight along the axis to the right edge, two curving up and down to the right edge at y of about plus and minus 0.085, and two curving up and down to leave through the top and bottom edges at x of about 0.13. No two lines cross."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
+pl_lines = plot(; xlabel = "x (m)", ylabel = "y (m)", aspect_ratio = :equal, xlims = (-0.2, 0.2), ylims = (-0.2, 0.2),
+         legend = false, size = (560, 520))
 for (xs, ys) in lines_xy
-    lines!(ax, xs, ys; color = :black, linewidth = 1.5)
+    plot!(pl_lines, xs, ys; color = :black, linewidth = 1.5)
 end
-scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
-xlims!(ax, -0.2, 0.2)
-ylims!(ax, -0.2, 0.2)
-fig
+scatter!(pl_lines, [a], [0.0]; color = :crimson, markersize = 8)
+scatter!(pl_lines, [-a], [0.0]; color = :royalblue, markersize = 8)
+pl_lines
 ```
 
 @fig-lines shows the lines bunching near the charges and never crossing. They do
 not cross because the field has one direction at each point; the picture shows
 that, and we do not test it.
 
-We wrote our own tracer instead of calling Makie's `streamplot!` because it is
-Chapter 1's idea applied in space, we can stop lines on charges, count where each
-ends and start them where we choose, and we can measure its error against an exact
-invariant. `streamplot!` is the right tool when a picture is all you want; a
-problem asks you to compare the two.
+We wrote our own tracer instead of using a library's ready-made stream-line drawing
+because it is Chapter 1's idea applied in space, we can stop lines on charges, count
+where each ends and start them where we choose, and we can measure its error against
+an exact invariant. Plots.jl has no field-line routine of its own, so a picture made
+from our traced lines is also the simplest way to draw them; a problem asks you to
+compare the lines with a grid of arrows.
 
 ### A charged rod and a ring as sums
 
@@ -419,21 +420,18 @@ d_vals = 10 .^ range(-2, 0.5; length = 40)           # m, log-spaced from 0.01 t
 z_vals = range(0.0, 0.6; length = 60)                # m
 E_rod_num = [efield(d, 0.0, 0.0, rod_charges(512))[1] for d in d_vals]
 E_ring_num = [efield(z, 0.0, 0.0, ring_charges(64))[1] for z in z_vals]
-fig = Figure(size = (720, 340))
-ax1 = Axis(fig[1, 1]; xlabel = "distance d from the rod (m)", ylabel = "E (N/C)", title = "rod, 1 m long", xscale = log10, yscale = log10)
-scatter!(ax1, d_vals, E_rod_num; label = "sum of 512 charges")
-lines!(ax1, d_vals, E_rod.(d_vals); label = "closed form")
-lines!(ax1, d_vals, 2k_e * λ_rod ./ d_vals; color = :gray, linestyle = :dash, label = "infinite line")
-lines!(ax1, d_vals, k_e * Q_rod ./ d_vals .^ 2; color = :gray, linestyle = :dot, label = "point charge")
-ylims!(ax1, 10, 1e6)
-axislegend(ax1; position = :rt)
-ax2 = Axis(fig[1, 2]; xlabel = "distance z along the axis (m)", ylabel = "E (N/C)", title = "ring, radius 0.1 m")
-scatter!(ax2, z_vals, E_ring_num; label = "sum of 64 charges")
-lines!(ax2, z_vals, E_ring_axis.(z_vals); label = "closed form")
-lines!(ax2, z_vals[2:end], k_e * Q_ring ./ z_vals[2:end] .^ 2; color = :gray, linestyle = :dot, label = "point charge")
-ylims!(ax2, 0, 2500)
-axislegend(ax2; position = :rt)
-fig
+p1 = plot(; xlabel = "distance d from the rod (m)", ylabel = "E (N/C)", title = "rod, 1 m long",
+          xscale = :log10, yscale = :log10, ylims = (10, 1e6), legend = :topright)
+scatter!(p1, d_vals, E_rod_num; label = "sum of 512 charges")
+plot!(p1, d_vals, E_rod.(d_vals); label = "closed form")
+plot!(p1, d_vals, 2k_e * λ_rod ./ d_vals; color = :gray, linestyle = :dash, label = "infinite line")
+plot!(p1, d_vals, k_e * Q_rod ./ d_vals .^ 2; color = :gray, linestyle = :dot, label = "point charge")
+p2 = plot(; xlabel = "distance z along the axis (m)", ylabel = "E (N/C)", title = "ring, radius 0.1 m",
+          ylims = (0, 2500), legend = :topright)
+scatter!(p2, z_vals, E_ring_num; label = "sum of 64 charges")
+plot!(p2, z_vals, E_ring_axis.(z_vals); label = "closed form")
+plot!(p2, z_vals[2:end], k_e * Q_ring ./ z_vals[2:end] .^ 2; color = :gray, linestyle = :dot, label = "point charge")
+plot(p1, p2; layout = (1, 2), size = (1150, 450))
 ```
 
 In @fig-rodring the rod follows the $1/d$ line close to it and the $1/d^2$ line far
@@ -890,16 +888,14 @@ proton with the mass scaled by 0.01, 0.1 and 10.
 #| label: fig-proton
 #| fig-cap: "A proton released from rest at the black dot, in the field of the dipole, and the field line through the same point (dashed). The proton's path bends away from the field line."
 #| fig-alt: "Equal-scale plot, x from minus 0.1 to 0.1 metres and y from minus 0.02 to 0.05. A red dot at x = 0.05 and a blue dot at x = minus 0.05 lie on y = 0, and a small black dot sits at x = 0, y = 0.03. A dashed gray line runs from the black dot left and down in a smooth curve to the blue dot. A solid orange line starts at the same black dot and runs left above the dashed line, curving down more gently, and ends at about x = minus 0.056, y = 0.008, up and to the left of the blue dot and short of it. The largest gap between the two curves is about 11 millimetres. The legend is in the upper right and covers nothing."
-fig = Figure(size = (640, 320))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
-lines!(ax, fl_x, fl_y; color = :gray, linestyle = :dash, label = "field line")
-lines!(ax, xs_p, ys_p; color = :darkorange, label = "proton released from rest")
-scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
-scatter!(ax, [x_r], [y_r]; color = :black, markersize = 8)
-xlims!(ax, -0.1, 0.1)
-ylims!(ax, -0.02, 0.05)
-axislegend(ax; position = :rt)
-fig
+pl_proton = plot(fl_x, fl_y; color = :gray, linestyle = :dash, label = "field line",
+         xlabel = "x (m)", ylabel = "y (m)", aspect_ratio = :equal,
+         xlims = (-0.1, 0.1), ylims = (-0.02, 0.05), legend = :topright, size = (800, 380))
+plot!(pl_proton, xs_p, ys_p; color = :darkorange, label = "proton released from rest")
+scatter!(pl_proton, [a], [0.0]; color = :crimson, markersize = 8, label = "")
+scatter!(pl_proton, [-a], [0.0]; color = :royalblue, markersize = 8, label = "")
+scatter!(pl_proton, [x_r], [y_r]; color = :black, markersize = 5, label = "")
+pl_proton
 ```
 
 @fig-proton shows that the proton does not follow the field line. It starts
@@ -984,7 +980,7 @@ end
    starts lines around every positive charge, with more lines from the bigger
    charge, and returns the list of traced lines. Use it on a $+2q$, $-q$ pair and
    count how many lines from the $+2q$ charge end on the $-q$ charge. Then draw
-   the same field with `streamplot!` and compare.
+   the same field as a grid of arrows with `field_arrows` and compare.
 
 ### Project
 
@@ -1102,11 +1098,9 @@ println("uniform: ", round.(efield(0.1, 0.0, 0.0, rod_charges(n_rod)); digits = 
 $-q$ charge, close to the half we expect (the $-q$ charge can absorb only half the
 lines). Lines started evenly in angle in the plane are not equal-flux lines of a
 three-dimensional field; we did not test why it is 7 and not 8, so we claim only
-"about half". `streamplot!` runs with the field written as a
-function that takes a `Point2f` and returns one; `-0.2..0.2` is Makie's way to write
-the interval from $-0.2$ to $0.2$. In the picture it draws many curves
-with arrowheads along the field, but they do not start on the charges, so unlike our
-lines they cannot be counted by where they end.
+"about half". The grid of arrows below
+shows the same field at points of a regular grid; the arrows do not start on the
+charges, so unlike our lines they cannot be counted by where they end.
 
 ```julia
 function field_lines(charges; per_unit = 8, r_start = 0.005, ds = 1e-3, box = 0.3)
@@ -1127,11 +1121,13 @@ ls = field_lines(two_one)
 ends_on_minus = count(l -> hypot(l[1][end] + 0.05, l[2][end]) < 0.005, ls)
 println(length(ls), " lines from the +2q charge, ", ends_on_minus, " end on the -q charge")
 
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; aspect = DataAspect())
-f2d(pt) = Point2f(efield(pt[1], pt[2], 0.0, two_one)[1:2]...)     # a Point2f in, a vector out
-streamplot!(ax, f2d, -0.2..0.2, -0.15..0.15)
-fig
+gx = [x for x in range(-0.2, 0.2; length = 16), y in range(-0.15, 0.15; length = 12)]   # grid points
+gy = [y for x in range(-0.2, 0.2; length = 16), y in range(-0.15, 0.15; length = 12)]
+E2 = [efield(x, y, 0.0, two_one)[1:2] for (x, y) in zip(gx, gy)]
+mag = [hypot(e[1], e[2]) for e in E2]
+field_arrows(gx, gy, [e[1] / m for (e, m) in zip(E2, mag)], [e[2] / m for (e, m) in zip(E2, mag)];
+             scale = 0.02, color = log10.(mag), colorbar_title = "\nlog10 of E in N/C",
+             xlabel = "x (m)", ylabel = "y (m)", aspect_ratio = :equal, size = (820, 440), right_margin = 18Plots.mm)
 ```
 
 **Reflection.** The ring check on the axis is exact for any $N$, so it tested the
