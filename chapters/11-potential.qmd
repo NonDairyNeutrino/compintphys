@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -128,8 +128,8 @@ To draw equipotentials we need $V$ on a grid, which is a **two-dimensional array
 A comprehension with two loop variables, `[potential(x, y, 0.0, dip) for x in xs, y in ys]`,
 builds a matrix `Vgrid` in which the entry `Vgrid[i, j]` belongs to the point
 `(xs[i], ys[j])`: the first index runs along $x$, the second along $y$. `size(Vgrid)`
-gives its numbers of rows and columns. Then `contour!(ax, xs, ys, Vgrid; levels = ...)`
-draws the curves on which the matrix takes the listed values, and
+gives its numbers of rows and columns. Then `contour(xs, ys, Vgrid'; levels = ...)`
+(the transpose `'` is there because Plots wants the rows of the matrix to run along $y$) draws the curves on which the matrix takes the listed values, and
 `cgrad(:RdBu; rev = true)` is a colour scale that runs from blue (low) to red (high).
 
 For the field we do not use `efield` at all. We take the slope of $V$ from its two
@@ -157,15 +157,18 @@ for x in range(-0.16, 0.16; length = 9), y in range(-0.12, 0.12; length = 7)
     push!(px, x); push!(py, y)
     push!(ux, Ex / hypot(Ex, Ey)); push!(uy, Ey / hypot(Ex, Ey))
 end
-fig = Figure(size = (640, 440))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
 levels = [-400, -300, -200, -150, -100, -50, -25, 0, 25, 50, 100, 150, 200, 300, 400]   # V
-cp = contour!(ax, xs, ys, Vgrid; levels = levels, colormap = cgrad(:RdBu; rev = true), colorrange = (-400, 400))
-arrows2d!(ax, px, py, 0.02 .* ux, 0.02 .* uy; color = :black, align = :center)
-vlines!(ax, [0.0]; color = :gray, linestyle = :dash)     # the V = 0 contour is white in this colour scale
-scatter!(ax, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 12)
-Colorbar(fig[1, 2], cp; label = "V (volts)")
-fig
+p = contour(xs, ys, Vgrid'; levels = levels, color = cgrad(:RdBu; rev = true), clims = (-400, 400),
+            colorbar_title = "V (volts)", xlabel = "x (m)", ylabel = "y (m)",
+            aspect_ratio = :equal, xlims = (-0.2, 0.2), ylims = (-0.15, 0.15),
+            size = (800, 540), right_margin = 12Plots.mm)
+for k in eachindex(px)      # arrows of length 0.02 m centred on their points
+    plot!(p, [px[k] - 0.01 * ux[k], px[k] + 0.01 * ux[k]], [py[k] - 0.01 * uy[k], py[k] + 0.01 * uy[k]];
+          arrow = true, color = :black, label = "")
+end
+vline!(p, [0.0]; color = :gray, linestyle = :dash, label = "")     # the V = 0 contour is white in this colour scale
+scatter!(p, [a, -a], [0.0, 0.0]; color = [:crimson, :royalblue], markersize = 7, label = "")
+p
 ```
 
 @fig-dipole shows the arrows leaving the red charge and entering the blue one,
@@ -291,9 +294,9 @@ rounding error, about $10^{-12}$), the centre value.
 ### The box
 
 Now the same problem on a finer grid: a 1 m square, the top side at 100 V and the
-other three grounded, with $N = 32$ (`N÷2` is whole-number division, as in Chapter 6). We colour each grid cell with `heatmap!(ax, xs, ys, matrix)`
-and draw equipotentials on top with `contour!`; `Colorbar(fig[1, 2], hm)` adds the
-scale.
+other three grounded, with $N = 32$ (`N÷2` is whole-number division, as in Chapter 6). We colour each grid cell with `heatmap(xs, ys, matrix')`
+(transposed, as for `contour`) and draw equipotentials on top with `contour!`; the
+colour bar is added automatically.
 
 ```{julia}
 #| label: box
@@ -307,13 +310,12 @@ println("N = 32, Gauss-Seidel, tol = 1e-8: ", nsweeps, " sweeps; V at the centre
 #| label: fig-box
 #| fig-cap: "Potential in a 1 m square box with the top side at 100 V and the other three sides grounded (N = 32, Gauss-Seidel). White lines are the equipotentials at 10, 20, ..., 90 V."
 #| fig-alt: "A square heat map with a colour bar from 0 to 100 volts. The top edge is yellow (100 V) and the colour darkens through green and blue to purple at the bottom edge (0 V). White contour lines hang from the two top corners as nested U shapes, symmetric about the middle of the box; the 90 V line hugs the top edge and the 10 V line is the lowest, dipping to about a quarter of the box height above the bottom. Individual grid cells are visible in the colours."
-fig = Figure(size = (560, 440))
-ax = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect())
 xb = range(0, 1; length = N + 1)
-hm = heatmap!(ax, xb, xb, Vbox; colormap = :viridis)
-contour!(ax, xb, xb, Vbox; levels = 10:10:90, color = :white, linewidth = 1)
-Colorbar(fig[1, 2], hm; label = "V (volts)")
-fig
+p = heatmap(xb, xb, Vbox'; color = :viridis, colorbar_title = "V (volts)",
+            xlabel = "x (m)", ylabel = "y (m)", aspect_ratio = :equal,
+            xlims = (0, 1), ylims = (0, 1), size = (620, 520), right_margin = 6Plots.mm)
+contour!(p, xb, xb, Vbox'; levels = 10:10:90, color = :white, linewidth = 1)
+p
 ```
 
 @fig-box shows the potential falling from 100 V to 0. The contours all start in
@@ -647,17 +649,16 @@ println("at the plate edge: ", Ey_mid[i_edge-1] / (V_plate / d), "; 1 cm beyond 
 #| fig-cap: "Left: equipotentials of the capacitor (plates 10 cm wide and 2 cm apart at +50 V, red, and -50 V, blue) in the 40 cm grounded box, h = 2.5 mm, shown in a window of the box. Right: the field on the midplane between the plates, in units of the ideal V/d, along x. Dashed gray lines mark the plate ends."
 #| fig-alt: "Left panel, equal-scale axes: a red horizontal bar above a blue horizontal bar of the same length, close together. Black contour lines run parallel between the bars, then bulge out beyond the bar ends and close round each plate in large loops above and below. Right panel: a flat-topped curve at the value 1 over most of the width between two vertical dashed gray lines at the plate ends, falling steeply near the dashed lines and with shallow tails outside them that are small but not zero at the sides of the window."
 xy = range(0, 0.4; length = size(Vc, 1))
-fig = Figure(size = (720, 380))
-ax1 = Axis(fig[1, 1]; xlabel = "x (m)", ylabel = "y (m)", aspect = DataAspect(), title = "potential")
-contour!(ax1, xy, xy, Vc; levels = -45:10:45, color = :black, linewidth = 1)
-lines!(ax1, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig], [(jt-1)*h_fig, (jt-1)*h_fig]; color = :crimson, linewidth = 3)
-lines!(ax1, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig], [(jb-1)*h_fig, (jb-1)*h_fig]; color = :royalblue, linewidth = 3)
-xlims!(ax1, 0.05, 0.35); ylims!(ax1, 0.1, 0.3)
-ax2 = Axis(fig[1, 2]; xlabel = "x (m)", ylabel = "E_y / (V/d)", title = "midplane field")
-lines!(ax2, x_mid, Ey_mid ./ (-V_plate / d))             # minus sign so that the plateau reads +1
-vlines!(ax2, [(cols[1]-1)*h_fig, (cols[end]-1)*h_fig]; color = :gray, linestyle = :dash)
-xlims!(ax2, 0.05, 0.35)
-fig
+xe1, xe2 = (cols[1]-1)*h_fig, (cols[end]-1)*h_fig      # x of the plate ends
+p1 = contour(xy, xy, Vc'; levels = -45:10:45, color = :black, linewidth = 1, colorbar = false,
+             xlabel = "x (m)", ylabel = "y (m)", title = "potential",
+             aspect_ratio = :equal, xlims = (0.05, 0.35), ylims = (0.1, 0.3))
+plot!(p1, [xe1, xe2], [(jt-1)*h_fig, (jt-1)*h_fig]; color = :crimson, linewidth = 4, label = "")
+plot!(p1, [xe1, xe2], [(jb-1)*h_fig, (jb-1)*h_fig]; color = :royalblue, linewidth = 4, label = "")
+p2 = plot(x_mid, Ey_mid ./ (-V_plate / d); xlabel = "x (m)", ylabel = "E_y / (V/d)",
+          title = "midplane field", xlims = (0.05, 0.35), label = "")   # minus sign so that the plateau reads +1
+vline!(p2, [xe1, xe2]; color = :gray, linestyle = :dash, label = "")
+plot(p1, p2; layout = (1, 2), size = (1100, 440))
 ```
 
 In @fig-cap the field is flat at the textbook value across most of the gap and
@@ -745,13 +746,12 @@ println("sweep ratio on doubling N: Jacobi ", round.(counts[1, 2:3] ./ counts[1,
 #| label: fig-iter
 #| fig-cap: "Sweeps needed to bring the change per sweep below 1e-6, against the grid size N, for Jacobi, Gauss-Seidel and SOR (log-log axes)."
 #| fig-alt: "Log-log plot with N on the horizontal axis at 16, 32 and 64 and sweeps on the vertical axis. Three lines with markers rise left to right. Jacobi is highest, reaching nearly 10 000 at N = 64, Gauss-Seidel runs below it, and SOR is far below both, under 300 at N = 64. The Jacobi and Gauss-Seidel lines are steep and nearly parallel; the SOR line is shallower. A legend at the upper left lists the three."
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "N (grid intervals per side)", ylabel = "sweeps to converge", xscale = log2, yscale = log10)
-scatterlines!(ax, Ncount, counts[1, :]; label = "Jacobi")
-scatterlines!(ax, Ncount, counts[2, :]; label = "Gauss-Seidel")
-scatterlines!(ax, Ncount, counts[3, :]; label = "SOR")
-axislegend(ax; position = :lt)
-fig
+p = plot(Ncount, counts[1, :]; label = "Jacobi", marker = :circle,
+     xlabel = "N (grid intervals per side)", ylabel = "sweeps to converge",
+     xscale = :log2, yscale = :log10, xticks = Ncount, legend = :topleft)
+plot!(p, Ncount, counts[2, :]; label = "Gauss-Seidel", marker = :circle)
+plot!(p, Ncount, counts[3, :]; label = "SOR", marker = :circle)
+p
 ```
 
 @fig-iter shows the counts. On these three sizes doubling $N$ multiplies the sweeps for Jacobi and Gauss-Seidel
