@@ -256,7 +256,7 @@ scatter!(p1, [A[1], B[1]], [A[2], B[2]]; color = :black, label = "")
 ys = range(-3, 4; length = 200)
 p2 = plot(ys, opl.(ys); xlabel = "crossing height y (cm)", ylabel = "optical path length (cm)", title = "path length", label = "")
 scatter!(p2, [y_new], [opl(y_new)]; color = :crimson, markersize = 8, label = "")
-plot(p1, p2; layout = (1, 2), size = (1200, 480))
+plot(p1, p2; layout = (1, 2), size = (1000, 440))
 ```
 
 ### A ray against a sphere

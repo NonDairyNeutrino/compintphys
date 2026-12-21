@@ -493,7 +493,7 @@ pr = plot(h_rec, err_rec[2, :]; marker = :circle, color = 1, label = "left sum =
           xscale = :log10, yscale = :log10, legend = :topleft)
 plot!(pr, h_rec, err_rec[3, :]; marker = :circle, color = 3, label = "Simpson")
 plot!(pr, h_rec, 2 * err_rec[2, 1] .* (h_rec ./ h_rec[1]) .^ 2; color = :gray, linestyle = :dash, label = "")
-plot(pl, pr; layout = (1, 2), size = (1200, 480))
+plot(pl, pr; layout = (1, 2), size = (1000, 440))
 ```
 
 What is different about the record? The force is continuous, but it has a kink, a sudden change

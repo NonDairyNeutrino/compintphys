@@ -700,7 +700,7 @@ p3 = plot(1e3 .* yy[r], max.(I_row[r], 1e-7); xlabel = "position along a row (mm
           yscale = :log10, ylims = (1e-6, 2), label = "FFT", legend = :topright)
 plot!(p3, 1e3 .* yy[r], max.(airy.(abs.(yy[r])), 1e-7); color = :red, linestyle = :dash, label = "Airy")
 vline!(p3, 1e3 .* [-1, 1] .* 1.22 * λ * L / D; color = :gray, linestyle = :dot, label = "")
-plot(hm..., p3; layout = (1, 3), size = (1500, 440), bottom_margin = 6Plots.mm)
+plot(hm..., p3; layout = (1, 3), size = (1200, 420), bottom_margin = 6Plots.mm)
 ```
 
 The FFT and the Airy formula agree to $4\times10^{-5}$ over 12 mm, which includes six dark rings at 2.32, 4.24, 6.15, 8.05, 9.95 and 11.85 mm (@fig-2d, right). About 84% of the light

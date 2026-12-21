@@ -794,7 +794,7 @@ for (dt, name) in [(1.0 * day, "dt = 1 day"), (5.0 * day, "dt = 5 days")]
             round(tt[end] / T_run; digits = 2), " periods")
 end
 scatter!(p1, [0.0], [0.0]; color = :goldenrod, markersize = 7, label = "")
-plot(p1, p2; layout = (1, 2), size = (1300, 440))
+plot(p1, p2; layout = (1, 2), size = (1000, 420))
 ```
 
 The symplectic guarantee still holds, in the sense that there is no drift. But
