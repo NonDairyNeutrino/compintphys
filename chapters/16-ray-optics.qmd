@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -248,18 +248,15 @@ principle as a second route to Snell's law, verified here by a computation, not 
 #| label: fig-fermat
 #| fig-cap: "Left: the minimum-time path (solid) and the straight line (dotted) from a source in air to a point in glass across the plane x = 0. Right: the optical path length as a function of the height at which the path crosses the interface, with its minimum marked."
 #| fig-alt: "Two panels. Left: two black dots, one at the upper left (x = -4, y = 3) and one at the lower right (x = 5, y = -2), with a vertical dashed gray line at x = 0 between them. A solid red path joins the dots and bends at the dashed line, crossing it at y of about 0.1, so it is steeper in the left half and shallower in the right half. A dotted blue straight line joins the same dots, crossing the dashed line higher up, at y of about 0.8, and lying above the red path in between. The legend is at the lower left. Right: a smooth U-shaped blue curve of optical path length against crossing height, from about 14.9 at y = -3 down to a minimum of about 13.1 near y = 0.1, marked by a red dot, and up to about 15.9 at y = 4."
-fig = Figure(size = (760, 380))
-ax1 = Axis(fig[1, 1]; xlabel = "x (cm)", ylabel = "y (cm)", aspect = DataAspect(), title = "two paths")
-vlines!(ax1, [0.0]; color = :gray, linestyle = :dash)
-lines!(ax1, [A[1], 0, B[1]], [A[2], y_new, B[2]]; color = :crimson, label = "minimum time")
-lines!(ax1, [A[1], 0, B[1]], [A[2], y_straight, B[2]]; color = :royalblue, linestyle = :dot, label = "straight line")
-scatter!(ax1, [A[1], B[1]], [A[2], B[2]]; color = :black)
-axislegend(ax1; position = :lb)
-ax2 = Axis(fig[1, 2]; xlabel = "crossing height y (cm)", ylabel = "optical path length (cm)", title = "path length against crossing point")
+p1 = plot(; xlabel = "x (cm)", ylabel = "y (cm)", title = "two paths", aspect_ratio = :equal, legend = :bottomleft)
+vline!(p1, [0.0]; color = :gray, linestyle = :dash, label = "")
+plot!(p1, [A[1], 0, B[1]], [A[2], y_new, B[2]]; color = :crimson, label = "minimum time")
+plot!(p1, [A[1], 0, B[1]], [A[2], y_straight, B[2]]; color = :royalblue, linestyle = :dot, label = "straight line")
+scatter!(p1, [A[1], B[1]], [A[2], B[2]]; color = :black, label = "")
 ys = range(-3, 4; length = 200)
-lines!(ax2, ys, opl.(ys))
-scatter!(ax2, [y_new], [opl(y_new)]; color = :crimson, markersize = 12)
-fig
+p2 = plot(ys, opl.(ys); xlabel = "crossing height y (cm)", ylabel = "optical path length (cm)", title = "path length", label = "")
+scatter!(p2, [y_new], [opl(y_new)]; color = :crimson, markersize = 8, label = "")
+plot(p1, p2; layout = (1, 2), size = (1200, 480))
 ```
 
 ### A ray against a sphere
@@ -523,39 +520,37 @@ function outline(L, ymax)          # corner points of a lens drawn between heigh
     face(vx, R, y) = isinf(R) ? vx : vx + R - sign(R) * sqrt(R^2 - y^2)
     front = [face(L[1][1], L[1][2], y) for y in ys]
     back = [face(L[2][1], L[2][2], y) for y in ys]
-    return Point2f.(vcat(front, reverse(back)), vcat(ys, reverse(ys)))
+    return Shape(vcat(front, reverse(back)), vcat(ys, reverse(ys)))
 end
 
-fig = Figure(size = (760, 640))
+panels = []
 for (i, (name, L)) in enumerate([("curved side toward the source", curved_first), ("flat side toward the source", flat_first)])
-    ax = Axis(fig[i, 1]; title = name, xlabel = i == 2 ? "x (cm)" : "", ylabel = "y (cm)", aspect = DataAspect())
-    poly!(ax, outline(L, h_max); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+    p = plot(; title = name, xlabel = i == 2 ? "x (cm)" : "", ylabel = "y (cm)", xlims = (-3, 13), ylims = (-3, 3), legend = false)
+    plot!(p, outline(L, h_max); color = :royalblue, fillalpha = 0.25, linecolor = :royalblue, linewidth = 2)
     for h in range(-2.4, 2.4; length = 9)
         points, d = trace([-3.0, h], [1.0, 0.0], L)
         push!(points, points[end] + (13.0 - points[end][1]) / d[1] * d)      # continue the last segment to x = 13 cm
-        lines!(ax, [q[1] for q in points], [q[2] for q in points]; color = :crimson, linewidth = 1)
+        plot!(p, [q[1] for q in points], [q[2] for q in points]; color = :crimson, linewidth = 1.5)
     end
-    hlines!(ax, [0.0]; color = :gray, linestyle = :dash)
-    xlims!(ax, -3, 13); ylims!(ax, -3, 3)
+    hline!(p, [0.0]; color = :gray, linestyle = :dash)
+    push!(panels, p)
 end
-fig
+plot(panels...; layout = (2, 1), size = (800, 760))
 ```
 
-`outline` draws a lens as a closed shape: `Point2f.(xs, ys)` pairs two lists into points as in Chapter 6, `vcat` joins the front-face points to the reversed back-face points so the shape closes, and `strokecolor` outlines it.
+`outline` draws a lens as a closed shape: `Shape(xs, ys)` builds a filled polygon from two lists of corner coordinates, `vcat` joins the front-face points to the reversed back-face points so the shape closes, and `linecolor` outlines it.
 
 ```{julia}
 #| label: fig-lsa
 #| fig-cap: "Longitudinal spherical aberration, the distance by which a ray at height h crosses the axis short of the paraxial focus, for the two orientations. Both axes are logarithmic. The dashed line has slope 2."
 #| fig-alt: "Log-log plot, ray height from 0.1 to 2.5 cm on the horizontal axis and focus shortfall from about 0.001 to 3 cm on the vertical axis. Blue dots for the curved side first rise in a straight line along a gray dashed line of slope 2 from about 0.001 at h = 0.1 to about 0.8 at h = 2.5, lying very slightly above the dashed line at the largest heights. Orange dots for the flat side first rise parallel to the blue dots at every height, about four times higher, from about 0.005 to about 3 cm, and slightly steeper at the largest heights. The legend is in the upper left."
 h_fine = 10 .^ range(-1, log10(h_max); length = 15)
-fig = Figure(size = (640, 420))
-ax = Axis(fig[1, 1]; xscale = log10, yscale = log10, xlabel = "ray height h (cm)", ylabel = "focus shortfall (cm)",
-          xticks = [0.1, 0.3, 1, 2.5])
-scatter!(ax, h_fine, shortfall(curved_first, h_fine); color = :royalblue, label = "curved side first")
-scatter!(ax, h_fine, shortfall(flat_first, h_fine); color = :darkorange, label = "flat side first")
-lines!(ax, [0.1, h_max], [lsa_curved[1], lsa_curved[1] * (h_max / 0.1)^2]; color = :gray, linestyle = :dash, label = "slope 2")
-axislegend(ax; position = :lt)
-fig
+p = plot(; xscale = :log10, yscale = :log10, xlabel = "ray height h (cm)", ylabel = "focus shortfall (cm)",
+         xticks = ([0.1, 0.3, 1, 2.5], ["0.1", "0.3", "1", "2.5"]), legend = :topleft)
+scatter!(p, h_fine, shortfall(curved_first, h_fine); color = :royalblue, label = "curved side first")
+scatter!(p, h_fine, shortfall(flat_first, h_fine); color = :darkorange, label = "flat side first")
+plot!(p, [0.1, h_max], [lsa_curved[1], lsa_curved[1] * (h_max / 0.1)^2]; color = :gray, linestyle = :dash, label = "slope 2")
+p
 ```
 
 ### Where to put the screen
@@ -624,11 +619,10 @@ nearly paraxial rays: Problem 4 shows what happens when they are not.
 #| label: fig-telescope
 #| fig-cap: "Rays through the two-lens telescope. Gray rays arrive parallel to the axis and leave nearly parallel to it; red rays arrive 0.03 rad above the axis (entering from the lower left), cross at an intermediate image above the axis and leave sloping downward as a nearly parallel bundle."
 #| fig-alt: "A long thin pale blue lens, 5 cm tall, at x = 0 and a smaller one, 2.4 cm tall, at about x = 24 cm. Five gray rays enter parallel to the axis at heights from -1.5 to 1.5 cm, converge to one point on the axis at about x = 20 cm, pass through the small lens and leave nearly parallel to the axis, spreading to about 0.3 cm above and below it at x = 30 cm. Five red rays enter sloping upward from the lower left, converge at about x = 20 cm to a point about 0.6 cm above the axis, spread again, pass through the small lens and leave sloping downward in a roughly parallel bundle, between about -0.1 and -0.45 cm at x = 30 cm."
-fig = Figure(size = (760, 360))
-ax = Axis(fig[1, 1]; xlabel = "x (cm)", ylabel = "y (cm)")
 scope = telescope(x_eye)
-poly!(ax, outline(scope[1:2], 2.5); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
-poly!(ax, outline(scope[3:4], 1.2); color = (:royalblue, 0.25), strokecolor = :royalblue, strokewidth = 1.5)
+p = plot(; xlabel = "x (cm)", ylabel = "y (cm)", legend = false, size = (900, 440))
+plot!(p, outline(scope[1:2], 2.5); color = :royalblue, fillalpha = 0.25, linecolor = :royalblue, linewidth = 2)
+plot!(p, outline(scope[3:4], 1.2); color = :royalblue, fillalpha = 0.25, linecolor = :royalblue, linewidth = 2)
 for (θ, color) in [(0.0, :gray), (0.03, :crimson)]
     for h in [-1.5, -0.75, 0.0, 0.75, 1.5]
         start = [-3.0, h - 3 * tan(θ)]               # chosen so the ray reaches the objective at height h
@@ -636,10 +630,10 @@ for (θ, color) in [(0.0, :gray), (0.03, :crimson)]
         points, d = trace(start, d0, scope)
         pushfirst!(points, start)
         push!(points, points[end] + (30.0 - points[end][1]) / d[1] * d)
-        lines!(ax, [q[1] for q in points], [q[2] for q in points]; color = color, linewidth = 1)
+        plot!(p, [q[1] for q in points], [q[2] for q in points]; color = color, linewidth = 1.5)
     end
 end
-fig
+p
 ```
 
 @fig-telescope draws the traced rays: the parallel bundle leaves nearly parallel, and the tilted bundle crosses at an intermediate image and leaves sloping the other way, with the angular magnification of about $-5$ printed above.
