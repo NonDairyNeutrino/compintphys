@@ -10,7 +10,7 @@ code-links:
 ```{julia}
 #| label: setup
 #| echo: false
-using CairoMakie, Plumbing
+using Plots, Plumbing
 set_physics_theme!()
 ```
 
@@ -120,31 +120,28 @@ The numbers match the hand arithmetic (`isapprox(a, b; rtol = r)` asks whether $
 #| fig-alt: "A spacetime diagram with x from -1 to 3 and c t from -0.5 to 3 on equal scales. A gray grid of slanted lines: one family steeply rising to the right, the other shallowly rising to the right. Two gold dashed lines cross at the origin at 45 degrees, one rising and one falling to the right. A thick black line rises steeply from the origin to the right, passing a blue dot at x about 0.75, c t 1.25 labelled c t = 1.25; a second blue dot is at the origin. A black dotted line parallel to it starts at the lower middle, crosses c t = 0 at x = 0.8 and meets the rising gold line. A thick red segment lies along c t = 0 from x = 0 to 0.8. The legend is at the lower right."
 β_s = 0.6
 u = [-6.0, 8.0]
-fig = Figure(size = (640, 560))
-ax = Axis(fig[1, 1]; xlabel = "x (units of L0)", ylabel = "c t (units of L0)", aspect = DataAspect())
+p = plot(; xlabel = "x (units of L0)", ylabel = "c t (units of L0)", aspect_ratio = :equal,
+         xlims = (-1.0, 3.0), ylims = (-0.5, 3.0), size = (700, 640), legend = :bottomright)
 for n in -1:3
     xa, ta = boost(n, u[1]; β = -β_s)      # a line of constant x' = n
     xb, tb = boost(n, u[2]; β = -β_s)
-    lines!(ax, [xa, xb], [ta, tb]; color = (:gray, 0.6), linewidth = 1)
+    plot!(p, [xa, xb], [ta, tb]; color = :gray, alpha = 0.6, linewidth = 1, label = "")
     xa, ta = boost(u[1], n; β = -β_s)      # a line of constant ct' = n
     xb, tb = boost(u[2], n; β = -β_s)
-    lines!(ax, [xa, xb], [ta, tb]; color = (:gray, 0.6), linewidth = 1)
+    plot!(p, [xa, xb], [ta, tb]; color = :gray, alpha = 0.6, linewidth = 1, label = "")
 end
-lines!(ax, [-1, 3], [-1, 3]; color = :goldenrod, linestyle = :dash, label = "light")
-lines!(ax, [-1, 3], [1, -3]; color = :goldenrod, linestyle = :dash)
+plot!(p, [-1, 3], [-1, 3]; color = :goldenrod, linestyle = :dash, label = "light")
+plot!(p, [-1, 3], [1, -3]; color = :goldenrod, linestyle = :dash, label = "")
 xa, ta = boost(0.0, 3.0; β = -β_s)
-lines!(ax, [0, xa], [0, ta]; color = :black, linewidth = 2.5, label = "worldline x' = 0")
+plot!(p, [0, xa], [0, ta]; color = :black, linewidth = 3, label = "worldline x' = 0")
 xa, ta = boost(1.0, -1.0; β = -β_s)
 xb, tb = boost(1.0, 3.0; β = -β_s)
-lines!(ax, [xa, xb], [ta, tb]; color = :black, linewidth = 2.5, linestyle = :dot, label = "worldline x' = 1")
-lines!(ax, [0, 0.8], [0, 0]; color = :crimson, linewidth = 4, label = "rod in S: 0.8")
+plot!(p, [xa, xb], [ta, tb]; color = :black, linewidth = 3, linestyle = :dot, label = "worldline x' = 1")
+plot!(p, [0, 0.8], [0, 0]; color = :crimson, linewidth = 5, label = "rod in S: 0.8")
 xt, tt = boost(0.0, 1.0; β = -β_s)
-scatter!(ax, [0, xt], [0, tt]; color = :blue, markersize = 12, label = "clock ticks")
-text!(ax, xt - 0.55, tt + 0.1; text = "ct = 1.25")
-xlims!(ax, -1.0, 3.0)
-ylims!(ax, -0.5, 3.0)
-axislegend(ax; position = :rb)
-fig
+scatter!(p, [0, xt], [0, tt]; color = :blue, markersize = 7, label = "clock ticks")
+annotate!(p, xt - 0.55, tt + 0.1, text("ct = 1.25", 11))
+p
 ```
 
 ### Velocity addition
@@ -373,18 +370,16 @@ Now the naive column. At $\beta = 10^{-4}$ it gives $3.83\times10^{-8}$ where th
 #| fig-cap: "Relative difference from the Newtonian value against β = v/c, on logarithmic axes, for the kinetic energy (stable form), the momentum and the velocity addition. The dashed reference has slope 2. The gray dots are the kinetic energy computed naively as γ - 1."
 #| fig-alt: "Log-log plot of relative difference from Newtonian against beta from 1e-4 to about 0.5. Three straight lines of slope 2 rise from the lower left to the upper right, from about 1e-8 at beta 1e-4 to about 0.3 at the right: the velocity-addition and kinetic-energy lines nearly coincide at the top, the momentum line is below them, and a black dashed reference line of slope 2 is the lowest. Gray dots lie on the kinetic-energy line from beta about 2e-4 upward; at the three leftmost points they miss it: the first is about five times above the line, the second about 2.5 times below it and the third about nine times below it. The legend is at the lower right."
 bs = 10 .^ range(-4, -0.3, length = 60)
-fig = Figure(size = (640, 440))
-ax = Axis(fig[1, 1]; xlabel = "β = v/c", ylabel = "relative difference from Newtonian",
-          xscale = log10, yscale = log10)
-scatter!(ax, bs, abs.(ke_naive.(bs) ./ ke_newton.(bs) .- 1); color = (:gray, 0.8), markersize = 6,
-         label = "KE, γ - 1 computed naively")
-lines!(ax, bs, ke_stable.(bs) ./ ke_newton.(bs) .- 1; label = "KE, stable form")
-lines!(ax, bs, gamma_of.(bs) .- 1; label = "momentum, p/(mv) - 1")
-lines!(ax, bs, abs.(add_beta.(bs, bs) ./ (2 .* bs) .- 1); label = "velocity addition")
-lines!(ax, bs, 0.3 .* bs .^ 2; color = :black, linestyle = :dash, label = "slope 2 reference")
-ylims!(ax, 1e-9, 1)
-axislegend(ax; position = :rb)
-fig
+p = plot(; xlabel = "β = v/c", ylabel = "relative difference from Newtonian",
+         xscale = :log10, yscale = :log10, ylims = (1e-9, 1), legend = :bottomright,
+         legendfontsize = 8)
+scatter!(p, bs, abs.(ke_naive.(bs) ./ ke_newton.(bs) .- 1); color = :gray, alpha = 0.8, markersize = 3,
+         markerstrokewidth = 0, label = "KE, γ - 1 computed naively")
+plot!(p, bs, ke_stable.(bs) ./ ke_newton.(bs) .- 1; label = "KE, stable form")
+plot!(p, bs, gamma_of.(bs) .- 1; label = "momentum, p/(mv) - 1")
+plot!(p, bs, abs.(add_beta.(bs, bs) ./ (2 .* bs) .- 1); label = "velocity addition")
+plot!(p, bs, 0.3 .* bs .^ 2; color = :black, linestyle = :dash, label = "slope 2 reference")
+p
 ```
 
 ### Energy and momentum in SI units
@@ -464,29 +459,27 @@ println("work-energy residual at the end:  Newton ", abs((1 + x_nt[end])^2 - p_n
 ```{julia}
 #| label: fig-constant-force
 #| fig-cap: "Left: speed against dimensionless time for a constant force. Newton's β = τ (dashed) passes the speed of light at τ = 1; the relativistic solution (solid) bends over toward 1. Green circles: stepping the momentum (kick-drift-kick) with dt = 0.5; blue triangles: stepping the speed itself. In both panels green is kick-drift-kick, blue is Euler in β and orange is Euler in p. Right: the error in the position at τ = 5 against dt, on log axes, for three schemes; the dashed line has slope 2."
-#| fig-alt: "Two panels and a legend below. Left: a dashed gray straight line rises from 0 and leaves the top of the plot at beta 1.6, crossing a horizontal black line at beta 1 at tau 1. A black curve rises and flattens toward 0.98 at tau 5, with green circles on it (kick-drift-kick). Blue triangles lie above the curve at every point after the first and come closer to it later; none is above 1; a faint horizontal line marks beta 1. Right: three roughly straight lines falling to the left on log axes. The two Euler lines are parallel to each other with slope 1, with the Euler in p line (orange) above the Euler in beta line (blue). A green kick-drift-kick line of steeper slope 2 lies on a black dashed reference line and ends near 1e-5. Colours match the left panel: green is kick-drift-kick, blue is Euler in beta."
+#| fig-alt: "Two panels, each with its own legend at the lower right. Left: a dashed gray straight line rises from 0 and leaves the top of the plot at beta 1.6, crossing a horizontal black line at beta 1 at tau 1. A black curve rises and flattens toward 0.98 at tau 5, with green circles on it (kick-drift-kick). Blue triangles lie above the curve at every point after the first and come closer to it later; none is above 1; a faint horizontal line marks beta 1. Right: three roughly straight lines falling to the left on log axes. The two Euler lines are parallel to each other with slope 1, with the Euler in p line (orange) above the Euler in beta line (blue). A green kick-drift-kick line of steeper slope 2 lies on a black dashed reference line and ends near 1e-5. Colours match the left panel: green is kick-drift-kick, blue is Euler in beta."
 tau = 0:0.01:tau_end
 tb, xb, bb = euler_beta(0.0, 0.0; dt = 0.5, tmax = tau_end)
 tp, xp, pp = evolve_p(push_const, 0.0, 0.0; dt = 0.5, tmax = tau_end)
-fig = Figure(size = (720, 460))
-ax1 = Axis(fig[1, 1]; xlabel = "τ = F t / (m c)", ylabel = "β = v/c")
-lines!(ax1, tau, tau; color = :gray, linestyle = :dash, label = "Newtonian β = τ")
-lines!(ax1, tau, beta_of_p.(tau); color = :black, label = "exact")
-scatter!(ax1, tp, beta_of_p.(pp); color = :seagreen, label = "step in p, dt = 0.5")
-scatter!(ax1, tb, bb; color = :royalblue, marker = :utriangle, label = "step in β, dt = 0.5")
-hlines!(ax1, [1.0]; color = (:black, 0.35), linewidth = 1)
-ylims!(ax1, 0, 1.6)
-axislegend(ax1; position = :rb)
-ax2 = Axis(fig[1, 2]; xlabel = "dt", ylabel = "|error in x(5)|", xscale = log10, yscale = log10)
-scatterlines!(ax2, dts, err_beta; color = :royalblue, label = "Euler in β")
-scatterlines!(ax2, dts, err_p; color = :darkorange, label = "Euler in p")
-scatterlines!(ax2, dts, err_kdk; color = :seagreen, label = "kick-drift-kick in p")
-lines!(ax2, dts, err_kdk[1] .* (dts ./ dts[1]) .^ 2; color = :black, linestyle = :dash, label = "slope 2")
-Legend(fig[2, 1:2], ax2; orientation = :horizontal, tellheight = true)
-fig
+p1 = plot(; xlabel = "τ = F t / (m c)", ylabel = "β = v/c", ylims = (0, 1.6), legend = :bottomright,
+          legendfontsize = 7)
+plot!(p1, tau, tau; color = :gray, linestyle = :dash, label = "Newtonian β = τ")
+plot!(p1, tau, beta_of_p.(tau); color = :black, label = "exact")
+scatter!(p1, tp, beta_of_p.(pp); color = :seagreen, markersize = 5, label = "step in p, dt = 0.5")
+scatter!(p1, tb, bb; color = :royalblue, marker = :utriangle, markersize = 5, label = "step in β, dt = 0.5")
+hline!(p1, [1.0]; color = :black, alpha = 0.35, linewidth = 1, label = "")
+p2 = plot(; xlabel = "dt", ylabel = "|error in x(5)|", xscale = :log10, yscale = :log10,
+          legend = :bottomright, legendfontsize = 7)
+plot!(p2, dts, err_beta; color = :royalblue, marker = :circle, markersize = 4, label = "Euler in β")
+plot!(p2, dts, err_p; color = :darkorange, marker = :circle, markersize = 4, label = "Euler in p")
+plot!(p2, dts, err_kdk; color = :seagreen, marker = :circle, markersize = 4, label = "kick-drift-kick in p")
+plot!(p2, dts, err_kdk[1] .* (dts ./ dts[1]) .^ 2; color = :black, linestyle = :dash, label = "slope 2")
+plot(p1, p2; layout = (1, 2), size = (1100, 440), margin = 4Plots.mm)
 ```
 
-`Legend(fig[2, 1:2], ax2; ...)` puts one legend in row 2 across columns 1 and 2, under both panels.
+Each panel carries its own legend; `plot(p1, p2; layout = (1, 2))` places the two panels side by side.
 
 ::: {.callout-note title="Exercise 17.4"}
 The naive kinetic energy $\gamma - 1$ was off at $\beta = 10^{-4}$. Compute
@@ -585,14 +578,12 @@ The tolerance is 4 standard deviations, so that a good generator fails by chance
 #| fig-cap: "Fraction of muons still alive after travelling a given distance at β = 0.98, with and without time dilation, on a logarithmic vertical axis. The dashed line marks the dilated survival fraction at 15 km."
 #| fig-alt: "Semilog plot of surviving fraction against distance travelled from 0 to 15 km. Two straight lines both start at 1 at 0 km. The no-dilation line falls steeply to about 1e-10 at 15 km. The with-dilation line falls much more slowly, to about 1e-2 at 15 km, where it meets a horizontal gray dashed line. The no-dilation line crosses the dashed line near 3 km. The legend is at the lower left."
 d_km = range(0, 15, length = 200)
-fig = Figure(size = (640, 400))
-ax = Axis(fig[1, 1]; xlabel = "distance travelled (km)", ylabel = "surviving fraction", yscale = log10)
-lines!(ax, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * tau0)); label = "no time dilation")
-lines!(ax, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * γ_mu * tau0)); label = "with time dilation")
-hlines!(ax, [f_earth]; color = :gray, linestyle = :dash)
-ylims!(ax, 1e-12, 2)
-axislegend(ax; position = :lb)
-fig
+p = plot(; xlabel = "distance travelled (km)", ylabel = "surviving fraction", yscale = :log10,
+         ylims = (1e-12, 2), legend = :bottomleft)
+plot!(p, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * tau0)); label = "no time dilation")
+plot!(p, d_km, exp.(-d_km .* 1e3 ./ (β_mu * c_light * γ_mu * tau0)); label = "with time dilation")
+hline!(p, [f_earth]; color = :gray, linestyle = :dash, label = "")
+p
 ```
 
 ### A relativistic oscillator
